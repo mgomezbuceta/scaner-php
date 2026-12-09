@@ -353,7 +353,8 @@ function comprobarMassAssignmentLaravel(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-laravel-mass-' . bin2hex(random_bytes(6));
     $modelos = $directorio . '/app/Models';
-    if (!mkdir($modelos, 0700, true)) {
+    $controladores = $directorio . '/app/Http/Controllers';
+    if (!mkdir($modelos, 0700, true) || !mkdir($controladores, 0700, true)) {
         return false;
     }
 
@@ -398,10 +399,21 @@ PHP,
             return false;
         }
     }
+    $fuenteControlador = <<<'PHP'
+<?php
+namespace App\Http\Controllers;
+class TestController
+{
+    public function safeDefault() { $user = new \App\Models\DefaultUser(); }
+    public function unsafe() { $user = new \App\Models\UnsafeUser(); }
+}
+PHP;
+    file_put_contents($controladores . '/TestController.php', str_replace('\', chr(92), $fuenteControlador));
 
     try {
         $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
         $ficheros = array_map(fn (string $nombre) => 'app/Models/' . $nombre, array_keys($fuentes));
+        $ficheros[] = 'app/Http/Controllers/TestController.php';
         $indice = new ScanerPhp\Analisis\IndiceMetodos($proyecto, $ficheros);
         $regla = new ScanerPhp\Reglas\Codigo\AsignacionMasiva();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
@@ -427,12 +439,32 @@ PHP,
                 return false;
             }
         }
+
+        $codigoLocal = '<?php $user->fill($_POST);';
+        $astLocal = $parser->parse($codigoLocal);
+        $contextoLocal = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/TestController.php', $codigoLocal, $indice);
+        $contextoLocal->entrarClase('App\Http\Controllers\TestController', null);
+        $contextoLocal->entrarMetodo('safeDefault');
+        $regla->inspeccionar($astLocal[0]->expr, $contextoLocal);
+        if ($contextoLocal->hallazgos() !== []) {
+            return false;
+        }
+        $contextoUnsafe = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/TestController.php', $codigoLocal, $indice);
+        $contextoUnsafe->entrarClase('App\Http\Controllers\TestController', null);
+        $contextoUnsafe->entrarMetodo('unsafe');
+        $regla->inspeccionar($astLocal[0]->expr, $contextoUnsafe);
+        if ($contextoUnsafe->hallazgos() === []) {
+            return false;
+        }
         return true;
     } finally {
         foreach (array_keys($fuentes) as $nombre) {
             @unlink($modelos . '/' . $nombre);
         }
         @rmdir($modelos);
+        @unlink($controladores . '/TestController.php');
+        @rmdir($controladores);
+        @rmdir($directorio . '/app/Http');
         @rmdir($directorio . '/app');
         @rmdir($directorio);
     }
