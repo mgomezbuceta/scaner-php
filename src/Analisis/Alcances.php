@@ -17,12 +17,12 @@ final class Alcances
     /** @var list<list<list<string>>> grupos de variables que comparten referencia */
     private array $referencias = [[]];
 
-    public function abrir(array $heredadas = [], array $clavesHeredadas = [], array $objetosHeredados = []): void
+    public function abrir(array $heredadas = [], array $clavesHeredadas = [], array $objetosHeredados = [], array $referenciasHeredadas = []): void
     {
         $this->pila[] = $heredadas;
         $this->claves[] = $clavesHeredadas;
         $this->objetos[] = $objetosHeredados;
-        $this->referencias[] = [];
+        $this->referencias[] = $referenciasHeredadas;
     }
 
     public function cerrar(): void
