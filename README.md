@@ -123,6 +123,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   complejas tampoco están cubiertas completamente.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
+- El análisis de dependencias exige un `composer.lock` legible y con estructura válida; si está corrupto o contiene entradas mal formadas, se emite un aviso y no se presenta el análisis como completo. La consulta a Packagist solo acepta respuestas HTTP 200 y limita las redirecciones a HTTPS.
 - No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
 
 ## Desarrollo
