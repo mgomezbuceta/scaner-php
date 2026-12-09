@@ -411,6 +411,20 @@ function prueba($condicion) {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'breakEnSwitchNoSaleDelBucle' => nivelVariableEnSink(<<<'PHP'
+<?php
+function prueba($condicion, $opcion) {
+    $valor = 'fijo';
+    while ($condicion) {
+        switch ($opcion) {
+            case 1:
+                break;
+        }
+        $valor = 'sigue siendo seguro';
+    }
+    sink($valor);
+}
+PHP) === Nivel::SEGURO,
         'propiedadEntreMetodos' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
