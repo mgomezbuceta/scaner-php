@@ -338,6 +338,19 @@ final class Clasificador
             }
             return Nivel::DESCONOCIDO;
         }
+        if ($llamada->var instanceof Expr\\PropertyFetch
+            && $this->esThis($llamada->var->var)
+            && $llamada->var->name instanceof Node\\Identifier
+            && $this->claseActual !== null
+            && $this->indiceMetodos !== null) {
+            $tipo = $this->indiceMetodos->tipoPropiedad($this->claseActual, $llamada->var->name->toString());
+            if ($tipo !== null) {
+                $resumen = $this->nivelResumenMetodo($tipo, $metodo, $llamada->args, $saneadores, $metodosThisSeguros);
+                if ($resumen !== null) {
+                    return $resumen;
+                }
+            }
+        }
         if ($metodo !== '' && $this->indiceMetodos !== null) {
             $resumen = $this->indiceMetodos->obtenerUnicoPorMetodo($metodo);
             if ($resumen !== null) {
