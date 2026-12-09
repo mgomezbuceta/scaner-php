@@ -59,11 +59,25 @@ final class Ssrf extends ReglaBase
                     }
                 }
             }
+        } elseif ($this->metodo($nodo) === 'withoptions'
+            && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null
+            && in_array(strtolower(ltrim($claseCliente, chr(92))), ['illuminate\support\facades\http', 'illuminate\http\client\pendingrequest'], true)) {
+            $opciones = $this->arg($nodo, 0);
+            if ($opciones instanceof Expr\Array_) {
+                foreach ($opciones->items as $item) {
+                    if ($item instanceof Node\ArrayItem && $item->key instanceof Node\Scalar\String_
+                        && in_array(strtolower($item->key->value), ['base_uri', 'url'], true)
+                        && $ctx->nivel($item->value) === Nivel::CONTAMINADO) {
+                        $url = $item->value;
+                    }
+                }
+            }
         } elseif (in_array($this->metodo($nodo), self::VERBOS, true) && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null) {
             $metodo = $this->metodo($nodo);
             // CakePHP request($url, ...); Guzzle/Symfony/Laravel request($method, $url).
             $claseNormalizada = strtolower(ltrim($claseCliente, chr(92)));
-            if ($metodo === 'send' && !in_array($claseNormalizada, ['http', 'illuminate\http\client\pendingrequest'], true)) {
+            $esLaravelHttp = in_array($claseNormalizada, ['illuminate\support\facades\http', 'illuminate\http\client\pendingrequest'], true);
+            if ($metodo === 'send' && !$esLaravelHttp) {
                 $url = null; // Guzzle send() recibe un RequestInterface, no una URL.
             } else {
                 $indice = in_array($metodo, ['request', 'send'], true) && $claseNormalizada !== 'cake\http\client' ? 1 : 0;
@@ -84,9 +98,6 @@ final class Ssrf extends ReglaBase
         if ($nodo instanceof Expr\StaticCall && $nodo->class instanceof Node\Name) {
             $resuelto = $nodo->class->getAttribute('resolvedName');
             $clase = $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->class->toString();
-            if (strtolower($nodo->class->getLast()) === 'http') {
-                return 'http';
-            }
             return $this->esClaseHttp($clase) ? $clase : null;
         }
 
@@ -102,9 +113,6 @@ final class Ssrf extends ReglaBase
         if ($receptor instanceof Expr\StaticCall && $receptor->class instanceof Node\Name) {
             $resuelto = $receptor->class->getAttribute('resolvedName');
             $clase = $resuelto instanceof Node\Name ? $resuelto->toString() : $receptor->class->toString();
-            if (strtolower($receptor->class->getLast()) === 'http') {
-                return 'http';
-            }
             return $this->esClaseHttp($clase) ? $clase : null;
         }
 
