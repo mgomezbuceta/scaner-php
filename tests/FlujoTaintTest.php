@@ -328,32 +328,70 @@ function prueba() {
 }
 PHP;
 
-    return nivelVariableEnSink($conElse) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($sinElse) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($ramasSeguras) === Nivel::SEGURO
-        && nivelVariableEnSink($reasignacionSegura) === Nivel::SEGURO
-        && nivelVariableEnSink($elseif) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($switch) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($ternario) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($ternarioAnidado) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($ternarioAbreviado) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($coalesce) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($cortocircuitoAnd) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($cortocircuitoOr) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($while) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($for) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($foreach) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($whileIteraciones) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($forIteraciones) === Nivel::CONTAMINADO
-        && nivelArgumentoEnSink(<<<'PHP'
+    $comprobaciones = [
+        'conElse' => nivelVariableEnSink($conElse) === Nivel::CONTAMINADO,
+        'sinElse' => nivelVariableEnSink($sinElse) === Nivel::CONTAMINADO,
+        'ramasSeguras' => nivelVariableEnSink($ramasSeguras) === Nivel::SEGURO,
+        'reasignacionSegura' => nivelVariableEnSink($reasignacionSegura) === Nivel::SEGURO,
+        'elseif' => nivelVariableEnSink($elseif) === Nivel::CONTAMINADO,
+        'efectoCondicion' => nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO,
+        'switch' => nivelVariableEnSink($switch) === Nivel::CONTAMINADO,
+        'asignacionCompuesta' => nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO,
+        'ternario' => nivelVariableEnSink($ternario) === Nivel::CONTAMINADO,
+        'ternarioAnidado' => nivelVariableEnSink($ternarioAnidado) === Nivel::CONTAMINADO,
+        'ternarioAbreviado' => nivelVariableEnSink($ternarioAbreviado) === Nivel::CONTAMINADO,
+        'coalesce' => nivelVariableEnSink($coalesce) === Nivel::CONTAMINADO,
+        'cortocircuitoAnd' => nivelVariableEnSink($cortocircuitoAnd) === Nivel::CONTAMINADO,
+        'cortocircuitoOr' => nivelVariableEnSink($cortocircuitoOr) === Nivel::CONTAMINADO,
+        'while' => nivelVariableEnSink($while) === Nivel::CONTAMINADO,
+        'for' => nivelVariableEnSink($for) === Nivel::CONTAMINADO,
+        'foreach' => nivelVariableEnSink($foreach) === Nivel::CONTAMINADO,
+        'doWhile' => nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO,
+        'whileIteraciones' => nivelVariableEnSink($whileIteraciones) === Nivel::CONTAMINADO,
+        'forIteraciones' => nivelVariableEnSink($forIteraciones) === Nivel::CONTAMINADO,
+        'propiedadEntreMetodos' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
     private $valor;
     public function guardar() { $this->valor = $_GET['q']; }
     public function usar() { sink($this->valor); }
+}
+PHP) === Nivel::CONTAMINADO,
+        'propiedadSobrescrita' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    private $valor;
+    public function guardar() { $this->valor = $_GET['q']; }
+    public function limpiar() { $this->valor = 'fijo'; }
+    public function usar() { sink($this->valor); }
+}
+PHP) === Nivel::SEGURO,
+        'propiedadOrden' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    private $valor;
+    public function usar() { sink($this->valor); }
+    public function guardar() { $this->valor = $_GET['q']; }
+}
+PHP) === Nivel::CONTAMINADO,
+        'propiedadArray' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    private $datos = [];
+    public function guardar() { $this->datos['q'] = $_GET['q']; }
+    public function usar() { sink($this->datos); }
+}
+PHP) === Nivel::CONTAMINADO,
+        'closureReferencia' => nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO,
+    ];
+
+    foreach ($comprobaciones as $nombre => $correcta) {
+        if (!$correcta) {
+            fwrite(STDOUT, "  ✘ flujo taint: {$nombre}\n");
+        }
+    }
+
+    return !in_array(false, $comprobaciones, true);
 }
 PHP) === Nivel::CONTAMINADO
         && nivelArgumentoEnSink(<<<'PHP'
