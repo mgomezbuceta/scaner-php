@@ -65,27 +65,27 @@ PHP;
         $proyecto = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
         $indice = new IndiceMetodos($proyecto, ['Servicio.php']);
 
-        $paso = $indice->obtener('App\\Services\\ServicioIndice', 'reenviar');
-        $fuente = $indice->obtener('App\\Services\\ServicioIndice', 'leerEntrada');
-        $constante = $indice->obtener('App\\Services\\ServicioIndice', 'devolverConstante');
-        $tipoServicio = $indice->tipoPropiedad('App\\Controllers\\ControladorIndice', 'servicio');
+        $paso = $indice->obtener('App\Services\ServicioIndice', 'reenviar');
+        $fuente = $indice->obtener('App\Services\ServicioIndice', 'leerEntrada');
+        $constante = $indice->obtener('App\Services\ServicioIndice', 'devolverConstante');
+        $tipoServicio = $indice->tipoPropiedad('App\Controllers\ControladorIndice', 'servicio');
 
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
-        $resolutor = new \\PhpParser\\NodeTraverser();
-        $resolutor->addVisitor(new \\PhpParser\\NodeVisitor\\NameResolver());
+        $resolutor = new \PhpParser\NodeTraverser();
+        $resolutor->addVisitor(new \PhpParser\NodeVisitor\NameResolver());
         $astResuelto = $resolutor->traverse($ast);
-        $nodosClase = (new NodeFinder())->findInstanceOf($astResuelto, \\PhpParser\\Node\\Stmt\\Class_::class);
+        $nodosClase = (new NodeFinder())->findInstanceOf($astResuelto, \PhpParser\Node\Stmt\Class_::class);
         $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\MethodCall::class);
         $alcances = new Alcances();
         $alcances->asignar('valor', Nivel::CONTAMINADO);
         $clasificador = new Clasificador($alcances, $indice);
-        $clasificador->establecerClaseActual('App\\Controllers\\ControladorIndice');
+        $clasificador->establecerClaseActual('App\Controllers\ControladorIndice');
         $nivelLlamada = $llamada === null ? Nivel::DESCONOCIDO : $clasificador->nivel($llamada);
 
         $correcto = $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
-            && $tipoServicio === 'App\\Services\\ServicioIndice'
+            && $tipoServicio === 'App\Services\ServicioIndice'
             && $nivelLlamada === Nivel::CONTAMINADO;
         if (!$correcto) {
             fwrite(STDERR, var_export(compact('paso', 'fuente', 'constante', 'tipoServicio', 'nivelLlamada'), true) . PHP_EOL);
