@@ -90,7 +90,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
 | `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, salida de plantilla sin `h()` |
 | `XSS_BLADE` | `{!! !!}` en Blade |
-| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `create/fill/update($request->all())`, `forceFill`, `$_accessible['*' => true]`, `patchEntity` sin una lista literal de `fields` (no confunde `accessibleFields` con una allowlist) |
+| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `forceFill`, `create/fill/update` con petición completa; en modelos Eloquent resueltos inspecciona `$fillable` y `$guarded` literales, marca atributos sensibles permitidos y respeta el `guarded=['*']` por defecto. También revisa `$_accessible['*' => true]` y `patchEntity` sin lista literal de `fields` en CakePHP |
 | `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y salts escritos en el código |
 | `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid` para tokens, cifrados ECB/DES/RC4, `mcrypt` |
 | `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `debug`, `phpinfo` |
@@ -130,6 +130,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   cuando existen ramas de ejecución distintas.
 - El análisis de dependencias exige un `composer.lock` legible y con estructura válida; si está corrupto o contiene entradas mal formadas, se emite un aviso y no se presenta el análisis como completo. La consulta a Packagist solo acepta respuestas HTTP 200 y limita las redirecciones a HTTPS.
 
+- En Laravel, el índice de clases recoge `$fillable` y `$guarded` literales, incluida la herencia y traits inequívocos. Para llamadas estáticas de modelos y propiedades `$this->modelo` tipadas, comprueba si la allowlist incluye nombres sensibles habituales (`is_admin`, `role`, `owner_id`, `balance`, etc.). Una lista literal sin esos nombres baja el hallazgo a BAJA; una lista dinámica queda en MEDIA. Si un modelo Eloquent no declara protección, se respeta el `guarded=['*']` predeterminado. `forceFill` sigue siendo de ALTA porque omite esa protección. No se resuelven todavía tipos de variables locales/parametrizadas ni configuración de fillable realizada dinámicamente en runtime.
 - La regla SSRF no infiere el tipo de una variable cliente a partir de asignaciones locales o propiedades; para evitar falsos positivos no usa nombres como `$client` o `$http` como prueba de que sea un cliente HTTP. Reconoce fachadas Laravel y clientes cuyo tipo aparece directamente en la expresión (`new Cliente()` o `HttpClient::create()`).
 - En ejecución de procesos, los comandos en forma de array (`proc_open`/`Process::run`) no se tratan como inyección de shell porque no pasan por ella. Sí se alerta si el primer elemento —el ejecutable— procede de la entrada del usuario. La contaminación de argumentos puede requerir controles de autorización adicionales aunque no permita inyectar metacaracteres de shell.
 
