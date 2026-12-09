@@ -48,7 +48,7 @@ final class Clasificador
         'intval', 'floatval', 'boolval', 'abs', 'round', 'floor', 'ceil', 'count', 'sizeof',
         'strlen', 'mb_strlen', 'is_numeric', 'is_int', 'is_string', 'is_array', 'is_null',
         'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'hash', 'crc32',
-        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time', 'max', 'min',
+        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
         'number_format', 'filter_var_int',
     ];
 
@@ -106,10 +106,42 @@ final class Clasificador
             case $nodo instanceof Expr\BinaryOp\Coalesce:
                 return Nivel::max($r($nodo->left), $r($nodo->right));
 
-            case $nodo instanceof Expr\BinaryOp:
+            // Comparaciones y operaciones aritméticas fuerzan resultados escalares.
+            case $nodo instanceof Expr\BinaryOp\BooleanAnd:
+            case $nodo instanceof Expr\BinaryOp\BooleanOr:
+            case $nodo instanceof Expr\BinaryOp\LogicalAnd:
+            case $nodo instanceof Expr\BinaryOp\LogicalOr:
+            case $nodo instanceof Expr\BinaryOp\LogicalXor:
+            case $nodo instanceof Expr\BinaryOp\Equal:
+            case $nodo instanceof Expr\BinaryOp\Identical:
+            case $nodo instanceof Expr\BinaryOp\NotEqual:
+            case $nodo instanceof Expr\BinaryOp\NotIdentical:
+            case $nodo instanceof Expr\BinaryOp\Smaller:
+            case $nodo instanceof Expr\BinaryOp\SmallerOrEqual:
+            case $nodo instanceof Expr\BinaryOp\Greater:
+            case $nodo instanceof Expr\BinaryOp\GreaterOrEqual:
+            case $nodo instanceof Expr\BinaryOp\Spaceship:
+            case $nodo instanceof Expr\BinaryOp\Plus:
+            case $nodo instanceof Expr\BinaryOp\Minus:
+            case $nodo instanceof Expr\BinaryOp\Mul:
+            case $nodo instanceof Expr\BinaryOp\Div:
+            case $nodo instanceof Expr\BinaryOp\Mod:
+            case $nodo instanceof Expr\BinaryOp\Pow:
+            case $nodo instanceof Expr\BinaryOp\ShiftLeft:
+            case $nodo instanceof Expr\BinaryOp\ShiftRight:
             case $nodo instanceof Expr\UnaryMinus:
             case $nodo instanceof Expr\UnaryPlus:
-                return Nivel::SEGURO; // aritmética, comparaciones y lógica devuelven escalares
+                return Nivel::SEGURO;
+
+            // Las operaciones bit a bit entre strings pueden conservar caracteres arbitrarios.
+            case $nodo instanceof Expr\BinaryOp\BitwiseAnd:
+            case $nodo instanceof Expr\BinaryOp\BitwiseOr:
+            case $nodo instanceof Expr\BinaryOp\BitwiseXor:
+            case $nodo instanceof Expr\BinaryOp:
+                return Nivel::max($r($nodo->left), $r($nodo->right));
+
+            case $nodo instanceof Expr\BitwiseNot:
+                return $r($nodo->expr);
 
             case $nodo instanceof Expr\Ternary:
                 return Nivel::max($r($nodo->if ?? $nodo->cond), $r($nodo->else));
