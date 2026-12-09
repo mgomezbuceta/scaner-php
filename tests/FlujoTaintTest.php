@@ -560,6 +560,28 @@ function prueba($indice, $otro) {
     sink($ref);
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoFuncionParametroPorReferencia' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function contaminar(&$valor) {
+    $valor = $_GET['q'];
+}
+function probar() {
+    $valor = 'fijo';
+    contaminar($valor);
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoFuncionPropiedadParametro' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function mutar($objeto) {
+    $objeto->valor = $_GET['q'];
+}
+function probar() {
+    $caja = new stdClass();
+    mutar($caja);
+    sink($caja->valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoMetodoPropiedadParametro' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
