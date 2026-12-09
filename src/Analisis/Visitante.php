@@ -506,7 +506,7 @@ final class Visitante extends NodeVisitorAbstract
 
             if ($control['tipo'] === 'bucle' && $control['indiceBucle'] !== null
                 && isset($this->bucles[$control['indiceBucle']])) {
-                $esObjetivo = $desplazamiento === count($objetivos) - 1;
+                $esObjetivo = $desplazamiento === 0;
                 if ($esObjetivo && $nodo instanceof Stmt\Continue_ && !$objetivoEsSwitch) {
                     $this->bucles[$control['indiceBucle']]['continuaciones'][] = $estado;
                 } else {
