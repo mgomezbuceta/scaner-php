@@ -7,6 +7,7 @@ use PhpParser\Error;
 use PhpParser\NodeTraverser;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
+use PhpParser\NodeVisitor\NameResolver;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Reglas\ReglaCodigo;
@@ -46,6 +47,8 @@ final class AnalizadorCodigo
         $this->analizados++;
         $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
         $recorredor = new NodeTraverser();
+        // Añade FQCN y nombres resueltos respetando namespaces e imports antes del análisis.
+        $recorredor->addVisitor(new NameResolver());
         $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
         $recorredor->traverse($ast);
         return $contexto->hallazgos();
