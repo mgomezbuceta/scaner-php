@@ -216,6 +216,38 @@ function prueba($a, $b) {
     sink($valor);
 }
 PHP;
+    $ternarioAbreviado = <<<'PHP'
+<?php
+function prueba() {
+    $valor = $_GET['q'];
+    $valor ?: ($valor = 'seguro');
+    sink($valor);
+}
+PHP;
+    $coalesce = <<<'PHP'
+<?php
+function prueba($opcional) {
+    $valor = $_GET['q'];
+    $opcional ?? ($valor = 'seguro');
+    sink($valor);
+}
+PHP;
+    $cortocircuitoAnd = <<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = $_GET['q'];
+    $condicion && ($valor = 'seguro');
+    sink($valor);
+}
+PHP;
+    $cortocircuitoOr = <<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = $_GET['q'];
+    $condicion || ($valor = 'seguro');
+    sink($valor);
+}
+PHP;
 
     $while = <<<'PHP'
 <?php
@@ -281,6 +313,10 @@ PHP;
         && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO
         && nivelVariableEnSink($ternario) === Nivel::CONTAMINADO
         && nivelVariableEnSink($ternarioAnidado) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($ternarioAbreviado) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($coalesce) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($cortocircuitoAnd) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($cortocircuitoOr) === Nivel::CONTAMINADO
         && nivelVariableEnSink($while) === Nivel::CONTAMINADO
         && nivelVariableEnSink($for) === Nivel::CONTAMINADO
         && nivelVariableEnSink($foreach) === Nivel::CONTAMINADO
