@@ -14,7 +14,7 @@ use ScanerPhp\Reglas\ReglaBase;
 /** XSS por salida sin escapar: echo/print en código PHP y en plantillas de CakePHP. */
 final class XssSalida extends ReglaBase
 {
-    private const ESCAPADORES = ['h', 'e', 'htmlspecialchars', 'htmlentities', 'csrf_token'];
+    private const ESCAPADORES = ['h', 'e', 'csrf_token'];
 
     public function id(): string
     {
