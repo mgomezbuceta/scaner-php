@@ -47,13 +47,13 @@ final class IndiceMetodos
                 continue;
             }
             $resolutor = new NodeTraverser();
-            $resolutor->addVisitor(new NameResolver());
+            $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
             $ast = $resolutor->traverse($ast);
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
                 if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
                     continue;
                 }
-                $nombreResuelto = $clase->getAttribute('namespacedName');
+                $nombreResuelto = $clase->namespacedName;
                 $nombreClase = strtolower($nombreResuelto instanceof Node\Name
                     ? $nombreResuelto->toString()
                     : $clase->name->toString());
