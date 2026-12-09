@@ -210,16 +210,32 @@ function comprobarInclusionConBasename(): bool
 
     try {
         $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
-        $codigo = '<?php include basename($_GET["fichero"]);';
-        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
-        $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'include.php', $codigo);
-        (new ScanerPhp\Reglas\Codigo\InclusionDinamica())->inspeccionar($ast[0]->expr, $contexto);
-        return $contexto->hallazgos() !== [];
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\InclusionDinamica();
+        $casos = [
+            '<?php include basename($_GET["fichero"]);' => true,
+            '<?php include $_GET["fichero"];' => true,
+            '<?php view($_GET["template"]);' => true,
+            '<?php view("users.index");' => false,
+            '<?php $this->viewBuilder()->setTemplate($_GET["template"]);' => true,
+            '<?php $this->viewBuilder()->setLayout($_GET["layout"]);' => true,
+            '<?php $this->render($_GET["template"]);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'include.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO inclusión dinámica: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
     } finally {
         @rmdir($directorio);
     }
 }
-
 
 function comprobarSsrfCurlSetoptArray(): bool
 {
