@@ -44,9 +44,14 @@ final class AnalizadorCodigo
         if ($ast === null) {
             return [];
         }
-        $resolutor = new NodeTraverser();
-        $resolutor->addVisitor(new NameResolver());
-        $ast = $resolutor->traverse($ast);
+        try {
+            $resolutor = new NodeTraverser();
+            $resolutor->addVisitor(new NameResolver());
+            $ast = $resolutor->traverse($ast);
+        } catch (Error $e) {
+            $this->errores[] = "{$relativa}: {$e->getMessage()}";
+            return [];
+        }
         $this->analizados++;
         $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
         $recorredor = new NodeTraverser();
