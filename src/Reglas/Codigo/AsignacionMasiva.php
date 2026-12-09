@@ -125,6 +125,12 @@ final class AsignacionMasiva extends ReglaBase
         }
 
         if (($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall)
+            && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
+            return $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $nodo->var->name);
+        }
+
+        if (($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall)
             && $nodo->var instanceof Expr\PropertyFetch
             && $nodo->var->var instanceof Expr\Variable
             && $nodo->var->var->name === 'this'
