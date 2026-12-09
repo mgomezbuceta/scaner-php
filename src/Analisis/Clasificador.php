@@ -202,14 +202,24 @@ final class Clasificador
 
             case $nodo instanceof Expr\PropertyFetch:
             case $nodo instanceof Expr\NullsafePropertyFetch:
+                if (!$nodo->name instanceof Node\Identifier) {
+                    return Nivel::DESCONOCIDO;
+                }
                 if ($this->esThis($nodo->var)) {
-                    if ($nodo->name instanceof Node\Identifier && $this->claseActual !== null) {
+                    if ($this->claseActual !== null) {
                         $clave = strtolower($this->claseActual . '::$this->' . $nodo->name->toString());
                         return $this->alcances->nivelPropiedad($clave) ?? Nivel::DESCONOCIDO;
                     }
                     return Nivel::DESCONOCIDO;
                 }
-                return Nivel::max($r($nodo->var), Nivel::DESCONOCIDO);
+                if ($nodo->var instanceof Expr\Variable && is_string($nodo->var->name)) {
+                    $identidad = $this->alcances->identidadObjeto($nodo->var->name);
+                    if ($identidad !== null) {
+                        $clave = strtolower($identidad . '::$objeto->' . $nodo->name->toString());
+                        return $this->alcances->nivelPropiedad($clave) ?? Nivel::DESCONOCIDO;
+                    }
+                }
+                return Nivel::DESCONOCIDO;
 
             case $nodo instanceof Expr\MethodCall:
             case $nodo instanceof Expr\NullsafeMethodCall:
