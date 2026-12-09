@@ -366,9 +366,9 @@ final class Visitante extends NodeVisitorAbstract
             }
 
             if ($valor instanceof Stmt\Break_ || $valor instanceof Stmt\Continue_) {
-                $nivel = $valor->num instanceof Node\Scalar\Int_
-                    ? $valor->num->value
-                    : null;
+                $nivel = $valor->num === null
+                    ? 1
+                    : ($valor->num instanceof Node\Scalar\Int_ ? $valor->num->value : null);
                 if ($nivel === null || $nivel >= $profundidad + 1) {
                     $encontrada = true;
                     return;
