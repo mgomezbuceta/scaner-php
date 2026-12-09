@@ -157,6 +157,7 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignRef) {
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
             $this->registrarClaves($nodo->var, $nodo->expr);
+            $this->registrarIdentidadObjeto($nodo->var, $nodo->expr);
         } elseif ($nodo instanceof Expr\AssignOp\Concat || $nodo instanceof Expr\AssignOp\Coalesce) {
             $nivel = $this->contexto->nivel($nodo->expr);
             if ($nodo instanceof Expr\AssignOp\Concat && $nivel !== Nivel::SEGURO) {
@@ -531,6 +532,31 @@ final class Visitante extends NodeVisitorAbstract
         }
     }
 
+    /**
+     * Sigue alias locales de objetos creados con new. La identidad se pierde si la
+     * asignación procede de una expresión cuyo objeto no puede resolverse estáticamente.
+     */
+    private function registrarIdentidadObjeto(Node $destino, Expr $origen): void
+    {
+        if (!$destino instanceof Expr\Variable || !is_string($destino->name)) {
+            return;
+        }
+
+        $alcances = $this->contexto->alcances;
+        if ($origen instanceof Expr\New_) {
+            $alcances->asignarObjeto($destino->name, 'objeto@' . spl_object_id($origen));
+            return;
+        }
+        if ($origen instanceof Expr\Variable && is_string($origen->name)) {
+            $identidad = $alcances->identidadObjeto($origen->name);
+            if ($identidad !== null) {
+                $alcances->asignarObjeto($destino->name, $identidad);
+                return;
+            }
+        }
+        $alcances->quitarObjeto($destino->name);
+    }
+
     private function registrarAsignacion(Node $destino, Nivel $nivel, bool $acumular): void
     {
         $alcances = $this->contexto->alcances;
@@ -543,6 +569,15 @@ final class Visitante extends NodeVisitorAbstract
             && $this->contexto->clasificador->esThis($destino->var)
             && $destino->name instanceof Node\Identifier
             && ($clave = $this->contexto->clavePropiedad($destino->name->toString())) !== null) {
+            $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
+            return;
+        }
+        if ($destino instanceof Expr\PropertyFetch
+            && $destino->var instanceof Expr\Variable
+            && is_string($destino->var->name)
+            && $destino->name instanceof Node\Identifier
+            && ($identidad = $alcances->identidadObjeto($destino->var->name)) !== null) {
+            $clave = strtolower($identidad . '::$objeto->' . $destino->name->toString());
             $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
             return;
         }
