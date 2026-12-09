@@ -150,14 +150,4 @@ final class AsignacionMasiva extends ReglaBase
         return false;
     }
 
-    /** @param list<string> $claves */
-    private function tieneClave(Expr\Array_ $array, array $claves): bool
-    {
-        foreach ($array->items as $item) {
-            if ($item?->key instanceof Node\Scalar\String_ && in_array($item->key->value, $claves, true)) {
-                return true;
-            }
-        }
-        return false;
-    }
 }
