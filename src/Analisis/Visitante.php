@@ -148,6 +148,9 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodo instanceof Node\FunctionLike) {
             $this->abrirAmbito($nodo);
         }
+        if ($nodo instanceof Stmt\ClassMethod) {
+            $this->contexto->entrarMetodo($nodo->name->toString());
+        }
 
         foreach ($this->reglas as $regla) {
             $regla->inspeccionar($nodo, $this->contexto);
@@ -331,6 +334,9 @@ final class Visitante extends NodeVisitorAbstract
             }
         } elseif ($nodo instanceof Node\FunctionLike) {
             $this->contexto->alcances->cerrar();
+        }
+        if ($nodo instanceof Stmt\ClassMethod) {
+            $this->contexto->salirMetodo();
         }
         if ($nodo instanceof Stmt\ClassLike) {
             $this->contexto->salirClase();
