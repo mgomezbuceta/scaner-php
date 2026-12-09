@@ -48,7 +48,7 @@ final class AnalizadorCodigo
         $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
         $recorredor = new NodeTraverser();
         // Añade FQCN y nombres resueltos respetando namespaces e imports antes del análisis.
-        $recorredor->addVisitor(new NameResolver());
+        $recorredor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
         $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
         $recorredor->traverse($ast);
         return $contexto->hallazgos();
