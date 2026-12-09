@@ -5,7 +5,6 @@ namespace ScanerPhp\Analisis;
 
 use PhpParser\Error;
 use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
 use ScanerPhp\Nucleo\Hallazgo;
@@ -42,14 +41,6 @@ final class AnalizadorCodigo
             return [];
         }
         if ($ast === null) {
-            return [];
-        }
-        try {
-            $resolutor = new NodeTraverser();
-            $resolutor->addVisitor(new NameResolver());
-            $ast = $resolutor->traverse($ast);
-        } catch (Error $e) {
-            $this->errores[] = "{$relativa}: {$e->getMessage()}";
             return [];
         }
         $this->analizados++;
