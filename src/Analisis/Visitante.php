@@ -24,6 +24,16 @@ final class Visitante extends NodeVisitorAbstract
      */
     private array $ramasIf = [];
 
+    /**
+     * @var list<array{
+     *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>},
+     *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>,
+     *   tieneDefault:bool,
+     *   tieneCaso:bool
+     * }>
+     */
+    private array $ramasSwitch = [];
+
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
     {
@@ -32,6 +42,17 @@ final class Visitante extends NodeVisitorAbstract
     public function enterNode(Node $nodo)
     {
         $alcances = $this->contexto->alcances;
+
+        if ($nodo instanceof Stmt\Switch_) {
+            $this->ramasSwitch[] = [
+                'inicial' => $alcances->capturar(),
+                'ramas' => [],
+                'tieneDefault' => false,
+                'tieneCaso' => false,
+            ];
+        } elseif ($nodo instanceof Stmt\Case_) {
+            $this->iniciarCasoSwitch($nodo->cond === null);
+        }
 
         if ($nodo instanceof Stmt\If_) {
             $this->ramasIf[] = [
@@ -88,6 +109,20 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
+        if ($nodo instanceof Stmt\Switch_ && $this->ramasSwitch !== []) {
+            $indice = array_key_last($this->ramasSwitch);
+            $marco = $this->ramasSwitch[$indice];
+            if ($marco['tieneCaso']) {
+                $marco['ramas'][] = $this->contexto->alcances->capturar();
+            }
+            if (!$marco['tieneDefault']) {
+                // Si ningún case coincide, el switch no modifica el estado.
+                $marco['ramas'][] = $marco['inicial'];
+            }
+            $this->contexto->alcances->fusionar($marco['ramas']);
+            array_pop($this->ramasSwitch);
+        }
+
         if ($nodo instanceof Stmt\If_ && $this->ramasIf !== []) {
             $indice = array_key_last($this->ramasIf);
             $marco = $this->ramasIf[$indice];
@@ -107,6 +142,29 @@ final class Visitante extends NodeVisitorAbstract
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    private function iniciarCasoSwitch(bool $esDefault): void
+    {
+        if ($this->ramasSwitch === []) {
+            return;
+        }
+
+        $indice = array_key_last($this->ramasSwitch);
+        $marco = &$this->ramasSwitch[$indice];
+        if ($marco['tieneCaso']) {
+            // Un case puede alcanzarse directamente o por caída desde el anterior.
+            $anterior = $this->contexto->alcances->capturar();
+            $marco['ramas'][] = $anterior;
+            $this->contexto->alcances->fusionar([$marco['inicial'], $anterior]);
+        } else {
+            $this->contexto->alcances->restaurar($marco['inicial']);
+        }
+        $marco['tieneCaso'] = true;
+        if ($esDefault) {
+            $marco['tieneDefault'] = true;
+        }
+        unset($marco);
     }
 
     private function iniciarRamaAlternativa(bool $esElse): void
