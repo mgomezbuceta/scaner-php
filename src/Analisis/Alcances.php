@@ -14,12 +14,15 @@ final class Alcances
     private array $propiedades = [];
     /** @var array<string,string> identidad abstracta de objetos por variable local */
     private array $objetos = [[]];
+    /** @var list<list<list<string>>> grupos de variables que comparten referencia */
+    private array $referencias = [[]];
 
     public function abrir(array $heredadas = [], array $clavesHeredadas = [], array $objetosHeredados = []): void
     {
         $this->pila[] = $heredadas;
         $this->claves[] = $clavesHeredadas;
         $this->objetos[] = $objetosHeredados;
+        $this->referencias[] = [];
     }
 
     public function cerrar(): void
@@ -28,6 +31,7 @@ final class Alcances
             array_pop($this->pila);
             array_pop($this->claves);
             array_pop($this->objetos);
+            array_pop($this->referencias);
         }
     }
 
@@ -39,7 +43,11 @@ final class Alcances
 
     public function asignarClaves(string $variable, Nivel $nivel): void
     {
-        $this->claves[array_key_last($this->claves)][$variable] = $nivel;
+        $indice = array_key_last($this->claves);
+        $grupo = $this->grupoReferencia($variable);
+        foreach ($grupo as $alias) {
+            $this->claves[$indice][$alias] = $nivel;
+        }
     }
 
     public function elevarClaves(string $variable, Nivel $nivel): void
@@ -55,12 +63,18 @@ final class Alcances
 
     public function asignarObjeto(string $variable, string $identidad): void
     {
-        $this->objetos[array_key_last($this->objetos)][$variable] = $identidad;
+        $indice = array_key_last($this->objetos);
+        foreach ($this->grupoReferencia($variable) as $alias) {
+            $this->objetos[$indice][$alias] = $identidad;
+        }
     }
 
     public function quitarObjeto(string $variable): void
     {
-        unset($this->objetos[array_key_last($this->objetos)][$variable]);
+        $indice = array_key_last($this->objetos);
+        foreach ($this->grupoReferencia($variable) as $alias) {
+            unset($this->objetos[$indice][$alias]);
+        }
     }
 
     public function identidadObjeto(string $variable): ?string
@@ -113,7 +127,55 @@ final class Alcances
 
     public function asignar(string $variable, Nivel $nivel): void
     {
-        $this->pila[array_key_last($this->pila)][$variable] = $nivel;
+        $indice = array_key_last($this->pila);
+        foreach ($this->grupoReferencia($variable) as $alias) {
+            $this->pila[$indice][$alias] = $nivel;
+        }
+    }
+
+    /** Une dos variables en un mismo grupo de referencia PHP. */
+    public function enlazarReferencia(string $destino, string $origen): void
+    {
+        if ($destino === $origen) {
+            return;
+        }
+
+        $grupo = array_values(array_unique(array_merge(
+            $this->grupoReferencia($destino),
+            $this->grupoReferencia($origen)
+        )));
+        $indice = array_key_last($this->referencias);
+        $this->referencias[$indice] = array_values(array_filter(
+            $this->referencias[$indice],
+            static fn (array $existente): bool => array_intersect($existente, $grupo) === []
+        ));
+        if (count($grupo) > 1) {
+            $this->referencias[$indice][] = $grupo;
+        }
+
+        $nivel = Nivel::max(...array_map(
+            fn (string $nombre): Nivel => $this->nivelDe($nombre) ?? Nivel::DESCONOCIDO,
+            $grupo
+        ));
+        $claves = Nivel::max(...array_map(
+            fn (string $nombre): Nivel => $this->nivelClavesDe($nombre) ?? Nivel::SEGURO,
+            $grupo
+        ));
+        foreach ($grupo as $nombre) {
+            $this->pila[array_key_last($this->pila)][$nombre] = $nivel;
+            $this->claves[array_key_last($this->claves)][$nombre] = $claves;
+        }
+    }
+
+    /** @return list<string> */
+    private function grupoReferencia(string $variable): array
+    {
+        foreach ($this->referencias[array_key_last($this->referencias)] as $grupo) {
+            if (in_array($variable, $grupo, true)) {
+                return $grupo;
+            }
+        }
+        return [$variable];
     }
 
     public function elevar(string $variable, Nivel $nivel): void
@@ -128,7 +190,7 @@ final class Alcances
      */
     public function capturar(): array
     {
-        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades, 'objetos' => $this->objetos[array_key_last($this->objetos)]];
+        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades, 'objetos' => $this->objetos[array_key_last($this->objetos)], 'referencias' => $this->referencias[array_key_last($this->referencias)]];
     }
 
     /**
@@ -144,6 +206,9 @@ final class Alcances
         }
         if (isset($estado['objetos'])) {
             $this->objetos[array_key_last($this->objetos)] = $estado['objetos'];
+        }
+        if (isset($estado['referencias'])) {
+            $this->referencias[array_key_last($this->referencias)] = $estado['referencias'];
         }
     }
 
@@ -163,6 +228,7 @@ final class Alcances
         $claves = [];
         $propiedades = [];
         $objetos = [];
+        $referencias = [];
         foreach ($estados as $estado) {
             foreach ($estado['variables'] as $nombre => $nivel) {
                 $variables[$nombre][] = $nivel;
@@ -175,6 +241,9 @@ final class Alcances
             }
             foreach ($estado['objetos'] ?? [] as $variable => $identidad) {
                 $objetos[$variable][] = $identidad;
+            }
+            foreach ($estado['referencias'] ?? [] as $grupo) {
+                $referencias[] = $grupo;
             }
         }
 
@@ -205,7 +274,20 @@ final class Alcances
             }
         }
 
-        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas, 'propiedades' => $propiedadesUnidas, 'objetos' => $objetosUnidos]);
+        // La unión de caminos usa may-alias: si dos variables comparten referencia
+        // en cualquier camino, las tratamos como alias para no perder contaminación.
+        $gruposUnidos = [];
+        foreach ($referencias as $grupo) {
+            $grupo = array_values(array_unique($grupo));
+            foreach ($gruposUnidos as $i => $existente) {
+                if (array_intersect($existente, $grupo) !== []) {
+                    $grupo = array_values(array_unique(array_merge($grupo, $existente)));
+                    unset($gruposUnidos[$i]);
+                }
+            }
+            $gruposUnidos[] = $grupo;
+        }
+        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas, 'propiedades' => $propiedadesUnidas, 'objetos' => $objetosUnidos, 'referencias' => array_values($gruposUnidos)]);
     }
 
     public function nivelDe(string $variable): ?Nivel
