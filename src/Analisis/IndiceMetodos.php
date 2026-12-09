@@ -23,6 +23,18 @@ final class IndiceMetodos
     /** @var array<string,array<string,array{parametros:list<int>,fuente:bool}>> */
     private array $metodos = [];
 
+    /** @var array<string,array{parametros:list<int>,fuente:bool}> */
+    private array $funciones = [];
+
+    /** @var array<string,array<int,array<string,array{fuente:bool,parametros:list<int>}>>> */
+    private array $efectosPropiedadesFunciones = [];
+
+    /** @var array<string,array<int,array{fuente:bool,parametros:list<int>}>> */
+    private array $efectosReferenciasFunciones = [];
+
+    /** @var array<string,true> */
+    private array $funcionesAmbiguas = [];
+
     /** @var array<string,array<string,array<int,array<string,array{fuente:bool,parametros:list<int>}>>>> */
     private array $efectosPropiedadesParametros = [];
 
@@ -87,6 +99,26 @@ final class IndiceMetodos
             $ast = $resolutor->traverse($ast);
 
             $this->indexarBindings($ast, $finder);
+
+            foreach ($finder->findInstanceOf($ast, Stmt\Function_::class) as $funcion) {
+                if ($funcion->namespacedName === null) {
+                    continue;
+                }
+                $nombreFuncion = strtolower($funcion->namespacedName->toString());
+                if (isset($this->funciones[$nombreFuncion]) || isset($this->funcionesAmbiguas[$nombreFuncion])) {
+                    unset(
+                        $this->funciones[$nombreFuncion],
+                        $this->efectosPropiedadesFunciones[$nombreFuncion],
+                        $this->efectosReferenciasFunciones[$nombreFuncion]
+                    );
+                    $this->funcionesAmbiguas[$nombreFuncion] = true;
+                    continue;
+                }
+                $resumenFuncion = $this->resumir($funcion, $finder);
+                $this->funciones[$nombreFuncion] = $resumenFuncion['resumen'];
+                $this->efectosPropiedadesFunciones[$nombreFuncion] = $resumenFuncion['efectos']['propiedades'];
+                $this->efectosReferenciasFunciones[$nombreFuncion] = $resumenFuncion['efectos']['referencias'];
+            }
 
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
                 if ($clase->name === null || $clase->namespacedName === null) {
@@ -261,6 +293,25 @@ final class IndiceMetodos
         }
 
         return null;
+    }
+
+    /** @return array{parametros:list<int>,fuente:bool}|null */
+    public function obtenerFuncion(string $nombre): ?array
+    {
+        $nombre = strtolower(ltrim($nombre, chr(92)));
+        return isset($this->funcionesAmbiguas[$nombre]) ? null : ($this->funciones[$nombre] ?? null);
+    }
+
+    /** @return array<int,array<string,array{fuente:bool,parametros:list<int>}>> */
+    public function efectosPropiedadesFuncion(string $nombre): array
+    {
+        return $this->efectosPropiedadesFunciones[strtolower(ltrim($nombre, chr(92)))] ?? [];
+    }
+
+    /** @return array<int,array{fuente:bool,parametros:list<int>}> */
+    public function efectosReferenciasFuncion(string $nombre): array
+    {
+        return $this->efectosReferenciasFunciones[strtolower(ltrim($nombre, chr(92)))] ?? [];
     }
 
     /** @return array{parametros:list<int>,fuente:bool}|null */
@@ -607,7 +658,7 @@ final class IndiceMetodos
 
     /** @return array{parametros:list<int>,fuente:bool} */
     /** @return array{resumen:array{parametros:list<int>,fuente:bool},efectos:array{propiedades:array<int,array<string,array{fuente:bool,parametros:list<int>}>>,referencias:array<int,array{fuente:bool,parametros:list<int>}>}} */
-    private function resumir(Stmt\ClassMethod $metodo, NodeFinder $finder): array
+    private function resumir(Node\FunctionLike $metodo, NodeFinder $finder): array
     {
         $parametros = [];
         foreach ($metodo->params as $indice => $parametro) {
