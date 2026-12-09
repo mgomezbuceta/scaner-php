@@ -591,7 +591,45 @@ final class IndiceMetodos
         }
         $indices = array_keys($dependencias);
         sort($indices);
-        return ['parametros' => $indices, 'fuente' => $fuente];
+
+        // Efectos de escritura sobre propiedades de objetos recibidos por parámetro.
+        // Solo resumimos escrituras cuyo valor depende de una fuente o de otro parámetro.
+        $propiedadesParametros = [];
+        foreach ($asignaciones as $asignacion) {
+            $destino = $asignacion->var;
+            while ($destino instanceof Expr\ArrayDimFetch) {
+                $destino = $destino->var;
+            }
+            if (!$destino instanceof Expr\PropertyFetch
+                || !$destino->name instanceof Node\Identifier
+                || !$destino->var instanceof Expr\Variable
+                || !is_string($destino->var->name)
+                || !isset($parametros[$destino->var->name])) {
+                continue;
+            }
+
+            $dependenciasValor = $this->dependenciasDe($asignacion->expr, $parametros, $dependenciasVariables, $finder);
+            $fuenteValor = $this->contieneFuente($asignacion->expr, $finder, $fuentesVariables);
+            if (!$fuenteValor && $dependenciasValor === []) {
+                continue;
+            }
+
+            $indice = $parametros[$destino->var->name];
+            $propiedad = strtolower($destino->name->toString());
+            $actual = $propiedadesParametros[$indice][$propiedad] ?? ['fuente' => false, 'parametros' => []];
+            $dependenciasUnidas = array_values(array_unique(array_merge($actual['parametros'], $dependenciasValor)));
+            sort($dependenciasUnidas);
+            $propiedadesParametros[$indice][$propiedad] = [
+                'fuente' => $actual['fuente'] || $fuenteValor,
+                'parametros' => $dependenciasUnidas,
+            ];
+        }
+
+        return [
+            'parametros' => $indices,
+            'fuente' => $fuente,
+            'propiedadesParametros' => $propiedadesParametros,
+        ];
     }
 
     /** @param array<string,int> $parametros
