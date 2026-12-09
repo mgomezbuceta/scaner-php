@@ -573,6 +573,21 @@ class Servicio {
     }
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoHeredadoPropiedadParametro' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class BaseServicio {
+    public function contaminar($objeto) {
+        $objeto->valor = $_GET['q'];
+    }
+}
+class Servicio extends BaseServicio {
+    public function probar() {
+        $caja = new stdClass();
+        $this->contaminar($caja);
+        sink($caja->valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoMetodoPropiedadParametroDependiente' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
