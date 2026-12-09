@@ -638,6 +638,21 @@ function prueba() {
     }
 }
 PHP) === Nivel::CONTAMINADO,
+        'breakSwitchNoPermiteSobrescrituraInalcanzable' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = 'fijo';
+    switch ($opcion) {
+        case 1:
+            $valor = $_GET['q'];
+            break;
+            $valor = 'reasignacion inalcanzable';
+        default:
+            $valor = 'seguro';
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'finallyConservaTaintDeTry' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function prueba() {
