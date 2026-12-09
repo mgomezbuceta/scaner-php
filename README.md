@@ -131,6 +131,11 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 php tests/ejecutar.php
 ```
 
+La baseline se valida al cargarla (JSON, estructura y huellas SHA-1) y se escribe mediante
+un fichero temporal y renombrado atómico para evitar dejarla truncada si el proceso falla.
+Los errores de lectura/escritura se notifican como errores de ejecución. La CLI también rechaza
+rutas posicionales múltiples y la combinación incompatible `--generar-baseline --sin-baseline`.
+
 Los proyectos de `tests/fixtures` contienen vulnerabilidades a propósito. En sus ficheros PHP, una
 línea con el comentario `// seguro` no debe generar hallazgos, y cualquier otra línea con un
 comentario `// ...` debe generar al menos uno.
