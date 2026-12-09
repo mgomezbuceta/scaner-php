@@ -141,7 +141,7 @@ final class Dependencias extends ReglaProyectoBase
                 'follow_location' => 1,
                 'max_redirects' => 3,
                 'ignore_errors' => true,
-                'header' => "User-Agent: scaner-php\\r\\n",
+                'header' => "User-Agent: scaner-php\r\n",
             ]]);
             $resultado = @file_get_contents($url, false, $contexto);
             $estados = array_values(array_filter($http_response_header ?? [], fn ($linea) => preg_match('/^HTTP\\/\\S+\\s+\\d{3}/', $linea)));
