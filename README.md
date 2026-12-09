@@ -154,3 +154,8 @@ línea con el comentario `// seguro` no debe generar hallazgos, y cualquier otra
 comentario `// ...` debe generar al menos uno.
 
 Flujo de ramas: `main` (estable) ← `develop` ← `feat/*` y `fix/*`.
+
+
+## Licencia
+
+MIT. Consulta el fichero [LICENSE](LICENSE).
