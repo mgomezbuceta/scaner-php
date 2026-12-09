@@ -538,6 +538,34 @@ function prueba() {
 }
 PHP) === Nivel::SEGURO,
         'closureReferencia' => nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO,
+        'referenciaContaminaAlias' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $a = 'fijo';
+    $b =& $a;
+    $a = $_GET['q'];
+    sink($b);
+}
+PHP) === Nivel::CONTAMINADO,
+        'referenciaLimpiaAlias' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $a = $_GET['q'];
+    $b =& $a;
+    $b = 'fijo';
+    sink($a);
+}
+PHP) === Nivel::SEGURO,
+        'referenciaTransitiva' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $a = 'fijo';
+    $b =& $a;
+    $c =& $b;
+    $c = $_GET['q'];
+    sink($a);
+}
+PHP) === Nivel::CONTAMINADO,
     ];
 
     return $comprobaciones;
