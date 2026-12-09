@@ -108,10 +108,15 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 - La resolución de clases utiliza nombres cualificados y respeta namespaces e imports de PHP, incluidos
   los aliases en llamadas estáticas y en tipos de propiedades/promoción del constructor. También
   sigue herencia simple, métodos de traits y contratos con una implementación local inequívoca (o
-  implementaciones con el mismo resumen). No resuelve conflictos de traits, herencia múltiple de
-  interfaces, bindings de los contenedores Laravel/CakePHP ni despacho dinámico.
-  Tampoco modela de forma precisa el flujo de control
-  ni los efectos laterales sobre propiedades y referencias; esos caminos pueden quedar como desconocidos.
+  implementaciones con el mismo resumen). Resuelve bindings estáticos inequívocos de Laravel
+  (`bind`, `singleton`, `scoped`) y CakePHP (`add`, `addShared`), pero no ejecuta factories,
+  closures ni autowiring, ni resuelve aliases dinámicos o despacho dinámico.
+- El flujo de control combina estados en `if/elseif/else`, `switch` y bucles
+  (`while`, `do-while`, `for`, `foreach`). En bucles usa una aproximación conservadora de una
+  iteración más el estado de entrada; todavía no calcula un punto fijo ni modela con precisión
+  `break`, `continue`, `return` y todos los efectos laterales de las condiciones.
+- Las propiedades dinámicas, referencias complejas y efectos laterales dentro de expresiones
+  ternarias siguen teniendo cobertura limitada; no se debe asumir que esos casos están resueltos.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
