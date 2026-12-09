@@ -19,8 +19,11 @@ final class AnalizadorCodigo
     public int $analizados = 0;
 
     /** @param list<ReglaCodigo> $reglas */
-    public function __construct(private readonly Proyecto $proyecto, private readonly array $reglas)
-    {
+    public function __construct(
+        private readonly Proyecto $proyecto,
+        private readonly array $reglas,
+        private readonly ?IndiceMetodos $indiceMetodos = null,
+    ) {
         $this->parser = (new ParserFactory())->createForNewestSupportedVersion();
     }
 
@@ -41,7 +44,7 @@ final class AnalizadorCodigo
             return [];
         }
         $this->analizados++;
-        $contexto = new Contexto($this->proyecto, $relativa, $codigo);
+        $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
         $recorredor = new NodeTraverser();
         $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
         $recorredor->traverse($ast);
