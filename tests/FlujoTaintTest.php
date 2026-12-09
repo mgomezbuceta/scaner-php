@@ -56,6 +56,50 @@ function nivelVariableEnSink(string $codigo): ?Nivel
     }
 }
 
+/** Obtiene el nivel del primer argumento de sink(), incluyendo expresiones de propiedades. */
+function nivelArgumentoEnSink(string $codigo): ?Nivel
+{
+    $directorio = sys_get_temp_dir() . '/scaner-prop-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return null;
+    }
+
+    try {
+        $proyecto = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
+        $contexto = new Contexto($proyecto, 'propiedades.php', $codigo);
+        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
+        if ($ast === null) {
+            return null;
+        }
+
+        $observador = new class($contexto) extends NodeVisitorAbstract {
+            public ?Nivel $nivel = null;
+
+            public function __construct(private readonly Contexto $contexto)
+            {
+            }
+
+            public function enterNode(Node $nodo)
+            {
+                if ($nodo instanceof Expr\\FuncCall
+                    && $nodo->name instanceof Node\\Name
+                    && $nodo->name->toString() === 'sink') {
+                    $this->nivel = $this->contexto->nivel($nodo->args[0]->value ?? null);
+                }
+                return null;
+            }
+        };
+
+        $traverser = new NodeTraverser();
+        $traverser->addVisitor(new Visitante($contexto, []));
+        $traverser->addVisitor($observador);
+        $traverser->traverse($ast);
+        return $observador->nivel;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
 /** Regresión de unión de ramas y reasignaciones posteriores. */
 function comprobarFlujoCondicionalTaint(): bool
 {
@@ -239,5 +283,30 @@ PHP;
         && nivelVariableEnSink($for) === Nivel::CONTAMINADO
         && nivelVariableEnSink($foreach) === Nivel::CONTAMINADO
         && nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO;
+        && nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    private $valor;
+    public function guardar() { $this->valor = $_GET['q']; }
+    public function usar() { sink($this->valor); }
+}
+PHP) === Nivel::CONTAMINADO
+        && nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    private $valor;
+    public function guardar() { $this->valor = $_GET['q']; }
+    public function limpiar() { $this->valor = 'fijo'; }
+    public function usar() { sink($this->valor); }
+}
+PHP) === Nivel::SEGURO
+        && nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    private $datos = [];
+    public function guardar() { $this->datos['q'] = $_GET['q']; }
+    public function usar() { sink($this->datos); }
+}
+PHP) === Nivel::CONTAMINADO
+                && nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO;
 }
