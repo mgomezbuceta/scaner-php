@@ -280,7 +280,7 @@ final class IndiceMetodos
     }
 
     /**
-     * Indexa bindings estáticos inequívocos de Laravel:
+     * Indexa bindings estáticos inequívocos de Laravel y registros explícitos del contenedor CakePHP:
      * $this->app->bind(Contrato::class, Implementacion::class), singleton() y scoped().
      * No ejecuta closures ni intenta interpretar factories dinámicas.
      *
@@ -290,7 +290,7 @@ final class IndiceMetodos
     {
         foreach ($finder->findInstanceOf($ast, Expr\MethodCall::class) as $llamada) {
             if (!$llamada->name instanceof Node\Identifier
-                || !in_array($llamada->name->toLowerString(), ['bind', 'singleton', 'scoped'], true)) {
+                || !in_array($llamada->name->toLowerString(), ['bind', 'singleton', 'scoped', 'add', 'addshared'], true)) {
                 continue;
             }
 
