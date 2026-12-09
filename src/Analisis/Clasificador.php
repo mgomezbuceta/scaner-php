@@ -48,7 +48,7 @@ final class Clasificador
         'intval', 'floatval', 'boolval', 'abs', 'round', 'floor', 'ceil', 'count', 'sizeof',
         'strlen', 'mb_strlen', 'is_numeric', 'is_int', 'is_string', 'is_array', 'is_null',
         'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'hash', 'crc32',
-        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time', 'max', 'min',
+        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
         'number_format', 'filter_var_int',
     ];
 
