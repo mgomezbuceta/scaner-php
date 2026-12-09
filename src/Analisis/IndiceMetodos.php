@@ -26,6 +26,9 @@ final class IndiceMetodos
     /** @var array<string,array<string,array<int,array<string,array{fuente:bool,parametros:list<int>}>>>> */
     private array $efectosPropiedadesParametros = [];
 
+    /** @var array<string,array<string,array<int,array{fuente:bool,parametros:list<int>}>>> */
+    private array $efectosReferenciasParametros = [];
+
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
@@ -107,7 +110,8 @@ final class IndiceMetodos
                     $nombreMetodo = strtolower($metodo->name->toString());
                     $resumen = $this->resumir($metodo, $finder);
                     $this->metodos[$nombreClase][$nombreMetodo] = $resumen['resumen'];
-                    $this->efectosPropiedadesParametros[$nombreClase][$nombreMetodo] = $resumen['efectos'];
+                    $this->efectosPropiedadesParametros[$nombreClase][$nombreMetodo] = $resumen['efectos']['propiedades'];
+                    $this->efectosReferenciasParametros[$nombreClase][$nombreMetodo] = $resumen['efectos']['referencias'];
                 }
 
                 if ($clase instanceof Stmt\Class_) {
@@ -269,6 +273,12 @@ final class IndiceMetodos
     public function efectosPropiedadesParametros(string $clase, string $metodo): array
     {
         return $this->efectosPropiedadesParametros[strtolower($clase)][strtolower($metodo)] ?? [];
+    }
+
+    /** @return array<int,array{fuente:bool,parametros:list<int>}> */
+    public function efectosReferenciasParametros(string $clase, string $metodo): array
+    {
+        return $this->efectosReferenciasParametros[strtolower($clase)][strtolower($metodo)] ?? [];
     }
 
     private function obtenerInterno(string $clase, string $metodo, array $visitadas): ?array
@@ -555,7 +565,7 @@ final class IndiceMetodos
     }
 
     /** @return array{parametros:list<int>,fuente:bool} */
-    /** @return array{resumen:array{parametros:list<int>,fuente:bool},efectos:array<int,array<string,array{fuente:bool,parametros:list<int>}>>} */
+    /** @return array{resumen:array{parametros:list<int>,fuente:bool},efectos:array{propiedades:array<int,array<string,array{fuente:bool,parametros:list<int>}>>,referencias:array<int,array{fuente:bool,parametros:list<int>}>}} */
     private function resumir(Stmt\ClassMethod $metodo, NodeFinder $finder): array
     {
         $parametros = [];
@@ -604,42 +614,57 @@ final class IndiceMetodos
         $indices = array_keys($dependencias);
         sort($indices);
 
-        // Efectos de escritura sobre propiedades de objetos recibidos por parámetro.
+        // Efectos de escritura sobre propiedades de objetos y parámetros por referencia.
         // Solo resumimos escrituras cuyo valor depende de una fuente o de otro parámetro.
         $propiedadesParametros = [];
+        $referenciasParametros = [];
+        $parametrosReferencia = [];
+        foreach ($metodo->params as $indice => $parametro) {
+            if ($parametro->byRef && $parametro->var instanceof Expr\Variable && is_string($parametro->var->name)) {
+                $parametrosReferencia[$parametro->var->name] = $indice;
+            }
+        }
         foreach ($asignaciones as $asignacion) {
             $destino = $asignacion->var;
             while ($destino instanceof Expr\ArrayDimFetch) {
                 $destino = $destino->var;
             }
-            if (!$destino instanceof Expr\PropertyFetch
-                || !$destino->name instanceof Node\Identifier
-                || !$destino->var instanceof Expr\Variable
-                || !is_string($destino->var->name)
-                || !isset($parametros[$destino->var->name])) {
-                continue;
-            }
-
             $dependenciasValor = $this->dependenciasDe($asignacion->expr, $parametros, $dependenciasVariables, $finder);
             $fuenteValor = $this->contieneFuente($asignacion->expr, $finder, $fuentesVariables);
             if (!$fuenteValor && $dependenciasValor === []) {
                 continue;
             }
 
-            $indice = $parametros[$destino->var->name];
-            $propiedad = strtolower($destino->name->toString());
-            $actual = $propiedadesParametros[$indice][$propiedad] ?? ['fuente' => false, 'parametros' => []];
-            $dependenciasUnidas = array_values(array_unique(array_merge($actual['parametros'], $dependenciasValor)));
-            sort($dependenciasUnidas);
-            $propiedadesParametros[$indice][$propiedad] = [
-                'fuente' => $actual['fuente'] || $fuenteValor,
-                'parametros' => $dependenciasUnidas,
-            ];
+            if ($destino instanceof Expr\PropertyFetch
+                && $destino->name instanceof Node\Identifier
+                && $destino->var instanceof Expr\Variable
+                && is_string($destino->var->name)
+                && isset($parametros[$destino->var->name])) {
+                $indice = $parametros[$destino->var->name];
+                $propiedad = strtolower($destino->name->toString());
+                $actual = $propiedadesParametros[$indice][$propiedad] ?? ['fuente' => false, 'parametros' => []];
+                $dependenciasUnidas = array_values(array_unique(array_merge($actual['parametros'], $dependenciasValor)));
+                sort($dependenciasUnidas);
+                $propiedadesParametros[$indice][$propiedad] = [
+                    'fuente' => $actual['fuente'] || $fuenteValor,
+                    'parametros' => $dependenciasUnidas,
+                ];
+            } elseif ($destino instanceof Expr\Variable && is_string($destino->name)
+                && isset($parametrosReferencia[$destino->name])) {
+                $indice = $parametrosReferencia[$destino->name];
+                $actual = $referenciasParametros[$indice] ?? ['fuente' => false, 'parametros' => []];
+                $dependenciasUnidas = array_values(array_unique(array_merge($actual['parametros'], $dependenciasValor)));
+                sort($dependenciasUnidas);
+                $referenciasParametros[$indice] = [
+                    'fuente' => $actual['fuente'] || $fuenteValor,
+                    'parametros' => $dependenciasUnidas,
+                ];
+            }
         }
 
         return [
             'resumen' => ['parametros' => $indices, 'fuente' => $fuente],
-            'efectos' => $propiedadesParametros,
+            'efectos' => ['propiedades' => $propiedadesParametros, 'referencias' => $referenciasParametros],
         ];
     }
 
