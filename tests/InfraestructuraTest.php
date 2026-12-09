@@ -6,6 +6,7 @@ use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\TipoFramework;
+use ScanerPhp\Nucleo\ExploradorArchivos;
 
 function comprobarInfraestructura(): array
 {
@@ -133,7 +134,7 @@ function comprobarExploradorArchivos(): array
         }
         file_put_contents($profundo . '/profundo.php', '<?php');
 
-        $explorador = new ScanerPhp\Nucleo\ExploradorArchivos($raiz, true);
+        $explorador = new ExploradorArchivos($raiz, true);
         $ficheros = iterator_to_array($explorador->ficheros(), false);
         $avisos = implode(' ', $explorador->avisos());
         $resultados['incluye PHP normal'] = in_array('src/ok.php', $ficheros, true);
