@@ -288,6 +288,9 @@ function comprobarSsrfClientesTipados(): bool
             '<?php (new \Cake\Http\Client())->get($_GET["url"]);' => true,
             '<?php (new \Cake\Http\Client())->request($_GET["url"]);' => true,
             '<?php \Illuminate\Support\Facades\Http::withOptions([])->get($_GET["url"]);' => true,
+            '<?php \Illuminate\Support\Facades\Http::withOptions(["base_uri" => $_GET["host"]])->get("/api");' => true,
+            '<?php \Illuminate\Support\Facades\Http::withOptions(["base_uri" => "https://safe.test"])->get("/api");' => false,
+            '<?php \Http::get($_GET["url"]);' => false,
             '<?php $client->get($_GET["url"]);' => false,
             '<?php $http->request("GET", $_GET["url"]);' => false,
         ];
