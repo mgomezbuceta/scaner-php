@@ -606,7 +606,7 @@ final class Visitante extends NodeVisitorAbstract
                 && ($identidad = $alcances->identidadObjeto($base->var->name)) !== null) {
                 $clave = strtolower($identidad . '::$objeto->' . $base->name->toString());
                 $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
-} elseif ($base instanceof Expr\PropertyFetch
+            } elseif ($base instanceof Expr\PropertyFetch
                 && $this->contexto->clasificador->esThis($base->var)
                 && $base->name instanceof Node\Identifier
                 && ($clave = $this->contexto->clavePropiedad($base->name->toString())) !== null) {
