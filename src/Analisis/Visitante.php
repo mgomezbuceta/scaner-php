@@ -66,6 +66,18 @@ final class Visitante extends NodeVisitorAbstract
             $this->ternarios[] = ['nodo' => $nodo, 'base' => $alcances->capturar(), 'ramas' => []];
         }
 
+        if ($this->brazosMatch !== []) {
+            $indiceBrazo = array_key_last($this->brazosMatch);
+            $brazo = $this->brazosMatch[$indiceBrazo];
+            if ($brazo['nodo']->body === $nodo) {
+                // Los efectos de las condiciones de los brazos anteriores pueden llegar a este.
+                $estadoCondiciones = $alcances->capturar();
+                $indiceMatch = $brazo['indiceMatch'];
+                $alcances->fusionar([$this->ramasMatch[$indiceMatch]['condiciones'], $estadoCondiciones]);
+                $this->ramasMatch[$indiceMatch]['condiciones'] = $alcances->capturar();
+            }
+        }
+
         if ($nodo instanceof Expr\Match_) {
             $this->ramasMatch[] = [
                 'nodo' => $nodo,
@@ -77,16 +89,6 @@ final class Visitante extends NodeVisitorAbstract
             $indiceMatch = array_key_last($this->ramasMatch);
             $alcances->restaurar($this->ramasMatch[$indiceMatch]['condiciones']);
             $this->brazosMatch[] = ['nodo' => $nodo, 'indiceMatch' => $indiceMatch];
-        } elseif ($this->brazosMatch !== []) {
-            $indiceBrazo = array_key_last($this->brazosMatch);
-            $brazo = $this->brazosMatch[$indiceBrazo];
-            if ($brazo['nodo']->body === $nodo) {
-                // Los efectos de las condiciones de los brazos anteriores pueden llegar a este.
-                $estadoCondiciones = $alcances->capturar();
-                $indiceMatch = $brazo['indiceMatch'];
-                $alcances->fusionar([$this->ramasMatch[$indiceMatch]['condiciones'], $estadoCondiciones]);
-                $this->ramasMatch[$indiceMatch]['condiciones'] = $alcances->capturar();
-            }
         }
 
         // El operando derecho solo se evalúa en determinadas circunstancias.
@@ -190,9 +192,9 @@ final class Visitante extends NodeVisitorAbstract
             }
             unset($marcoOpcional);
         }
-        if ($nodo instanceof Expr\Match_ && $this->ramasMatch !== []) {
+        if ($this->ramasMatch !== []) {
             $indiceMatch = array_key_last($this->ramasMatch);
-            if ($this->ramasMatch[$indiceMatch]['nodo'] === $nodo) {
+            if ($this->ramasMatch[$indiceMatch]['nodo']->cond === $nodo) {
                 $this->ramasMatch[$indiceMatch]['condiciones'] = $this->contexto->alcances->capturar();
             }
         }
