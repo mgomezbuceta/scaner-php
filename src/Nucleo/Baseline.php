@@ -62,7 +62,7 @@ final class Baseline
     public function guardar(array $hallazgos, string $rutaProyecto): void
     {
         $directorio = dirname($this->fichero);
-        if (!is_dir($directorio) && !mkdir($directorio, 0700, true) && !is_dir($directorio)) {
+        if (!is_dir($directorio) && !@mkdir($directorio, 0700, true) && !is_dir($directorio)) {
             throw new \RuntimeException("No se pudo crear el directorio {$directorio}");
         }
 
