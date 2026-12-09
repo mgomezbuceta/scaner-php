@@ -100,7 +100,7 @@ PHP;
         $correcto = $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
-            && $tipoServicio === 'App\\Services\\ServicioIndice'
+            && $tipoServicio === 'App\\Contracts\\ServicioContrato'
             && $nivelLlamada === Nivel::CONTAMINADO;
         if (!$correcto) {
             fwrite(STDERR, 'DEBUG indice: ' . var_export([
