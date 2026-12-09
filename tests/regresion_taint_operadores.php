@@ -262,22 +262,22 @@ function comprobarSsrfClientesTipados(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\Nucleo\\Proyecto($directorio, ScanerPhp\Nucleo\\TipoFramework::DESCONOCIDO, null);
-        $regla = new ScanerPhp\Reglas\\Codigo\\Ssrf();
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\Ssrf();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
-            '<?php (new \\GuzzleHttp\\Client())->get($_GET["url"]);' => true,
-            '<?php (new \\GuzzleHttp\\Client())->request("GET", $_GET["url"]);' => true,
-            '<?php \\Symfony\\Component\\HttpClient\\HttpClient::create()->request("GET", $_GET["url"]);' => true,
-            '<?php (new \\Cake\\Http\\Client())->get($_GET["url"]);' => true,
-            '<?php \\Illuminate\\Support\\Facades\\Http::withOptions([])->get($_GET["url"]);' => true,
+            '<?php (new \GuzzleHttp\Client())->get($_GET["url"]);' => true,
+            '<?php (new \GuzzleHttp\Client())->request("GET", $_GET["url"]);' => true,
+            '<?php \Symfony\Component\HttpClient\HttpClient::create()->request("GET", $_GET["url"]);' => true,
+            '<?php (new \Cake\Http\Client())->get($_GET["url"]);' => true,
+            '<?php \Illuminate\Support\Facades\Http::withOptions([])->get($_GET["url"]);' => true,
             '<?php $client->get($_GET["url"]);' => false,
             '<?php $http->request("GET", $_GET["url"]);' => false,
         ];
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->parse($codigo);
-            $contexto = new ScanerPhp\Analisis\\Contexto($proyecto, 'http.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'http.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
                 fwrite(STDERR, "FALLO SSRF cliente: {$codigo}\n");
@@ -299,20 +299,20 @@ function comprobarEjecucionProcesosArgv(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\Nucleo\\Proyecto($directorio, ScanerPhp\Nucleo\\TipoFramework::DESCONOCIDO, null);
-        $regla = new ScanerPhp\Reglas\\Codigo\\EjecucionComandos();
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\EjecucionComandos();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
             '<?php proc_open([$_GET["bin"], "arg"], [], $pipes);' => true,
             '<?php proc_open(["/usr/bin/grep", $_GET["pattern"]], [], $pipes);' => false,
-            '<?php \\Symfony\\Component\\Process\\Process::fromShellCommandline($_GET["cmd"]);' => true,
-            '<?php \\Symfony\\Component\\Process\\Process::run(["/usr/bin/grep", $_GET["pattern"]]);' => false,
+            '<?php \Symfony\Component\Process\Process::fromShellCommandline($_GET["cmd"]);' => true,
+            '<?php \Symfony\Component\Process\Process::run(["/usr/bin/grep", $_GET["pattern"]]);' => false,
             '<?php proc_open($_GET["cmd"], [], $pipes);' => true,
         ];
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->parse($codigo);
-            $contexto = new ScanerPhp\Analisis\\Contexto($proyecto, 'process.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'process.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
                 fwrite(STDERR, "FALLO proceso argv: {$codigo}\n");
