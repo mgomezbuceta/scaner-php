@@ -65,6 +65,31 @@ final class Alcances
         return $this->propiedades[$clave] ?? null;
     }
 
+    /**
+     * Ensanchamiento de seguridad si un análisis iterativo alcanza su límite.
+     * Evita que una propagación no convergida se interprete como segura.
+     */
+    public function contaminarTodo(): void
+    {
+        foreach ($this->pila as &$ambito) {
+            foreach ($ambito as $nombre => $nivel) {
+                $ambito[$nombre] = Nivel::CONTAMINADO;
+            }
+        }
+        unset($ambito);
+
+        foreach ($this->claves as &$ambitoClaves) {
+            foreach ($ambitoClaves as $nombre => $nivel) {
+                $ambitoClaves[$nombre] = Nivel::CONTAMINADO;
+            }
+        }
+        unset($ambitoClaves);
+
+        foreach ($this->propiedades as $nombre => $nivel) {
+            $this->propiedades[$nombre] = Nivel::CONTAMINADO;
+        }
+    }
+
     /** @return array<string,Nivel> */
     public function actual(): array
     {
