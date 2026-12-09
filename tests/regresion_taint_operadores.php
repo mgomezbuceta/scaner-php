@@ -118,3 +118,45 @@ function comprobarClavesCondicionCake(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarSqlConexionTaint(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-sql-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+
+        $casos = [
+            '<?php $pdo->query($_GET["sql"]);' => true,
+            '<?php $pdo->prepare($_GET["sql"]);' => true,
+            '<?php $pdo->execute($_GET["sql"]);' => false,
+            '<?php $pdo->execute(["id" => $_GET["id"]]);' => false,
+        ];
+
+        foreach ($casos as $codigo => $debeDetectar) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            $detectado = $contexto->hallazgos() !== [];
+            if ($detectado !== $debeDetectar) {
+                fwrite(STDERR, "FALLO SQL conexión: {$codigo}\n");
+                return false;
+            }
+        }
+
+        $codigoVariable = '<?php $sql = $_GET["sql"]; $pdo->execute($sql);';
+        $astVariable = $parser->parse($codigoVariable);
+        $contextoVariable = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigoVariable);
+        $contextoVariable->alcances->asignar('sql', Nivel::CONTAMINADO);
+        $regla->inspeccionar($astVariable[0]->expr->expr, $contextoVariable);
+        return $contextoVariable->hallazgos() !== [];
+    } finally {
+        @rmdir($directorio);
+    }
+}
