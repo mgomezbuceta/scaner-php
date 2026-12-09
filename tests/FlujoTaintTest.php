@@ -387,6 +387,43 @@ PHP;
         'doWhile' => nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO,
         'whileIteraciones' => nivelVariableEnSink($whileIteraciones) === Nivel::CONTAMINADO,
         'forIteraciones' => nivelVariableEnSink($forIteraciones) === Nivel::CONTAMINADO,
+        'returnEnRamaNoContaminaContinuacion' => nivelVariableEnSink(<<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    if ($condicion) {
+        $valor = $_GET['q'];
+        return;
+    }
+    sink($valor);
+}
+PHP) === Nivel::SEGURO,
+        'throwEnRamaNoContaminaContinuacion' => nivelVariableEnSink(<<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    if ($condicion) {
+        $valor = $_GET['q'];
+        throw new RuntimeException();
+    }
+    sink($valor);
+}
+PHP) === Nivel::SEGURO,
+        'returnEnTodasLasSubramas' => nivelVariableEnSink(<<<'PHP'
+<?php
+function prueba($a, $b) {
+    $valor = 'fijo';
+    if ($a) {
+        if ($b) {
+            $valor = $_GET['q'];
+            return;
+        } else {
+            throw new RuntimeException();
+        }
+    }
+    sink($valor);
+}
+PHP) === Nivel::SEGURO,
         'breakNoOcultaTaint' => nivelVariableEnSink(<<<'PHP'
 <?php
 function prueba() {
