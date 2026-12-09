@@ -40,3 +40,48 @@ function comprobarOperadoresTaint(): bool
     }
     return $fallos === 0;
 }
+
+
+function comprobarXssEscapadores(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-xss-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            'strip_tags' => true,
+            'json_encode' => true,
+            'urlencode' => true,
+            'rawurlencode' => true,
+            'date' => true,
+            'nl2br_h' => true,
+            'h' => false,
+            'e' => false,
+            'htmlspecialchars' => false,
+            'htmlentities' => false,
+            'csrf_token' => false,
+        ];
+
+        foreach ($casos as $funcion => $debeDetectar) {
+            $codigo = $funcion === 'date'
+                ? "<?php echo date('Y', \$_GET['q']);"
+                : "<?php echo {$funcion}(\$_GET['q']);";
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'salida.php', $codigo);
+            (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($ast[0], $contexto);
+            $detectado = $contexto->hallazgos() !== [];
+            if ($detectado !== $debeDetectar) {
+                fwrite(STDERR, "FALLO XSS: {$funcion}, esperado=" . ($debeDetectar ? 'hallazgo' : 'seguro') . "\n");
+                return false;
+            }
+        }
+
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
