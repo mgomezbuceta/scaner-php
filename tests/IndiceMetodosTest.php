@@ -71,6 +71,10 @@ PHP;
         $tipoServicio = $indice->tipoPropiedad('App\\Controllers\\ControladorIndice', 'servicio');
 
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
+        $resolutor = new \\PhpParser\\NodeTraverser();
+        $resolutor->addVisitor(new \\PhpParser\\NodeVisitor\\NameResolver());
+        $astResuelto = $resolutor->traverse($ast);
+        $nodosClase = (new NodeFinder())->findInstanceOf($astResuelto, \\PhpParser\\Node\\Stmt\\Class_::class);
         $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\MethodCall::class);
         $alcances = new Alcances();
         $alcances->asignar('valor', Nivel::CONTAMINADO);
@@ -85,6 +89,7 @@ PHP;
             && $nivelLlamada === Nivel::CONTAMINADO;
         if (!$correcto) {
             fwrite(STDERR, var_export(compact('paso', 'fuente', 'constante', 'tipoServicio', 'nivelLlamada'), true) . PHP_EOL);
+            fwrite(STDERR, var_export(array_map(fn ($n) => [$n->getAttribute('namespacedName'), $n->name?->toString()], $nodosClase), true) . PHP_EOL);
         }
         return $correcto;
     } finally {
