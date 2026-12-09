@@ -33,7 +33,7 @@ final class InclusionDinamica extends ReglaBase
         } elseif ($this->funcion($nodo) === 'view') {
             $ruta = $this->arg($nodo, 0);
         }
-        if ($ruta !== null && $ctx->nivel($ruta, ['basename']) === Nivel::CONTAMINADO) {
+        if ($ruta !== null && $ctx->nivel($ruta) === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::CRITICA, $nodo,
                 'La ruta del fichero/plantilla que se incluye procede de la petición del usuario.',
                 'Resuelve el nombre contra una lista blanca fija; nunca uses la entrada directamente como ruta.');
