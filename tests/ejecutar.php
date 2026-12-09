@@ -118,6 +118,7 @@ comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica es
 comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
 comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
+comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields literales como restricción de asignación');
 
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
