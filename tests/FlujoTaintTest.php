@@ -586,6 +586,33 @@ class Servicio {
     }
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoParametroPorReferencia' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    public function contaminar(&$valor) {
+        $valor = $_GET['q'];
+    }
+    public function probar() {
+        $valor = 'fijo';
+        $this->contaminar($valor);
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoParametroPorReferenciaDependiente' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    public function copiar(&$destino, $origen) {
+        $destino = $origen;
+    }
+    public function probar() {
+        $destino = 'fijo';
+        $origen = $_GET['q'];
+        $this->copiar($destino, $origen);
+        sink($destino);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'aliasObjeto' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Caja {}
