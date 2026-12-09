@@ -70,7 +70,7 @@ final class AsignacionMasiva extends ReglaBase
                 return;
             }
             $opciones = $this->arg($nodo, $iOpciones);
-            if ($opciones instanceof Expr\Array_ && $this->tieneClave($opciones, ['fields', 'accessibleFields'])) {
+            if ($opciones instanceof Expr\Array_ && $this->tieneListaCamposFija($opciones)) {
                 return;
             }
             $ctx->reportar($this, Severidad::BAJA, $nodo,
@@ -122,6 +122,32 @@ final class AsignacionMasiva extends ReglaBase
             return true;
         }
         return $expr instanceof Expr\Variable && in_array($expr->name, ['_POST', '_GET', '_REQUEST'], true);
+    }
+
+    /**
+     * Solo una lista literal de campos restringe de verdad la asignación.
+     * accessibleFields modifica permisos de la entidad; no equivale a una allowlist.
+     */
+    private function tieneListaCamposFija(Expr\Array_ $opciones): bool
+    {
+        foreach ($opciones->items as $item) {
+            if (!$item instanceof Node\ArrayItem || !$item->key instanceof Node\Scalar\String_
+                || $item->key->value !== 'fields' || !$item->value instanceof Expr\Array_) {
+                continue;
+            }
+
+            if ($item->value->items === []) {
+                return false;
+            }
+            foreach ($item->value->items as $campo) {
+                if (!$campo instanceof Node\ArrayItem || $campo->unpack
+                    || !$campo->value instanceof Node\Scalar\String_ || $campo->value->value === '*') {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     /** @param list<string> $claves */
