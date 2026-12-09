@@ -50,13 +50,44 @@ final class AsignacionMasiva extends ReglaBase
             if (!$forzado && !in_array($metodo, self::METODOS_LARAVEL, true)) {
                 return;
             }
+
+            $claseModelo = $this->claseModelo($nodo, $ctx);
+            if ($claseModelo !== null && $ctx->indiceMetodos !== null
+                && $ctx->indiceMetodos->esModeloEloquent($claseModelo)) {
+                $proteccion = $ctx->indiceMetodos->proteccionMassAssignment($claseModelo);
+                if (!$forzado && $proteccion === null) {
+                    // Eloquent protege por defecto con guarded=['*']; no inventamos una vulnerabilidad.
+                    return;
+                }
+                if (!$forzado && $proteccion !== null) {
+                    $severidad = $this->severidadProteccion($proteccion);
+                    if ($severidad === null) {
+                        return;
+                    }
+                    foreach ($this->args($nodo) as $arg) {
+                        if ($this->esPeticionCompleta($ctx, $arg)) {
+                            $ctx->reportar($this, $severidad, $nodo,
+                                $severidad === Severidad::BAJA
+                                    ? "->{$metodo}() recibe la petición completa, pero el modelo declara una allowlist literal; revisa que no incluya atributos sensibles."
+                                    : "->{$metodo}() recibe la petición completa y la protección del modelo no excluye atributos sensibles.",
+                                'Pasa solo los campos validados y comprueba que $fillable/$guarded excluye atributos como role, is_admin, owner_id o balance.');
+                            return;
+                        }
+                    }
+                    return;
+                }
+            } elseif ($claseModelo !== null && $ctx->indiceMetodos !== null && !$forzado) {
+                // La clase está resuelta y no hereda de Eloquent: no es mass assignment de Laravel.
+                return;
+            }
+
             foreach ($this->args($nodo) as $arg) {
                 if ($this->esPeticionCompleta($ctx, $arg)) {
                     $ctx->reportar($this, $forzado ? Severidad::ALTA : Severidad::MEDIA, $nodo,
                         $forzado
-                            ? "->{$metodo}() recibe la petición completa e ignora \$fillable/\$guarded."
-                            : "->{$metodo}() recibe la petición completa; la seguridad depende solo de \$fillable/\$guarded del modelo.",
-                        'Pasa solo los campos validados: $request->validated() o $request->only([...]).');
+                            ? "->{$metodo}() recibe la petición completa e ignora \\$fillable/\\$guarded."
+                            : "->{$metodo}() recibe la petición completa; no se ha podido resolver la protección efectiva del modelo.",
+                        'Pasa solo los campos validados: $request->validated() o $request->only([...]); revisa la allowlist del modelo.');
                     return;
                 }
             }
@@ -77,6 +108,70 @@ final class AsignacionMasiva extends ReglaBase
                 "->{$metodo}() recibe todos los datos de la petición sin 'fields'; la protección depende de \$_accessible de la entidad.",
                 "Limita los campos con ['fields' => [...]] o asegúrate de que \$_accessible no marca campos sensibles (rol, is_admin, password...).");
         }
+    }
+
+    /** Resuelve el modelo de llamadas estáticas, instancias directas y propiedades tipadas. */
+    private function claseModelo(Node $nodo, Contexto $ctx): ?string
+    {
+        if ($nodo instanceof Expr\\StaticCall && $nodo->class instanceof Node\\Name) {
+            $resuelto = $nodo->class->getAttribute('resolvedName');
+            return $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->class->toString();
+        }
+
+        if (($nodo instanceof Expr\\MethodCall || $nodo instanceof Expr\\NullsafeMethodCall)
+            && $nodo->var instanceof Expr\\New_ && $nodo->var->class instanceof Node\\Name) {
+            $resuelto = $nodo->var->class->getAttribute('resolvedName');
+            return $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->var->class->toString();
+        }
+
+        if (($nodo instanceof Expr\\MethodCall || $nodo instanceof Expr\\NullsafeMethodCall)
+            && $nodo->var instanceof Expr\\PropertyFetch
+            && $nodo->var->var instanceof Expr\\Variable
+            && $nodo->var->var->name === 'this'
+            && $nodo->var->name instanceof Node\\Identifier
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
+            return $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $nodo->var->name->toString());
+        }
+
+        return null;
+    }
+
+    /** @param array{fillableDeclarado?:bool,fillable:?list<string>,guardedDeclarado?:bool,guarded:?list<string>} $proteccion */
+    private function severidadProteccion(array $proteccion): ?Severidad
+    {
+        $sensibles = [
+            'admin', 'is_admin', 'role', 'roles', 'permission', 'permissions',
+            'password', 'email_verified_at', 'verified', 'status', 'balance',
+            'credits', 'owner_id', 'user_id', 'tenant_id', 'account_id',
+            'price', 'amount', 'published', 'approved', 'active', 'is_active',
+            'is_superuser', 'remember_token',
+        ];
+
+        if (($proteccion['fillableDeclarado'] ?? false)) {
+            if ($proteccion['fillable'] === null) {
+                return Severidad::MEDIA;
+            }
+            if ($proteccion['fillable'] === []) {
+                return null;
+            }
+            return array_intersect($sensibles, $proteccion['fillable']) !== []
+                ? Severidad::ALTA
+                : Severidad::BAJA;
+        }
+
+        if (($proteccion['guardedDeclarado'] ?? false)) {
+            if ($proteccion['guarded'] === null) {
+                return Severidad::MEDIA;
+            }
+            if (in_array('*', $proteccion['guarded'], true)) {
+                return null;
+            }
+            return array_diff($sensibles, $proteccion['guarded']) !== []
+                ? Severidad::ALTA
+                : Severidad::BAJA;
+        }
+
+        return null;
     }
 
     private function revisarPropiedad(Stmt\Property $propiedad, Contexto $ctx): void
