@@ -27,7 +27,7 @@ final class InclusionDinamica extends ReglaBase
         $ruta = null;
         if ($nodo instanceof Expr\Include_) {
             $ruta = $nodo->expr;
-        } elseif (in_array($this->metodo($nodo), ['render', 'element', 'view', 'make'], true)
+        } elseif (in_array($this->metodo($nodo), ['render', 'element', 'view', 'make', 'settemplate', 'setlayout', 'settemplatepath', 'setlayoutpath'], true)
             && ($nodo instanceof Expr\MethodCall || $this->funcion($nodo) === 'view')) {
             $ruta = $this->arg($nodo, 0);
         } elseif ($this->funcion($nodo) === 'view') {
