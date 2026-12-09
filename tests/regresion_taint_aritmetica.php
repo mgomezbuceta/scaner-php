@@ -21,6 +21,8 @@ $casos = [
     '$resultado = $entrada & "x";' => Nivel::CONTAMINADO,
     '$resultado = $entrada | "x";' => Nivel::CONTAMINADO,
     '$resultado = ~$entrada;' => Nivel::CONTAMINADO,
+    '$resultado = max($entrada, "fijo");' => Nivel::CONTAMINADO,
+    '$resultado = min($entrada, "fijo");' => Nivel::CONTAMINADO,
     '$resultado = $entrada === "admin";' => Nivel::SEGURO,
     '$resultado = $entrada > 0;' => Nivel::SEGURO,
 ];
