@@ -68,11 +68,13 @@ final class Aplicacion
 
         // 1. Reglas de código
         $reglasCodigo = array_values(array_filter(Registro::reglasCodigo(), fn ($r) => $activa($r->id())));
-        $analizador = new AnalizadorCodigo($proyecto, $reglasCodigo);
         $explorador = new ExploradorArchivos($proyecto->ruta, isset($opciones['incluir-tests']), $this->lista($opciones['excluir'] ?? null));
+        $ficheros = iterator_to_array($explorador->ficheros(), false);
+        $indiceMetodos = $reglasCodigo === [] ? null : new IndiceMetodos($proyecto, $ficheros);
+        $analizador = new AnalizadorCodigo($proyecto, $reglasCodigo, $indiceMetodos);
         $hallazgos = [];
         if ($reglasCodigo !== []) {
-            foreach ($explorador->ficheros() as $fichero) {
+            foreach ($ficheros as $fichero) {
                 array_push($hallazgos, ...$analizador->analizarFichero($fichero));
             }
         }
