@@ -89,7 +89,7 @@ PHP;
             && $nivelLlamada === Nivel::CONTAMINADO;
         if (!$correcto) {
             fwrite(STDERR, var_export(compact('paso', 'fuente', 'constante', 'tipoServicio', 'nivelLlamada'), true) . PHP_EOL);
-            fwrite(STDERR, var_export(array_map(fn ($n) => [$n->getAttribute('namespacedName'), $n->name?->toString()], $nodosClase), true) . PHP_EOL);
+            fwrite(STDERR, var_export(array_map(fn ($n) => [$n->getAttribute('namespacedName'), $n->name?->getAttribute('namespacedName'), $n->name?->toString()], $nodosClase), true) . PHP_EOL);
         }
         return $correcto;
     } finally {
