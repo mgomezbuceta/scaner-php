@@ -38,6 +38,8 @@ final class Visitante extends NodeVisitorAbstract
 
     /** @var list<array{nodo:Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_,inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>}}> */
     private array $bucles = [];
+    /** @var list<array{nodo:Expr\Ternary,base:array{variables:array<string,Nivel>,claves:array<string,Nivel>},ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>}> */
+    private array $ternarios = [];
 
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
@@ -50,6 +52,10 @@ final class Visitante extends NodeVisitorAbstract
 
         if ($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_) {
             $this->bucles[] = ['nodo' => $nodo, 'inicial' => $alcances->capturar()];
+        }
+
+        if ($nodo instanceof Expr\Ternary) {
+            $this->ternarios[] = ['nodo' => $nodo, 'base' => $alcances->capturar(), 'ramas' => []];
         }
 
         if ($nodo instanceof Stmt\Switch_) {
@@ -129,6 +135,23 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
+        if ($this->ternarios !== []) {
+            $indiceTernario = array_key_last($this->ternarios);
+            $marcoTernario = &$this->ternarios[$indiceTernario];
+            if ($marcoTernario['nodo']->cond === $nodo) {
+                // La condición se evalúa en todos los caminos.
+                $marcoTernario['base'] = $this->contexto->alcances->capturar();
+                $this->contexto->alcances->restaurar($marcoTernario['base']);
+            } elseif ($marcoTernario['nodo']->if !== null && $marcoTernario['nodo']->if === $nodo) {
+                $marcoTernario['ramas'][] = $this->contexto->alcances->capturar();
+                $this->contexto->alcances->restaurar($marcoTernario['base']);
+            } elseif ($marcoTernario['nodo']->else === $nodo) {
+                $marcoTernario['ramas'][] = $this->contexto->alcances->capturar();
+                $this->contexto->alcances->fusionar($marcoTernario['ramas']);
+                array_pop($this->ternarios);
+            }
+            unset($marcoTernario);
+        }
         if (($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_)
             && $this->bucles !== []) {
             $indiceBucle = array_key_last($this->bucles);
