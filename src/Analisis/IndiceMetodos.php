@@ -157,13 +157,13 @@ final class IndiceMetodos
     /** @return array{fillableDeclarado:bool,fillable:?list<string>,guardedDeclarado:bool,guarded:?list<string>}|null */
     public function proteccionMassAssignment(string $clase): ?array
     {
-        return $this->massAssignment[strtolower(ltrim($clase, '\'))] ?? null;
+        return $this->massAssignment[strtolower(ltrim($clase, chr(92)))] ?? null;
     }
 
     /** Comprueba herencia local hasta Illuminate\Database\Eloquent\Model. */
     public function esModeloEloquent(string $clase): bool
     {
-        $actual = strtolower(ltrim($clase, '\'));
+        $actual = strtolower(ltrim($clase, chr(92)));
         $visitadas = [];
         while ($actual !== '' && !isset($visitadas[$actual])) {
             if ($actual === 'illuminate\database\eloquent\model') {
