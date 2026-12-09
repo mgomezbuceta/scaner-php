@@ -22,6 +22,8 @@ function comprobarIndiceInterprocedimental(): bool
     try {
         $codigo = <<<'PHP'
 <?php
+namespace App\\Services;
+
 class ServicioIndice
 {
     public function reenviar($entrada)
@@ -41,9 +43,13 @@ class ServicioIndice
     }
 }
 
+namespace App\\Http\\Controllers;
+
+use App\\Services\\ServicioIndice as Servicio;
+
 class ControladorIndice
 {
-    public function __construct(private ServicioIndice $servicio)
+    public function __construct(private Servicio $servicio)
     {
     }
 
@@ -59,23 +65,23 @@ PHP;
         $proyecto = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
         $indice = new IndiceMetodos($proyecto, ['Servicio.php']);
 
-        $paso = $indice->obtener('ServicioIndice', 'reenviar');
-        $fuente = $indice->obtener('ServicioIndice', 'leerEntrada');
-        $constante = $indice->obtener('ServicioIndice', 'devolverConstante');
-        $tipoServicio = $indice->tipoPropiedad('ControladorIndice', 'servicio');
+        $paso = $indice->obtener('App\\Services\\ServicioIndice', 'reenviar');
+        $fuente = $indice->obtener('App\\Services\\ServicioIndice', 'leerEntrada');
+        $constante = $indice->obtener('App\\Services\\ServicioIndice', 'devolverConstante');
+        $tipoServicio = $indice->tipoPropiedad('App\\Http\\Controllers\\ControladorIndice', 'servicio');
 
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
         $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\MethodCall::class);
         $alcances = new Alcances();
         $alcances->asignar('valor', Nivel::CONTAMINADO);
         $clasificador = new Clasificador($alcances, $indice);
-        $clasificador->establecerClaseActual('ControladorIndice');
+        $clasificador->establecerClaseActual('App\\Http\\Controllers\\ControladorIndice');
         $nivelLlamada = $llamada === null ? Nivel::DESCONOCIDO : $clasificador->nivel($llamada);
 
         return $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
-            && $tipoServicio === 'ServicioIndice'
+            && $tipoServicio === 'App\\Services\\ServicioIndice'
             && $nivelLlamada === Nivel::CONTAMINADO;
     } finally {
         @unlink($directorio . '/Servicio.php');
