@@ -267,6 +267,9 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodo instanceof Stmt\Break_ || $nodo instanceof Stmt\Continue_) {
             $this->registrarSalidaControl($nodo);
         }
+        if ($nodo instanceof Expr\MethodCall) {
+            $this->aplicarEfectosMetodoSobreParametros($nodo);
+        }
         if ($this->expresionesRhsOpcional !== []) {
             $indiceOpcional = array_key_last($this->expresionesRhsOpcional);
             $marcoOpcional = &$this->expresionesRhsOpcional[$indiceOpcional];
@@ -481,6 +484,57 @@ final class Visitante extends NodeVisitorAbstract
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    /**
+     * Propaga escrituras contaminadas a propiedades de objetos pasados a métodos locales.
+     * En esta primera versión el despacho se limita a llamadas inequívocas sobre $this.
+     */
+    private function aplicarEfectosMetodoSobreParametros(Expr\MethodCall $llamada): void
+    {
+        if (!$llamada->name instanceof Node\Identifier
+            || !$this->contexto->clasificador->esThis($llamada->var)
+            || $this->contexto->claseActual() === null
+            || $this->contexto->indiceMetodos === null) {
+            return;
+        }
+
+        $resumen = $this->contexto->indiceMetodos->obtener(
+            $this->contexto->claseActual(),
+            $llamada->name->toString()
+        );
+        foreach ($resumen['propiedadesParametros'] ?? [] as $indice => $propiedades) {
+            if (!isset($llamada->args[$indice])) {
+                continue;
+            }
+            $argumento = $llamada->args[$indice]->value;
+            $identidad = null;
+            $esThis = $this->contexto->clasificador->esThis($argumento);
+            if ($argumento instanceof Expr\Variable && is_string($argumento->name)) {
+                $identidad = $this->contexto->alcances->identidadObjeto($argumento->name);
+            }
+            if (!$esThis && $identidad === null) {
+                continue;
+            }
+
+            foreach ($propiedades as $propiedad => $efecto) {
+                $nivel = ($efecto['fuente'] ?? false) ? Nivel::CONTAMINADO : Nivel::SEGURO;
+                foreach ($efecto['parametros'] ?? [] as $indiceDependencia) {
+                    if (isset($llamada->args[$indiceDependencia])) {
+                        $nivel = Nivel::max(
+                            $nivel,
+                            $this->contexto->nivel($llamada->args[$indiceDependencia]->value)
+                        );
+                    }
+                }
+                $clave = $esThis
+                    ? $this->contexto->clavePropiedad($propiedad)
+                    : strtolower($identidad . '::$objeto->' . $propiedad);
+                if ($clave !== null) {
+                    $this->contexto->alcances->elevarPropiedad($clave, $nivel);
+                }
+            }
+        }
     }
 
     /**
