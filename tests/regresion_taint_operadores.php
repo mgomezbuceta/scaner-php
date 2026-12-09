@@ -209,11 +209,11 @@ function comprobarInclusionConBasename(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
         $codigo = '<?php include basename($_GET["fichero"]);';
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
-        $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'include.php', $codigo);
-        (new ScanerPhp\\Reglas\\Codigo\\InclusionDinamica())->inspeccionar($ast[0]->expr, $contexto);
+        $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'include.php', $codigo);
+        (new ScanerPhp\Reglas\Codigo\InclusionDinamica())->inspeccionar($ast[0]->expr, $contexto);
         return $contexto->hallazgos() !== [];
     } finally {
         @rmdir($directorio);
