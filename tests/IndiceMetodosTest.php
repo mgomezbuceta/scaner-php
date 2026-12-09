@@ -22,7 +22,7 @@ function comprobarIndiceInterprocedimental(): bool
     try {
         $codigo = <<<'PHP'
 <?php
-namespace App\\Services;
+namespace App\Services;
 
 class ServicioIndice
 {
@@ -43,9 +43,9 @@ class ServicioIndice
     }
 }
 
-namespace App\\Http\\Controllers;
+namespace App\Http\Controllers;
 
-use App\\Services\\ServicioIndice as Servicio;
+use App\Services\ServicioIndice as Servicio;
 
 class ControladorIndice
 {
