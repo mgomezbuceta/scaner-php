@@ -164,7 +164,24 @@ final class Visitante extends NodeVisitorAbstract
             array_pop($this->ramasIf);
         }
 
-        if ($nodo instanceof Node\FunctionLike) {
+        if ($nodo instanceof Expr\Closure) {
+            $estadoLocal = $this->contexto->alcances->capturar();
+            $porReferencia = [];
+            foreach ($nodo->uses as $uso) {
+                if ($uso->byRef && $uso->var instanceof Expr\Variable && is_string($uso->var->name)) {
+                    $porReferencia[] = $uso->var->name;
+                }
+            }
+            $this->contexto->alcances->cerrar();
+            foreach ($porReferencia as $nombre) {
+                if (isset($estadoLocal['variables'][$nombre])) {
+                    $this->contexto->alcances->elevar($nombre, $estadoLocal['variables'][$nombre]);
+                }
+                if (isset($estadoLocal['claves'][$nombre])) {
+                    $this->contexto->alcances->elevarClaves($nombre, $estadoLocal['claves'][$nombre]);
+                }
+            }
+        } elseif ($nodo instanceof Node\FunctionLike) {
             $this->contexto->alcances->cerrar();
         }
         if ($nodo instanceof Stmt\ClassLike) {
