@@ -12,6 +12,8 @@ require __DIR__ . '/../vendor/autoload.php';
 $fallos = 0;
 $comprobaciones = 0;
 
+require __DIR__ . '/IndiceMetodosTest.php';
+
 function analizar(string $ruta): array
 {
     $tmp = tempnam(sys_get_temp_dir(), 'scaner');
@@ -105,6 +107,8 @@ foreach ([1, 3, 5, 8, 9, 11] as $linea) {
     $hay = array_filter($hallazgos, fn ($h) => $h['fichero'] === 'templates/Users/index.php' && $h['linea'] === $linea);
     comprobar($hay === [], "templates/Users/index.php:{$linea} debería ser seguro");
 }
+
+comprobar(comprobarIndiceInterprocedimental(), 'el índice interprocedimental propaga parámetros, variables locales y fuentes');
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
 exit($fallos === 0 ? 0 : 1);
