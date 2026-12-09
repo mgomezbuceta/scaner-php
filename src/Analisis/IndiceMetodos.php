@@ -272,13 +272,54 @@ final class IndiceMetodos
     /** @return array<int,array<string,array{fuente:bool,parametros:list<int>}>> */
     public function efectosPropiedadesParametros(string $clase, string $metodo): array
     {
-        return $this->efectosPropiedadesParametros[strtolower($clase)][strtolower($metodo)] ?? [];
+        return $this->efectosMetodoInterno(strtolower($clase), strtolower($metodo), [])['propiedades'];
     }
 
     /** @return array<int,array{fuente:bool,parametros:list<int>}> */
     public function efectosReferenciasParametros(string $clase, string $metodo): array
     {
-        return $this->efectosReferenciasParametros[strtolower($clase)][strtolower($metodo)] ?? [];
+        return $this->efectosMetodoInterno(strtolower($clase), strtolower($metodo), [])['referencias'];
+    }
+
+    /**
+     * Resuelve los efectos con las mismas reglas conservadoras de herencia y traits
+     * que el índice de retornos. Un método declarado directamente prevalece.
+     *
+     * @return array{propiedades:array<int,array<string,array{fuente:bool,parametros:list<int>}>>,referencias:array<int,array{fuente:bool,parametros:list<int>}>}
+     */
+    private function efectosMetodoInterno(string $clase, string $metodo, array $visitadas): array
+    {
+        $vacio = ['propiedades' => [], 'referencias' => []];
+        if (isset($visitadas[$clase])) {
+            return $vacio;
+        }
+        $visitadas[$clase] = true;
+
+        if (isset($this->metodos[$clase][$metodo])) {
+            return [
+                'propiedades' => $this->efectosPropiedadesParametros[$clase][$metodo] ?? [],
+                'referencias' => $this->efectosReferenciasParametros[$clase][$metodo] ?? [],
+            ];
+        }
+
+        $candidatos = [];
+        foreach ($this->traits[$clase] ?? [] as $trait) {
+            $efectos = $this->efectosMetodoInterno($trait, $metodo, $visitadas);
+            if ($efectos !== $vacio) {
+                $candidatos[] = $efectos;
+            }
+        }
+        if (count($candidatos) === 1) {
+            return $candidatos[0];
+        }
+        if (count($candidatos) > 1) {
+            return $vacio;
+        }
+
+        if (isset($this->padres[$clase])) {
+            return $this->efectosMetodoInterno($this->padres[$clase], $metodo, $visitadas);
+        }
+        return $vacio;
     }
 
     private function obtenerInterno(string $clase, string $metodo, array $visitadas): ?array
