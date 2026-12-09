@@ -111,7 +111,9 @@ foreach ([1, 3, 5, 8, 9, 11] as $linea) {
 }
 
 comprobar(comprobarIndiceInterprocedimental(), 'el índice interprocedimental propaga parámetros, variables locales y fuentes');
-comprobar(comprobarFlujoCondicionalTaint(), 'la contaminación se fusiona de forma conservadora entre ramas if/else y respeta reasignaciones posteriores');
+foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
+    comprobar($correcta, "flujo taint: {$nombre}");
+}
 comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
 
 
