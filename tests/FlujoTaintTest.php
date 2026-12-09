@@ -600,6 +600,44 @@ function prueba($condicion) {
     sink($b);
 }
 PHP) === Nivel::CONTAMINADO,
+        'tryNoSeOcultaPorCatchSeguro' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    try {
+        $valor = $_GET['q'];
+    } catch (Throwable $e) {
+        $valor = 'seguro';
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'catchPuedeContaminar' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    try {
+        if ($condicion) {
+            throw new RuntimeException();
+        }
+    } catch (Throwable $e) {
+        $valor = $_GET['q'];
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'finallyConservaTaintDeTry' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    try {
+        $valor = $_GET['q'];
+    } finally {
+        $otra = 'segura';
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
     ];
 
     return $comprobaciones;
