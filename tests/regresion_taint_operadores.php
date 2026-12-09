@@ -8,7 +8,9 @@ use ScanerPhp\Analisis\Alcances;
 use ScanerPhp\Analisis\Clasificador;
 use ScanerPhp\Analisis\Nivel;
 
-$parser = (new ParserFactory())->createForNewestSupportedVersion();
+function comprobarOperadoresTaint(): bool
+{
+    $parser = (new ParserFactory())->createForNewestSupportedVersion();
 $alcances = new Alcances();
 $alcances->asignar('entrada', Nivel::CONTAMINADO);
 $clasificador = new Clasificador($alcances);
@@ -27,13 +29,14 @@ $casos = [
     '$resultado = $entrada > 0;' => Nivel::SEGURO,
 ];
 
-$fallos = 0;
-foreach ($casos as $codigo => $esperado) {
-    $ast = $parser->parse('<?php ' . $codigo);
-    $actual = $clasificador->nivel($ast[0]->expr);
-    if ($actual !== $esperado) {
-        fwrite(STDERR, sprintf("FALLO: %s esperado=%s obtenido=%s\n", $codigo, $esperado->name, $actual->name));
-        $fallos++;
+    $fallos = 0;
+    foreach ($casos as $codigo => $esperado) {
+        $ast = $parser->parse('<?php ' . $codigo);
+        $actual = $clasificador->nivel($ast[0]->expr);
+        if ($actual !== $esperado) {
+            fwrite(STDERR, sprintf("FALLO: %s esperado=%s obtenido=%s\\n", $codigo, $esperado->name, $actual->name));
+            $fallos++;
+        }
     }
+    return $fallos === 0;
 }
-exit($fallos === 0 ? 0 : 1);
