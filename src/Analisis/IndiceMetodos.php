@@ -26,7 +26,7 @@ final class IndiceMetodos
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
-    /** @var array<string,array<string,string>> class => property => short type name */
+    /** @var array<string,array<string,string>> fully qualified class => property => resolved type name */
     private array $tiposPropiedades = [];
 
     public function __construct(Proyecto $proyecto, iterable $ficheros)
@@ -40,15 +40,15 @@ final class IndiceMetodos
             }
             try {
                 $ast = $parser->parse($codigo);
+                if ($ast === null) {
+                    continue;
+                }
+                $resolutor = new NodeTraverser();
+                $resolutor->addVisitor(new NameResolver());
+                $ast = $resolutor->traverse($ast);
             } catch (\PhpParser\Error) {
                 continue;
             }
-            if ($ast === null) {
-                continue;
-            }
-            $resolutor = new NodeTraverser();
-            $resolutor->addVisitor(new NameResolver());
-            $ast = $resolutor->traverse($ast);
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
                 if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
                     continue;
