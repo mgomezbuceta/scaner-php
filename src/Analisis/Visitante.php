@@ -220,9 +220,24 @@ final class Visitante extends NodeVisitorAbstract
                 } elseif ($nodo->expr instanceof Expr\PropertyFetch
                     && ($clavePropiedad = $this->clavePropiedadReferencia($nodo->expr)) !== null) {
                     $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $clavePropiedad);
-                } elseif ($nodo->expr instanceof Expr\ArrayDimFetch
-                    && ($claveArray = $this->claveArrayReferencia($nodo->expr)) !== null) {
-                    $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $claveArray);
+                } elseif ($nodo->expr instanceof Expr\ArrayDimFetch) {
+                    $claveArray = $this->claveArrayReferencia($nodo->expr);
+                    if ($claveArray !== null) {
+                        $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $claveArray);
+                    } else {
+                        // Índice dinámico: asociamos la referencia al contenedor completo.
+                        // Es una sobreaproximación deliberada para no perder escrituras por alias.
+                        $contenedor = $nodo->expr;
+                        while ($contenedor instanceof Expr\ArrayDimFetch) {
+                            $contenedor = $contenedor->var;
+                        }
+                        if ($contenedor instanceof Expr\Variable && is_string($contenedor->name)) {
+                            $this->contexto->alcances->enlazarReferencia($nodo->var->name, $contenedor->name);
+                        } elseif ($contenedor instanceof Expr\PropertyFetch
+                            && ($claveContenedor = $this->clavePropiedadReferencia($contenedor)) !== null) {
+                            $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $claveContenedor);
+                        }
+                    }
                 }
             }
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
