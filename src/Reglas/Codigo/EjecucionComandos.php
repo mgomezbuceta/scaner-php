@@ -15,15 +15,8 @@ final class EjecucionComandos extends ReglaBase
     private const FUNCIONES = ['exec', 'shell_exec', 'system', 'passthru', 'popen', 'proc_open', 'pcntl_exec', 'expect_popen'];
     private const SANEADORES = ['escapeshellarg', 'escapeshellcmd'];
 
-    public function id(): string
-    {
-        return 'COMANDO_INYECCION';
-    }
-
-    public function titulo(): string
-    {
-        return 'Posible inyección de comandos del sistema';
-    }
+    public function id(): string { return 'COMANDO_INYECCION'; }
+    public function titulo(): string { return 'Posible inyección de comandos del sistema'; }
 
     public function inspeccionar(Node $nodo, Contexto $ctx): void
     {
@@ -38,16 +31,12 @@ final class EjecucionComandos extends ReglaBase
         } elseif ($this->claseEstatica($nodo) === 'process' && in_array($this->metodo($nodo), ['run', 'start', 'command', 'fromshellcommandline'], true)) {
             $comando = $this->arg($nodo, 0);
             $donde = 'Process::' . $this->metodo($nodo) . '()';
-            // Process::run([...]) con array no pasa por la shell.
-            if ($comando instanceof Expr\Array_) {
-                return;
-            }
         }
-        if ($comando === null) {
-            return;
-        }
+        if ($comando === null) { return; }
 
-        if ($comando instanceof Expr\\Array_) {
+        // proc_open([...]) y Process::run([...]) usan argv sin shell. No hay
+        // inyección de metacaracteres, pero el ejecutable nunca debe ser tainted.
+        if ($comando instanceof Expr\Array_) {
             $ejecutable = $comando->items[0]->value ?? null;
             if ($ejecutable !== null && $ctx->nivel($ejecutable) === Nivel::CONTAMINADO) {
                 $ctx->reportar($this, Severidad::CRITICA, $nodo,
