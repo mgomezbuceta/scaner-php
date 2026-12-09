@@ -5,6 +5,8 @@ namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use PhpParser\ParserFactory;
@@ -44,11 +46,15 @@ final class IndiceMetodos
             if ($ast === null) {
                 continue;
             }
+            $resolutor = new NodeTraverser();
+            $resolutor->addVisitor(new NameResolver());
+            $ast = $resolutor->traverse($ast);
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
                 if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
                     continue;
                 }
-                $nombreClase = strtolower($clase->name->toString());
+                $nombreResuelto = $clase->getAttribute('namespacedName');
+                $nombreClase = strtolower($nombreResuelto instanceof Node\Name ? $nombreResuelto->toString() : $clase->name->toString());
                 if (isset($this->metodos[$nombreClase])) {
                     $this->clasesAmbiguas[$nombreClase] = true;
                     continue;
@@ -111,7 +117,8 @@ final class IndiceMetodos
             if (!$sentencia instanceof Stmt\Property || !$sentencia->type instanceof Node\Name) {
                 continue;
             }
-            $tipo = $sentencia->type->getLast();
+            $tipoResuelto = $sentencia->type->getAttribute('resolvedName');
+            $tipo = $tipoResuelto instanceof Node\Name ? $tipoResuelto->toString() : $sentencia->type->getLast();
             foreach ($sentencia->props as $propiedad) {
                 $this->tiposPropiedades[$nombreClase][strtolower($propiedad->name->toString())] = $tipo;
             }
@@ -125,7 +132,9 @@ final class IndiceMetodos
             foreach ($metodo->params as $parametro) {
                 if ($parametro->flags !== 0 && $parametro->type instanceof Node\Name
                     && $parametro->var instanceof Expr\Variable && is_string($parametro->var->name)) {
-                    $this->tiposPropiedades[$nombreClase][strtolower($parametro->var->name)] = $parametro->type->getLast();
+                    $tipoResuelto = $parametro->type->getAttribute('resolvedName');
+                    $this->tiposPropiedades[$nombreClase][strtolower($parametro->var->name)] =
+                        $tipoResuelto instanceof Node\Name ? $tipoResuelto->toString() : $parametro->type->getLast();
                 }
             }
         }
