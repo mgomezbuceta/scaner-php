@@ -253,6 +253,17 @@ final class Visitante extends NodeVisitorAbstract
                     : [$marcoBucle['inicial'], $this->contexto->alcances->capturar()];
                 $this->contexto->alcances->fusionar($estados);
                 $this->refinarBucle($nodo);
+
+                // El recorrido lineal también visita instrucciones posteriores a break/continue.
+                // Si hay transferencias abruptas, ensanchamos el estado al salir para no aceptar
+                // como segura una reasignación que en alguna ruta nunca llega a ejecutarse.
+                $finder = new NodeFinder();
+                $hayBreak = $finder->findInstanceOf($nodo->stmts, Stmt\\Break_::class) !== [];
+                $hayContinue = $finder->findInstanceOf($nodo->stmts, Stmt\\Continue_::class) !== [];
+                if ($hayBreak || $hayContinue) {
+                    $this->contexto->alcances->contaminarTodo();
+                }
+
                 array_pop($this->bucles);
             }
         }
