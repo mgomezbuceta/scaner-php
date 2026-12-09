@@ -69,6 +69,11 @@ final class Contexto
         return $clase === null ? null : strtolower($clase . '::$this->' . $propiedad);
     }
 
+    public function clavePropiedadObjeto(string $identidad, string $propiedad): string
+    {
+        return strtolower($identidad . '::$objeto->' . $propiedad);
+    }
+
     public function enControlador(): bool
     {
         $clase = $this->claseActual();
