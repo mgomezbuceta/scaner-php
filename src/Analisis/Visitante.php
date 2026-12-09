@@ -387,7 +387,6 @@ final class Visitante extends NodeVisitorAbstract
                 && $this->contexto->clasificador->esThis($base->var)
                 && $base->name instanceof Node\Identifier
                 && ($clave = $this->contexto->clavePropiedad($base->name->toString())) !== null) {
-                $acumular = $acumular;
                 $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
             }
             return;
