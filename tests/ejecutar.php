@@ -124,6 +124,7 @@ comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de i
 comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
 comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
 comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue argumentos tainted de ejecutables controlados');
+comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded estáticos, defaults y forceFill');
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
 }
