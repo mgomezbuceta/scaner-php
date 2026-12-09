@@ -10,6 +10,8 @@ final class Alcances
     private array $pila = [[]];
     /** @var list<array<string,Nivel>> nivel de las CLAVES de las variables array */
     private array $claves = [[]];
+    /** @var array<string,Nivel> estado de propiedades de instancia por clase y nombre */
+    private array $propiedades = [];
 
     public function abrir(array $heredadas = [], array $clavesHeredadas = []): void
     {
@@ -47,6 +49,22 @@ final class Alcances
         return $this->clavesActuales()[$variable] ?? null;
     }
 
+    public function asignarPropiedad(string $clave, Nivel $nivel): void
+    {
+        $this->propiedades[$clave] = $nivel;
+    }
+
+    public function elevarPropiedad(string $clave, Nivel $nivel): void
+    {
+        $actual = $this->propiedades[$clave] ?? Nivel::SEGURO;
+        $this->propiedades[$clave] = Nivel::max($actual, $nivel);
+    }
+
+    public function nivelPropiedad(string $clave): ?Nivel
+    {
+        return $this->propiedades[$clave] ?? null;
+    }
+
     /** @return array<string,Nivel> */
     public function actual(): array
     {
@@ -70,24 +88,27 @@ final class Alcances
      */
     public function capturar(): array
     {
-        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales()];
+        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades];
     }
 
     /**
-     * @param array{variables:array<string,Nivel>,claves:array<string,Nivel>} $estado
+     * @param array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades?:array<string,Nivel>} $estado
      */
     public function restaurar(array $estado): void
     {
         $indice = array_key_last($this->pila);
         $this->pila[$indice] = $estado['variables'];
         $this->claves[$indice] = $estado['claves'];
+        if (isset($estado['propiedades'])) {
+            $this->propiedades = $estado['propiedades'];
+        }
     }
 
     /**
      * Une caminos alternativos: una variable ausente en algún camino queda desconocida,
      * nunca se considera segura por defecto.
      *
-     * @param list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}> $estados
+     * @param list<array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades?:array<string,Nivel>}> $estados
      */
     public function fusionar(array $estados): void
     {
@@ -97,12 +118,16 @@ final class Alcances
 
         $variables = [];
         $claves = [];
+        $propiedades = [];
         foreach ($estados as $estado) {
             foreach ($estado['variables'] as $nombre => $nivel) {
                 $variables[$nombre][] = $nivel;
             }
             foreach ($estado['claves'] as $nombre => $nivel) {
                 $claves[$nombre][] = $nivel;
+            }
+            foreach ($estado['propiedades'] ?? [] as $nombre => $nivel) {
+                $propiedades[$nombre][] = $nivel;
             }
         }
 
@@ -119,7 +144,14 @@ final class Alcances
                 : Nivel::max(...array_merge($niveles, [Nivel::DESCONOCIDO]));
         }
 
-        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas]);
+        $propiedadesUnidas = [];
+        foreach ($propiedades as $nombre => $niveles) {
+            $propiedadesUnidas[$nombre] = count($niveles) === count($estados)
+                ? Nivel::max(...$niveles)
+                : Nivel::max(...array_merge($niveles, [Nivel::DESCONOCIDO]));
+        }
+
+        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas, 'propiedades' => $propiedadesUnidas]);
     }
 
     public function nivelDe(string $variable): ?Nivel
