@@ -127,7 +127,7 @@ final class Aplicacion
         };
         if ($destino !== null) {
             if (@file_put_contents($destino, $informe, LOCK_EX) === false) {
-                throw new \\RuntimeException("No se pudo escribir el informe en {$destino}");
+                throw new \RuntimeException("No se pudo escribir el informe en {$destino}");
             }
             fwrite(STDERR, "Informe guardado en {$destino}\n");
         } else {
@@ -250,10 +250,10 @@ final class Aplicacion
             $comando = 'ayuda';
         }
         if (count($posicionales) > 1) {
-            throw new \\InvalidArgumentException('El comando analizar solo admite una ruta de proyecto');
+            throw new \InvalidArgumentException('El comando analizar solo admite una ruta de proyecto');
         }
         if (isset($opciones['generar-baseline'], $opciones['sin-baseline'])) {
-            throw new \\InvalidArgumentException('--generar-baseline y --sin-baseline son opciones incompatibles');
+            throw new \InvalidArgumentException('--generar-baseline y --sin-baseline son opciones incompatibles');
         }
         return [$comando, $posicionales, $opciones];
     }
