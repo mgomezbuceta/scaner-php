@@ -154,6 +154,17 @@ function prueba() {
     sink($valor);
 }
 PHP;
+    $closureReferencia = <<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    $cierre = function () use (&$valor) {
+        $valor = $_GET['q'];
+    };
+    $cierre();
+    sink($valor);
+}
+PHP;
 
     return nivelVariableEnSink($conElse) === Nivel::CONTAMINADO
         && nivelVariableEnSink($sinElse) === Nivel::CONTAMINADO
@@ -162,5 +173,6 @@ PHP;
         && nivelVariableEnSink($elseif) === Nivel::CONTAMINADO
         && nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO
         && nivelVariableEnSink($switch) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO;
+        && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO;
 }
