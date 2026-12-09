@@ -158,6 +158,13 @@ final class Visitante extends NodeVisitorAbstract
 
         // Propagación de contaminación tras evaluar las reglas.
         if ($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignRef) {
+            if ($nodo instanceof Expr\AssignRef
+                && $nodo->var instanceof Expr\Variable
+                && is_string($nodo->var->name)
+                && $nodo->expr instanceof Expr\Variable
+                && is_string($nodo->expr->name)) {
+                $this->contexto->alcances->enlazarReferencia($nodo->var->name, $nodo->expr->name);
+            }
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
             $this->registrarClaves($nodo->var, $nodo->expr);
             $this->registrarIdentidadObjeto($nodo->var, $nodo->expr);
