@@ -338,9 +338,9 @@ final class Clasificador
             }
             return Nivel::DESCONOCIDO;
         }
-        if ($llamada->var instanceof Expr\\PropertyFetch
+        if ($llamada->var instanceof Expr\PropertyFetch
             && $this->esThis($llamada->var->var)
-            && $llamada->var->name instanceof Node\\Identifier
+            && $llamada->var->name instanceof Node\Identifier
             && $this->claseActual !== null
             && $this->indiceMetodos !== null) {
             $tipo = $this->indiceMetodos->tipoPropiedad($this->claseActual, $llamada->var->name->toString());
