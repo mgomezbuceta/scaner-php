@@ -363,6 +363,9 @@ PHP,
         'TraitUser.php' => <<<'PHP'
 <?php namespace App\Models; class TraitUser extends \Illuminate\Database\Eloquent\Model { use MassFields; }
 PHP,
+        'ConflictUser.php' => <<<'PHP'
+<?php namespace App\Models; class ConflictUser extends BaseUser { use MassFields; }
+PHP,
         'Other.php' => <<<'PHP'
 <?php namespace App\Services; class Other { public static function create(array $data): void {} }
 PHP,
@@ -388,6 +391,7 @@ PHP,
             '<?php \App\Models\GuardedUser::create($_POST);' => false,
             '<?php \App\Models\InheritedUser::create($_POST);' => true,
             '<?php \App\Models\TraitUser::create($_POST);' => true,
+            '<?php \App\Models\ConflictUser::create($_POST);' => true,
             '<?php \App\Services\Other::create($_POST);' => false,
             '<?php (new \App\Models\SafeUser())->forceFill($_POST);' => true,
         ];
