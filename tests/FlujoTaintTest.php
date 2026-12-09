@@ -5,6 +5,7 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
