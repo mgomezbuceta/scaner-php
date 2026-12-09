@@ -554,6 +554,33 @@ function prueba($indice, $otro) {
     sink($ref);
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoPropiedadParametro' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    public function contaminar($objeto) {
+        $objeto->valor = $_GET['q'];
+    }
+    public function probar() {
+        $caja = new stdClass();
+        $this->contaminar($caja);
+        sink($caja->valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoPropiedadParametroDependiente' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    public function asignar($objeto, $valor) {
+        $objeto->valor = $valor;
+    }
+    public function probar() {
+        $caja = new stdClass();
+        $valor = $_GET['q'];
+        $this->asignar($caja, $valor);
+        sink($caja->valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'aliasObjeto' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Caja {}
