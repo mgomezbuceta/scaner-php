@@ -24,6 +24,9 @@ final class IndiceMetodos
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
+    /** @var array<string,array<string,string>> class => property => short type name */
+    private array $tiposPropiedades = [];
+
     public function __construct(Proyecto $proyecto, iterable $ficheros)
     {
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
@@ -50,6 +53,7 @@ final class IndiceMetodos
                     $this->clasesAmbiguas[$nombreClase] = true;
                     continue;
                 }
+                $this->indexarPropiedades($clase, $nombreClase);
                 foreach ($clase->getMethods() as $metodo) {
                     $this->metodos[$nombreClase][strtolower($metodo->name->toString())] =
                         $this->resumir($metodo, $finder);
@@ -59,6 +63,11 @@ final class IndiceMetodos
         foreach (array_keys($this->clasesAmbiguas) as $clase) {
             unset($this->metodos[$clase]);
         }
+    }
+
+    public function tipoPropiedad(string $clase, string $propiedad): ?string
+    {
+        return $this->tiposPropiedades[strtolower($clase)][strtolower($propiedad)] ?? null;
     }
 
     /** @return array{parametros:list<int>,fuente:bool}|null */
@@ -94,6 +103,32 @@ final class IndiceMetodos
             $encontrado = $metodos[strtolower($metodo)];
         }
         return $encontrado;
+    }
+
+    private function indexarPropiedades(Stmt\Class_ $clase, string $nombreClase): void
+    {
+        foreach ($clase->stmts as $sentencia) {
+            if (!$sentencia instanceof Stmt\Property || !$sentencia->type instanceof Node\Name) {
+                continue;
+            }
+            $tipo = $sentencia->type->getLast();
+            foreach ($sentencia->props as $propiedad) {
+                $this->tiposPropiedades[$nombreClase][strtolower($propiedad->name->toString())] = $tipo;
+            }
+        }
+
+        // Las propiedades promovidas del constructor también declaran su tipo.
+        foreach ($clase->getMethods() as $metodo) {
+            if (strtolower($metodo->name->toString()) !== '__construct') {
+                continue;
+            }
+            foreach ($metodo->params as $parametro) {
+                if ($parametro->flags !== 0 && $parametro->type instanceof Node\Name
+                    && $parametro->var instanceof Expr\Variable && is_string($parametro->var->name)) {
+                    $this->tiposPropiedades[$nombreClase][strtolower($parametro->var->name)] = $parametro->type->getLast();
+                }
+            }
+        }
     }
 
     /** @return array{parametros:list<int>,fuente:bool} */
