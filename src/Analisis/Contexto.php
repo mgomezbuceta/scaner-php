@@ -26,10 +26,11 @@ final class Contexto
         public readonly Proyecto $proyecto,
         public readonly string $fichero,
         string $codigo,
+        ?IndiceMetodos $indiceMetodos = null,
     ) {
         $this->lineas = preg_split('/\R/', $codigo) ?: [];
         $this->alcances = new Alcances();
-        $this->clasificador = new Clasificador($this->alcances);
+        $this->clasificador = new Clasificador($this->alcances, $indiceMetodos);
     }
 
     public function esPlantilla(): bool
@@ -43,11 +44,13 @@ final class Contexto
     public function entrarClase(string $nombre, ?string $padre): void
     {
         $this->clases[] = ['nombre' => $nombre, 'padre' => $padre];
+        $this->clasificador->establecerClaseActual($nombre);
     }
 
     public function salirClase(): void
     {
         array_pop($this->clases);
+        $this->clasificador->establecerClaseActual($this->claseActual());
     }
 
     public function claseActual(): ?string
