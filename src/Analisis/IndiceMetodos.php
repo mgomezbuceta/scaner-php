@@ -284,12 +284,12 @@ final class IndiceMetodos
      * $this->app->bind(Contrato::class, Implementacion::class), singleton() y scoped().
      * No ejecuta closures ni intenta interpretar factories dinámicas.
      *
-     * @param list<Node\\Stmt> $ast
+     * @param list<Node\Stmt> $ast
      */
     private function indexarBindings(array $ast, NodeFinder $finder): void
     {
-        foreach ($finder->findInstanceOf($ast, Expr\\MethodCall::class) as $llamada) {
-            if (!$llamada->name instanceof Node\\Identifier
+        foreach ($finder->findInstanceOf($ast, Expr\MethodCall::class) as $llamada) {
+            if (!$llamada->name instanceof Node\Identifier
                 || !in_array($llamada->name->toLowerString(), ['bind', 'singleton', 'scoped'], true)) {
                 continue;
             }
@@ -315,14 +315,14 @@ final class IndiceMetodos
 
     private function nombreClaseConstante(?Node $nodo): ?string
     {
-        if (!$nodo instanceof Expr\\ClassConstFetch
-            || !$nodo->name instanceof Node\\Identifier
+        if (!$nodo instanceof Expr\ClassConstFetch
+            || !$nodo->name instanceof Node\Identifier
             || strtolower($nodo->name->toString()) !== 'class'
-            || !$nodo->class instanceof Node\\Name) {
+            || !$nodo->class instanceof Node\Name) {
             return null;
         }
         $resuelto = $nodo->class->getAttribute('resolvedName');
-        return $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->class->toString();
+        return $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->class->toString();
     }
 
     private function indexarPropiedades(Stmt\ClassLike $clase, string $nombreClase): void
