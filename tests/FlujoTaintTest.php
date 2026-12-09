@@ -154,6 +154,23 @@ function prueba() {
     sink($valor);
 }
 PHP;
+    $ternario = <<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    $condicion ? ($valor = $_GET['q']) : ($valor = 'seguro');
+    sink($valor);
+}
+PHP;
+    $ternarioAnidado = <<<'PHP'
+<?php
+function prueba($a, $b) {
+    $valor = 'fijo';
+    $a ? ($b ? ($valor = $_GET['q']) : ($valor = 'seguro')) : ($valor = 'tambien seguro');
+    sink($valor);
+}
+PHP;
+
     $while = <<<'PHP'
 <?php
 function prueba($condicion) {
@@ -216,6 +233,8 @@ PHP;
         && nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO
         && nivelVariableEnSink($switch) === Nivel::CONTAMINADO
         && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($ternario) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($ternarioAnidado) === Nivel::CONTAMINADO
         && nivelVariableEnSink($while) === Nivel::CONTAMINADO
         && nivelVariableEnSink($for) === Nivel::CONTAMINADO
         && nivelVariableEnSink($foreach) === Nivel::CONTAMINADO
