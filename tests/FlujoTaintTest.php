@@ -300,7 +300,8 @@ function prueba($condicion) {
         $b = $_GET['q'];
         $condicion = false;
     }
-    sink($a);
+    $valor = $a;
+    sink($valor);
 }
 PHP;
     $forIteraciones = <<<'PHP'
@@ -312,7 +313,8 @@ function prueba() {
         $a = $b;
         $b = $_GET['q'];
     }
-    sink($a);
+    $valor = $a;
+    sink($valor);
 }
 PHP;
 
