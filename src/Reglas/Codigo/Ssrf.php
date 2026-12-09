@@ -15,12 +15,15 @@ final class Ssrf extends ReglaBase
     private const VERBOS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'send', 'request'];
     private const CLIENTES_HTTP = [
         'guzzlehttp\client',
+        'guzzlehttp\clientinterface',
         'cake\http\client',
         'symfony\component\httpclient\httpclient',
+        'symfony\contracts\httpclient\httpclientinterface',
         'symfony\component\httpclient\curlhttpclient',
         'symfony\component\httpclient\nativehttpclient',
         'illuminate\http\client\factory',
         'illuminate\support\facades\http',
+        'illuminate\http\client\pendingrequest',
     ];
 
     public function id(): string
@@ -59,8 +62,13 @@ final class Ssrf extends ReglaBase
         } elseif (in_array($this->metodo($nodo), self::VERBOS, true) && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null) {
             $metodo = $this->metodo($nodo);
             // CakePHP request($url, ...); Guzzle/Symfony/Laravel request($method, $url).
-            $indice = $metodo === 'request' && strtolower(ltrim($claseCliente, chr(92))) !== 'cake\http\client' ? 1 : 0;
-            $url = $this->arg($nodo, $indice);
+            $claseNormalizada = strtolower(ltrim($claseCliente, chr(92)));
+            if ($metodo === 'send' && !in_array($claseNormalizada, ['http', 'illuminate\http\client\pendingrequest'], true)) {
+                $url = null; // Guzzle send() recibe un RequestInterface, no una URL.
+            } else {
+                $indice = in_array($metodo, ['request', 'send'], true) && $claseNormalizada !== 'cake\http\client' ? 1 : 0;
+                $url = $this->arg($nodo, $indice);
+            }
         }
 
         if ($url !== null && $ctx->nivel($url) === Nivel::CONTAMINADO) {
