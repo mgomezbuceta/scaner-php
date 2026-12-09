@@ -248,6 +248,39 @@ function prueba($condicion) {
     sink($valor);
 }
 PHP;
+    $matchRamasSeguras = <<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = $_GET['q'];
+    match ($opcion) {
+        1 => ($valor = 'seguro'),
+        default => ($valor = 'tambien seguro'),
+    };
+    sink($valor);
+}
+PHP;
+    $matchRamaContaminada = <<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = 'fijo';
+    match ($opcion) {
+        1 => ($valor = $_GET['q']),
+        default => ($valor = 'seguro'),
+    };
+    sink($valor);
+}
+PHP;
+    $matchEfectoCondicion = <<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = 'fijo';
+    match ($opcion) {
+        ($valor = $_GET['q']) => 'uno',
+        default => sink($valor),
+    };
+    sink($valor);
+}
+PHP;
 
     $while = <<<'PHP'
 <?php
@@ -345,6 +378,9 @@ PHP;
         'coalesce' => nivelVariableEnSink($coalesce) === Nivel::CONTAMINADO,
         'cortocircuitoAnd' => nivelVariableEnSink($cortocircuitoAnd) === Nivel::CONTAMINADO,
         'cortocircuitoOr' => nivelVariableEnSink($cortocircuitoOr) === Nivel::CONTAMINADO,
+        'matchRamasSeguras' => nivelVariableEnSink($matchRamasSeguras) === Nivel::SEGURO,
+        'matchRamaContaminada' => nivelVariableEnSink($matchRamaContaminada) === Nivel::CONTAMINADO,
+        'matchEfectoCondicion' => nivelVariableEnSink($matchEfectoCondicion) === Nivel::CONTAMINADO,
         'while' => nivelVariableEnSink($while) === Nivel::CONTAMINADO,
         'for' => nivelVariableEnSink($for) === Nivel::CONTAMINADO,
         'foreach' => nivelVariableEnSink($foreach) === Nivel::CONTAMINADO,
