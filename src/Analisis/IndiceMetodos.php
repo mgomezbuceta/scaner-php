@@ -67,6 +67,27 @@ final class IndiceMetodos
         return $this->metodos[strtolower($clase)][strtolower($metodo)] ?? null;
     }
 
+    /**
+     * Resuelve una llamada sobre un receptor de tipo desconocido solo si el nombre del
+     * método identifica una única implementación en todo el proyecto.
+     *
+     * @return array{parametros:list<int>,fuente:bool}|null
+     */
+    public function obtenerUnicoPorMetodo(string $metodo): ?array
+    {
+        $encontrado = null;
+        foreach ($this->metodos as $metodos) {
+            if (!isset($metodos[strtolower($metodo)])) {
+                continue;
+            }
+            if ($encontrado !== null) {
+                return null;
+            }
+            $encontrado = $metodos[strtolower($metodo)];
+        }
+        return $encontrado;
+    }
+
     /** @return array{parametros:list<int>,fuente:bool} */
     private function resumir(Stmt\ClassMethod $metodo, NodeFinder $finder): array
     {
