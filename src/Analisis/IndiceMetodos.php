@@ -44,6 +44,12 @@ final class IndiceMetodos
     /** @var array<string,true> */
     private array $clasesConcretas = [];
 
+    /** @var array<string,string> contratos enlazados explícitamente a una implementación */
+    private array $bindings = [];
+
+    /** @var array<string,true> contratos con bindings contradictorios */
+    private array $bindingsAmbiguos = [];
+
     public function __construct(Proyecto $proyecto, iterable $ficheros)
     {
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
@@ -67,6 +73,8 @@ final class IndiceMetodos
             $resolutor = new NodeTraverser();
             $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
             $ast = $resolutor->traverse($ast);
+
+            $this->indexarBindings($ast, $finder);
 
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
                 if ($clase->name === null || $clase->namespacedName === null) {
@@ -214,7 +222,15 @@ final class IndiceMetodos
             }
         }
 
-        // Una interfaz solo se resuelve si existe una implementación local inequívoca
+        // Un binding explícito del contenedor prevalece sobre la heurística de implementaciones.
+        if (isset($this->bindingsAmbiguos[$clase])) {
+            return null;
+        }
+        if (isset($this->bindings[$clase])) {
+            return $this->obtenerInterno($this->bindings[$clase], $metodo, $visitadas);
+        }
+
+        // Sin binding: solo se resuelve si existe una implementación local inequívoca
         // o si todas las implementaciones conocidas tienen exactamente el mismo resumen.
         $implementaciones = $this->implementacionesInterfaces[$clase] ?? [];
         $resumenComun = null;
@@ -261,6 +277,52 @@ final class IndiceMetodos
         }
 
         return $encontrado;
+    }
+
+    /**
+     * Indexa bindings estáticos inequívocos de Laravel:
+     * $this->app->bind(Contrato::class, Implementacion::class), singleton() y scoped().
+     * No ejecuta closures ni intenta interpretar factories dinámicas.
+     *
+     * @param list<Node\\Stmt> $ast
+     */
+    private function indexarBindings(array $ast, NodeFinder $finder): void
+    {
+        foreach ($finder->findInstanceOf($ast, Expr\\MethodCall::class) as $llamada) {
+            if (!$llamada->name instanceof Node\\Identifier
+                || !in_array($llamada->name->toLowerString(), ['bind', 'singleton', 'scoped'], true)) {
+                continue;
+            }
+
+            $contrato = $this->nombreClaseConstante($llamada->args[0]->value ?? null);
+            $implementacion = $this->nombreClaseConstante($llamada->args[1]->value ?? null);
+            if ($contrato === null || $implementacion === null) {
+                continue;
+            }
+
+            $contrato = strtolower($contrato);
+            $implementacion = strtolower($implementacion);
+            if (isset($this->bindings[$contrato]) && $this->bindings[$contrato] !== $implementacion) {
+                $this->bindingsAmbiguos[$contrato] = true;
+                unset($this->bindings[$contrato]);
+                continue;
+            }
+            if (!isset($this->bindingsAmbiguos[$contrato])) {
+                $this->bindings[$contrato] = $implementacion;
+            }
+        }
+    }
+
+    private function nombreClaseConstante(?Node $nodo): ?string
+    {
+        if (!$nodo instanceof Expr\\ClassConstFetch
+            || !$nodo->name instanceof Node\\Identifier
+            || strtolower($nodo->name->toString()) !== 'class'
+            || !$nodo->class instanceof Node\\Name) {
+            return null;
+        }
+        $resuelto = $nodo->class->getAttribute('resolvedName');
+        return $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->class->toString();
     }
 
     private function indexarPropiedades(Stmt\ClassLike $clase, string $nombreClase): void
