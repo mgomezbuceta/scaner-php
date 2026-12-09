@@ -135,6 +135,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 - En ejecución de procesos, los comandos en forma de array (`proc_open`/`Process::run`) no se tratan como inyección de shell porque no pasan por ella. Sí se alerta si el primer elemento —el ejecutable— procede de la entrada del usuario. La contaminación de argumentos puede requerir controles de autorización adicionales aunque no permita inyectar metacaracteres de shell.
 
 - El explorador no sigue enlaces simbólicos, limita el recorrido a 20.000 ficheros, 32 niveles y 2 MiB por fichero PHP. Los enlaces omitidos, ficheros grandes y análisis truncados se notifican en el informe; no se presenta un análisis parcial como completo.
+- La revisión de exposición pública también limita su recorrido a 50.000 entradas y 32 niveles, y genera un hallazgo explícito si no puede revisar todo el directorio.
 - No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
 
 ## Desarrollo
