@@ -22,15 +22,32 @@ function comprobarIndiceInterprocedimental(): bool
     try {
         $codigo = <<<'PHP'
 <?php
-namespace App\Services;
+namespace App\Contracts;
 
-class ServicioIndice
+interface ServicioContrato
+{
+    public function reenviar($entrada);
+}
+
+namespace App\Traits;
+
+trait Reenvio
 {
     public function reenviar($entrada)
     {
         $local = $entrada;
         return trim($local);
     }
+}
+
+namespace App\Services;
+
+use App\Contracts\ServicioContrato;
+use App\Traits\Reenvio;
+
+class ServicioIndice implements ServicioContrato
+{
+    use Reenvio;
 
     public function leerEntrada()
     {
@@ -45,7 +62,7 @@ class ServicioIndice
 
 namespace App\Http\Controllers;
 
-use App\Services\ServicioIndice as Servicio;
+use App\Contracts\ServicioContrato as Servicio;
 
 class ControladorIndice
 {
@@ -65,7 +82,7 @@ PHP;
         $proyecto = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
         $indice = new IndiceMetodos($proyecto, ['Servicio.php']);
 
-        $paso = $indice->obtener('App\\Services\\ServicioIndice', 'reenviar');
+        $paso = $indice->obtener('App\\Contracts\\ServicioContrato', 'reenviar');
         $fuente = $indice->obtener('App\\Services\\ServicioIndice', 'leerEntrada');
         $constante = $indice->obtener('App\\Services\\ServicioIndice', 'devolverConstante');
         $tipoServicio = $indice->tipoPropiedad('App\\Http\\Controllers\\ControladorIndice', 'servicio');
