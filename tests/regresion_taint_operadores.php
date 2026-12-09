@@ -408,7 +408,7 @@ class TestController
     public function unsafe() { $user = new \App\Models\UnsafeUser(); }
 }
 PHP;
-    file_put_contents($controladores . '/TestController.php', str_replace('\', chr(92), $fuenteControlador));
+    file_put_contents($controladores . '/TestController.php', $fuenteControlador);
 
     try {
         $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
