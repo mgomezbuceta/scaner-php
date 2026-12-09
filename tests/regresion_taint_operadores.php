@@ -11,11 +11,11 @@ use ScanerPhp\Analisis\Nivel;
 function comprobarOperadoresTaint(): bool
 {
     $parser = (new ParserFactory())->createForNewestSupportedVersion();
-$alcances = new Alcances();
-$alcances->asignar('entrada', Nivel::CONTAMINADO);
-$clasificador = new Clasificador($alcances);
+    $alcances = new Alcances();
+    $alcances->asignar('entrada', Nivel::CONTAMINADO);
+    $clasificador = new Clasificador($alcances);
 
-$casos = [
+    $casos = [
     '$resultado = $entrada + 0;' => Nivel::SEGURO,
     '$resultado = -$entrada;' => Nivel::SEGURO,
     '$resultado = +$entrada;' => Nivel::SEGURO,
@@ -34,7 +34,7 @@ $casos = [
         $ast = $parser->parse('<?php ' . $codigo);
         $actual = $clasificador->nivel($ast[0]->expr);
         if ($actual !== $esperado) {
-            fwrite(STDERR, sprintf("FALLO: %s esperado=%s obtenido=%s\\n", $codigo, $esperado->name, $actual->name));
+            fwrite(STDERR, sprintf("FALLO: %s esperado=%s obtenido=%s\n", $codigo, $esperado->name, $actual->name));
             $fallos++;
         }
     }
