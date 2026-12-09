@@ -50,6 +50,8 @@ final class Visitante extends NodeVisitorAbstract
     private array $brazosMatch = [];
     /** @var list<array{inicial:array,baseCatch:?array,ramas:list<array>,tieneCatch:bool,finalizado:bool}> */
     private array $ramasTryCatch = [];
+    /** @var list<array{tipo:string,indiceSwitch:?int}> pila de estructuras break/continue */
+    private array $controles = [];
 
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
@@ -98,6 +100,11 @@ final class Visitante extends NodeVisitorAbstract
 
         if ($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_) {
             $this->bucles[] = ['nodo' => $nodo, 'inicial' => $alcances->capturar()];
+            $this->controles[] = ['tipo' => 'bucle', 'indiceSwitch' => null];
+        }
+
+        if ($nodo instanceof Stmt\Break_ || $nodo instanceof Stmt\Continue_) {
+            $this->registrarSalidaControl($nodo);
         }
 
         if ($nodo instanceof Expr\Ternary) {
@@ -145,7 +152,9 @@ final class Visitante extends NodeVisitorAbstract
                 'tieneDefault' => false,
                 'tieneCaso' => false,
                 'condicion' => $nodo->cond,
+                'salidasBreak' => [],
             ];
+            $this->controles[] = ['tipo' => 'switch', 'indiceSwitch' => array_key_last($this->ramasSwitch)];
         } elseif ($nodo instanceof Stmt\Case_) {
             $this->iniciarCasoSwitch($nodo->cond === null);
         }
@@ -324,6 +333,9 @@ final class Visitante extends NodeVisitorAbstract
                 }
 
                 array_pop($this->bucles);
+                if (($this->controles[array_key_last($this->controles)]['tipo'] ?? null) === 'bucle') {
+                    array_pop($this->controles);
+                }
             }
         }
         if ($this->ramasIf !== []) {
@@ -348,12 +360,18 @@ final class Visitante extends NodeVisitorAbstract
             if ($marco['tieneCaso']) {
                 $marco['ramas'][] = $this->contexto->alcances->capturar();
             }
+            // Un break/continue que abandona este switch conserva el estado exacto
+            // del punto de salida, aunque haya instrucciones inalcanzables después.
+            $marco['ramas'] = array_merge($marco['ramas'], $marco['salidasBreak']);
             if (!$marco['tieneDefault']) {
                 // Si ningún case coincide, el switch no modifica el estado.
                 $marco['ramas'][] = $marco['inicial'];
             }
             $this->contexto->alcances->fusionar($marco['ramas']);
             array_pop($this->ramasSwitch);
+            if (($this->controles[array_key_last($this->controles)]['tipo'] ?? null) === 'switch') {
+                array_pop($this->controles);
+            }
         }
 
         if ($nodo instanceof Stmt\If_ && $this->ramasIf !== []) {
@@ -434,6 +452,34 @@ final class Visitante extends NodeVisitorAbstract
      *
      * @param list<Stmt> $sentencias
      */
+    /** Registra el estado en los switch que abandona un break/continue. */
+    private function registrarSalidaControl(Stmt\Break_|Stmt\Continue_ $nodo): void
+    {
+        $nivel = $nodo->num === null
+            ? 1
+            : ($nodo->num instanceof Node\Scalar\Int_ ? $nodo->num->value : null);
+        if ($nivel === null || $nivel < 1) {
+            // Un nivel dinámico puede abandonar cualquiera de los switch activos.
+            $objetivos = array_slice($this->controles, 0);
+        } else {
+            $indiceObjetivo = count($this->controles) - $nivel;
+            if ($indiceObjetivo < 0) {
+                $objetivos = array_slice($this->controles, 0);
+            } else {
+                // break/continue N abandona la estructura objetivo y las anidadas.
+                $objetivos = array_slice($this->controles, $indiceObjetivo);
+            }
+        }
+
+        foreach ($objetivos as $control) {
+            if ($control['tipo'] !== 'switch' || $control['indiceSwitch'] === null
+                || !isset($this->ramasSwitch[$control['indiceSwitch']])) {
+                continue;
+            }
+            $this->ramasSwitch[$control['indiceSwitch']]['salidasBreak'][] = $this->contexto->alcances->capturar();
+        }
+    }
+
     private function hayTransferenciaAlBucle(array $sentencias): bool
     {
         $encontrada = false;
