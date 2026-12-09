@@ -417,30 +417,30 @@ final class IndiceMetodos
     }
 
     /** Indexa tipos locales solo cuando no hay reasignaciones que vuelvan ambiguo el tipo. */
-    private function indexarVariablesLocales(Stmt\\ClassMethod $metodo, string $nombreClase): void
+    private function indexarVariablesLocales(Stmt\ClassMethod $metodo, string $nombreClase): void
     {
         $tipos = [];
         $invalidas = [];
         foreach ($metodo->params as $parametro) {
-            if (!$parametro->var instanceof Expr\\Variable || !is_string($parametro->var->name)) {
+            if (!$parametro->var instanceof Expr\Variable || !is_string($parametro->var->name)) {
                 continue;
             }
             $tipo = $parametro->type;
-            if ($tipo instanceof Node\\NullableType) {
+            if ($tipo instanceof Node\NullableType) {
                 $tipo = $tipo->type;
             }
-            if ($tipo instanceof Node\\Name) {
+            if ($tipo instanceof Node\Name) {
                 $tipos[$parametro->var->name] = $this->nombreResuelto($tipo);
             }
         }
 
         $finder = new NodeFinder();
-        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Expr\\Assign::class) as $asignacion) {
-            if (!$asignacion->var instanceof Expr\\Variable || !is_string($asignacion->var->name)) {
+        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Expr\Assign::class) as $asignacion) {
+            if (!$asignacion->var instanceof Expr\Variable || !is_string($asignacion->var->name)) {
                 continue;
             }
             $variable = $asignacion->var->name;
-            if ($asignacion->expr instanceof Expr\\New_ && $asignacion->expr->class instanceof Node\\Name) {
+            if ($asignacion->expr instanceof Expr\New_ && $asignacion->expr->class instanceof Node\Name) {
                 $tipo = $this->nombreResuelto($asignacion->expr->class);
                 if (isset($tipos[$variable]) && strtolower($tipos[$variable]) !== strtolower($tipo)) {
                     $invalidas[$variable] = true;
