@@ -262,8 +262,8 @@ function comprobarSsrfClientesTipados(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
-        $regla = new ScanerPhp\\Reglas\\Codigo\\Ssrf();
+        $proyecto = new ScanerPhp\Nucleo\\Proyecto($directorio, ScanerPhp\Nucleo\\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\\Codigo\\Ssrf();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
             '<?php (new \\GuzzleHttp\\Client())->get($_GET["url"]);' => true,
@@ -277,10 +277,10 @@ function comprobarSsrfClientesTipados(): bool
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->parse($codigo);
-            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'http.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\\Contexto($proyecto, 'http.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
-                fwrite(STDERR, "FALLO SSRF cliente: {$codigo}\\n");
+                fwrite(STDERR, "FALLO SSRF cliente: {$codigo}\n");
                 return false;
             }
         }
@@ -299,8 +299,8 @@ function comprobarEjecucionProcesosArgv(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
-        $regla = new ScanerPhp\\Reglas\\Codigo\\EjecucionComandos();
+        $proyecto = new ScanerPhp\Nucleo\\Proyecto($directorio, ScanerPhp\Nucleo\\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\\Codigo\\EjecucionComandos();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
             '<?php proc_open([$_GET["bin"], "arg"], [], $pipes);' => true,
@@ -312,10 +312,10 @@ function comprobarEjecucionProcesosArgv(): bool
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->parse($codigo);
-            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'process.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\\Contexto($proyecto, 'process.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
-                fwrite(STDERR, "FALLO proceso argv: {$codigo}\\n");
+                fwrite(STDERR, "FALLO proceso argv: {$codigo}\n");
                 return false;
             }
         }
