@@ -25,7 +25,7 @@ final class Visitante extends NodeVisitorAbstract
         $alcances = $this->contexto->alcances;
 
         if ($nodo instanceof Stmt\ClassLike) {
-            $nombreResuelto = $nodo->getAttribute('namespacedName');
+            $nombreResuelto = $nodo->name?->getAttribute('namespacedName');
             $nombre = $nombreResuelto instanceof Node\Name
                 ? $nombreResuelto->toString()
                 : ($nodo->name?->toString() ?? 'class@anonymous');
