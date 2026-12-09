@@ -305,6 +305,14 @@ PHP) === Nivel::SEGURO
         && nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
+    private $valor;
+    public function usar() { sink($this->valor); }
+    public function guardar() { $this->valor = $_GET['q']; }
+}
+PHP) === Nivel::CONTAMINADO
+        && nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
     private $datos = [];
     public function guardar() { $this->datos['q'] = $_GET['q']; }
     public function usar() { sink($this->datos); }
