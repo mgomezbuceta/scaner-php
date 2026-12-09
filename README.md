@@ -106,8 +106,10 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   resolubles y llamadas de instancia cuyo nombre de método es único en el proyecto. También resuelve
   servicios declarados mediante propiedades tipadas o promoción de propiedades en el constructor.
 - La resolución de clases utiliza nombres cualificados y respeta namespaces e imports de PHP, incluidos
-  los aliases en llamadas estáticas y en tipos de propiedades/promoción del constructor. Todavía no
-  resuelve interfaces, traits, herencia ni bindings de los contenedores Laravel/CakePHP o despacho dinámico.
+  los aliases en llamadas estáticas y en tipos de propiedades/promoción del constructor. También
+  sigue herencia simple, métodos de traits y contratos con una implementación local inequívoca (o
+  implementaciones con el mismo resumen). No resuelve conflictos de traits, herencia múltiple de
+  interfaces, bindings de los contenedores Laravel/CakePHP ni despacho dinámico.
   Tampoco modela de forma precisa el flujo de control
   ni los efectos laterales sobre propiedades y referencias; esos caminos pueden quedar como desconocidos.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
