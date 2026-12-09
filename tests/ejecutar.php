@@ -123,6 +123,7 @@ comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields li
 comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
 comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
 comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
+comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue argumentos tainted de ejecutables controlados');
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
 }
