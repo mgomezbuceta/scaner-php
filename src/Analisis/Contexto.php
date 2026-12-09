@@ -18,6 +18,8 @@ final class Contexto
     private array $lineas;
     /** @var list<array{nombre:string,padre:?string}> */
     private array $clases = [];
+    /** @var list<string> */
+    private array $metodos = [];
 
     public readonly Alcances $alcances;
     public readonly Clasificador $clasificador;
@@ -61,6 +63,21 @@ final class Contexto
     public function padreActual(): ?string
     {
         return $this->clases === [] ? null : $this->clases[array_key_last($this->clases)]['padre'];
+    }
+
+    public function entrarMetodo(string $metodo): void
+    {
+        $this->metodos[] = strtolower($metodo);
+    }
+
+    public function salirMetodo(): void
+    {
+        array_pop($this->metodos);
+    }
+
+    public function metodoActual(): ?string
+    {
+        return $this->metodos === [] ? null : $this->metodos[array_key_last($this->metodos)];
     }
 
     public function clavePropiedad(string $propiedad): ?string
