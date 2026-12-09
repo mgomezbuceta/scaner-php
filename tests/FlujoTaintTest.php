@@ -666,6 +666,24 @@ function prueba($opcion) {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'continueEnSwitchEsSalidaDelSwitch' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($condicion, $opcion) {
+    $valor = 'fijo';
+    while ($condicion) {
+        switch ($opcion) {
+            case 1:
+                $valor = $_GET['q'];
+                continue;
+                $valor = 'reasignacion inalcanzable';
+            default:
+                $valor = 'seguro';
+        }
+        $condicion = false;
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'finallyConservaTaintDeTry' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function prueba() {
