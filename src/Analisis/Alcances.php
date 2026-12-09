@@ -140,31 +140,30 @@ final class Alcances
             return;
         }
 
-        $grupo = array_values(array_unique(array_merge(
-            $this->grupoReferencia($destino),
-            $this->grupoReferencia($origen)
-        )));
-        $indice = array_key_last($this->referencias);
-        $this->referencias[$indice] = array_values(array_filter(
-            $this->referencias[$indice],
-            static fn (array $existente): bool => array_intersect($existente, $grupo) === []
-        ));
-        if (count($grupo) > 1) {
-            $this->referencias[$indice][] = $grupo;
+        $grupoOrigen = $this->grupoReferencia($origen);
+        $grupoDestino = $this->grupoReferencia($destino);
+        if (array_intersect($grupoDestino, $grupoOrigen) !== []) {
+            return;
         }
 
-        $nivel = Nivel::max(...array_map(
-            fn (string $nombre): Nivel => $this->nivelDe($nombre) ?? Nivel::DESCONOCIDO,
-            $grupo
-        ));
-        $claves = Nivel::max(...array_map(
-            fn (string $nombre): Nivel => $this->nivelClavesDe($nombre) ?? Nivel::SEGURO,
-            $grupo
-        ));
-        foreach ($grupo as $nombre) {
-            $this->pila[array_key_last($this->pila)][$nombre] = $nivel;
-            $this->claves[array_key_last($this->claves)][$nombre] = $claves;
+        // La variable destino abandona su referencia anterior antes de enlazarse.
+        $indice = array_key_last($this->referencias);
+        $restantes = array_values(array_diff($grupoDestino, [$destino]));
+        $grupos = [];
+        foreach ($this->referencias[$indice] as $existente) {
+            if (in_array($destino, $existente, true)) {
+                if (count($restantes) > 1) {
+                    $grupos[] = $restantes;
+                }
+                continue;
+            }
+            $grupos[] = $existente;
         }
+        $grupoNuevo = array_values(array_unique(array_merge([$destino], $grupoOrigen)));
+        if (count($grupoNuevo) > 1) {
+            $grupos[] = $grupoNuevo;
+        }
+        $this->referencias[$indice] = $grupos;
     }
 
     /** @return list<string> */
