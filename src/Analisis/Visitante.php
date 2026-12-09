@@ -17,8 +17,8 @@ final class Visitante extends NodeVisitorAbstract
 
     /**
      * @var list<array{
-     *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>},
-     *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>,
+     *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>},
+     *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}>,
      *   tieneElse:bool,
      *   condicion:?Node
      * }>
@@ -27,8 +27,8 @@ final class Visitante extends NodeVisitorAbstract
 
     /**
      * @var list<array{
-     *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>},
-     *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>,
+     *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>},
+     *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}>,
      *   tieneDefault:bool,
      *   tieneCaso:bool,
      *   condicion:?Node
@@ -36,9 +36,9 @@ final class Visitante extends NodeVisitorAbstract
      */
     private array $ramasSwitch = [];
 
-    /** @var list<array{nodo:Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_,inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>}}> */
+    /** @var list<array{nodo:Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_,inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}}> */
     private array $bucles = [];
-    /** @var list<array{nodo:Expr\Ternary,base:array{variables:array<string,Nivel>,claves:array<string,Nivel>},ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>}> */
+    /** @var list<array{nodo:Expr\Ternary,base:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>},ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}>}> */
     private array $ternarios = [];
 
     /** @param list<ReglaCodigo> $reglas */
@@ -367,7 +367,15 @@ final class Visitante extends NodeVisitorAbstract
             $acumular ? $alcances->elevar($destino->name, $nivel) : $alcances->asignar($destino->name, $nivel);
             return;
         }
-        // $datos['x'] = valor -> contamina el array completo
+        // $this->propiedad = valor -> conserva el estado entre métodos de la misma clase.
+        if ($destino instanceof Expr\PropertyFetch
+            && $this->contexto->clasificador->esThis($destino->var)
+            && $destino->name instanceof Node\Identifier
+            && ($clave = $this->contexto->clavePropiedad($destino->name->toString())) !== null) {
+            $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
+            return;
+        }
+        // $this->propiedad['x'] = valor y $datos['x'] = valor.
         if ($destino instanceof Expr\ArrayDimFetch) {
             $base = $destino;
             while ($base instanceof Expr\ArrayDimFetch) {
@@ -375,6 +383,12 @@ final class Visitante extends NodeVisitorAbstract
             }
             if ($base instanceof Expr\Variable && is_string($base->name)) {
                 $alcances->elevar($base->name, $nivel);
+            } elseif ($base instanceof Expr\PropertyFetch
+                && $this->contexto->clasificador->esThis($base->var)
+                && $base->name instanceof Node\Identifier
+                && ($clave = $this->contexto->clavePropiedad($base->name->toString())) !== null) {
+                $acumular = $acumular;
+                $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
             }
             return;
         }
