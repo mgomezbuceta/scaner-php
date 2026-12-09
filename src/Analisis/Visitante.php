@@ -499,11 +499,11 @@ final class Visitante extends NodeVisitorAbstract
             return;
         }
 
-        $resumen = $this->contexto->indiceMetodos->obtener(
+        $efectos = $this->contexto->indiceMetodos->efectosPropiedadesParametros(
             $this->contexto->claseActual(),
             $llamada->name->toString()
         );
-        foreach ($resumen['propiedadesParametros'] ?? [] as $indice => $propiedades) {
+        foreach ($efectos as $indice => $propiedades) {
             if (!isset($llamada->args[$indice])) {
                 continue;
             }
