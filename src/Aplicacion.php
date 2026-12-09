@@ -219,20 +219,32 @@ final class Aplicacion
         $opciones = [];
         foreach ($argumentos as $argumento) {
             if (in_array($argumento, ['-h', '--help'], true)) {
+                if (isset($opciones['ayuda'])) {
+                    throw new \\InvalidArgumentException('La opción --help no se puede repetir');
+                }
                 $opciones['ayuda'] = true;
                 $comando = 'ayuda';
                 continue;
             }
             if (in_array($argumento, ['-V', '--version'], true)) {
+                if (isset($opciones['version'])) {
+                    throw new \\InvalidArgumentException('La opción --version no se puede repetir');
+                }
                 $opciones['version'] = true;
                 continue;
             }
             if (str_starts_with($argumento, '--')) {
                 [$nombre, $valor] = array_pad(explode('=', substr($argumento, 2), 2), 2, null);
+                if (isset($opciones[$nombre])) {
+                    throw new \\InvalidArgumentException("La opción --{$nombre} no se puede repetir");
+                }
                 if (in_array($nombre, self::OPCIONES_BANDERA, true)) {
+                    if ($valor !== null) {
+                        throw new \\InvalidArgumentException("La opción --{$nombre} no admite un valor");
+                    }
                     $opciones[$nombre] = true;
                 } elseif (in_array($nombre, self::OPCIONES_VALOR, true)) {
-                    if ($valor === null || $valor === '') {
+                    if ($valor === null || trim($valor) === '') {
                         throw new \InvalidArgumentException("La opción --{$nombre} necesita un valor (--{$nombre}=...)");
                     }
                     $opciones[$nombre] = $valor;
