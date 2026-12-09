@@ -420,6 +420,17 @@ final class Visitante extends NodeVisitorAbstract
                 }
             }
             $this->contexto->alcances->cerrar();
+            // Los alias creados dentro de una closure entre capturas por referencia
+            // siguen existiendo en el ámbito exterior después de invocarla.
+            foreach ($estadoLocal['referencias'] ?? [] as $grupoReferencia) {
+                $capturadas = array_values(array_intersect($grupoReferencia, $porReferencia));
+                if (count($capturadas) > 1) {
+                    $primera = array_shift($capturadas);
+                    foreach ($capturadas as $alias) {
+                        $this->contexto->alcances->enlazarReferencia($primera, $alias);
+                    }
+                }
+            }
             foreach ($porReferencia as $nombre) {
                 if (isset($estadoLocal['variables'][$nombre])) {
                     $this->contexto->alcances->elevar($nombre, $estadoLocal['variables'][$nombre]);
@@ -674,24 +685,38 @@ final class Visitante extends NodeVisitorAbstract
         $heredadas = [];
         $clavesHeredadas = [];
         $objetosHeredados = [];
+        $referenciasHeredadas = [];
         if ($funcion instanceof Expr\ArrowFunction) {
             $heredadas = $alcances->actual();
             $clavesHeredadas = $alcances->clavesActuales();
             $objetosHeredados = $alcances->capturar()['objetos'];
         } elseif ($funcion instanceof Expr\Closure) {
+            $capturadasPorReferencia = [];
             foreach ($funcion->uses as $uso) {
-                if (is_string($uso->var->name) && ($nivel = $alcances->nivelDe($uso->var->name)) !== null) {
+                if (!is_string($uso->var->name)) {
+                    continue;
+                }
+                if ($uso->byRef) {
+                    $capturadasPorReferencia[] = $uso->var->name;
+                }
+                if (($nivel = $alcances->nivelDe($uso->var->name)) !== null) {
                     $heredadas[$uso->var->name] = $nivel;
                 }
-                if (is_string($uso->var->name) && ($nivel = $alcances->nivelClavesDe($uso->var->name)) !== null) {
+                if (($nivel = $alcances->nivelClavesDe($uso->var->name)) !== null) {
                     $clavesHeredadas[$uso->var->name] = $nivel;
                 }
-                if (is_string($uso->var->name) && ($identidad = $alcances->identidadObjeto($uso->var->name)) !== null) {
+                if (($identidad = $alcances->identidadObjeto($uso->var->name)) !== null) {
                     $objetosHeredados[$uso->var->name] = $identidad;
                 }
             }
+            foreach ($alcances->capturar()['referencias'] ?? [] as $grupoReferencia) {
+                $capturadas = array_values(array_intersect($grupoReferencia, $capturadasPorReferencia));
+                if (count($capturadas) > 1) {
+                    $referenciasHeredadas[] = $capturadas;
+                }
+            }
         }
-        $alcances->abrir($heredadas, $clavesHeredadas, $objetosHeredados);
+        $alcances->abrir($heredadas, $clavesHeredadas, $objetosHeredados, $referenciasHeredadas);
 
         // Los parámetros escalares de las acciones públicas de un controlador llegan desde la URL.
         $esAccion = $funcion instanceof Stmt\ClassMethod
