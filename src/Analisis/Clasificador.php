@@ -198,6 +198,12 @@ final class Clasificador
                 return $this->nivelVariable($nodo);
 
             case $nodo instanceof Expr\ArrayDimFetch:
+                if (($claveArray = $this->claveArrayReferencia($nodo)) !== null) {
+                    $nivelArray = $this->alcances->nivelPropiedad($claveArray);
+                    if ($nivelArray !== null) {
+                        return $nivelArray;
+                    }
+                }
                 return $r($nodo->var);
 
             case $nodo instanceof Expr\PropertyFetch:
@@ -474,6 +480,27 @@ final class Clasificador
         $valor = $arg instanceof Node\Arg ? $arg->value : $arg;
         return $valor instanceof Expr\ConstFetch
             && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL', 'FILTER_SANITIZE_NUMBER_INT'], true);
+    }
+
+    /** Ubicación estable para una dimensión de array con clave literal. */
+    private function claveArrayReferencia(Expr\ArrayDimFetch $nodo): ?string
+    {
+        $dimensiones = [];
+        $base = $nodo;
+        while ($base instanceof Expr\ArrayDimFetch) {
+            if ($base->dim instanceof Scalar\String_) {
+                $dimensiones[] = ['s', $base->dim->value];
+            } elseif ($base->dim instanceof Scalar\Int_) {
+                $dimensiones[] = ['i', $base->dim->value];
+            } else {
+                return null;
+            }
+            $base = $base->var;
+        }
+        if (!$base instanceof Expr\Variable || !is_string($base->name)) {
+            return null;
+        }
+        return '@array:' . $base->name . ':' . json_encode(array_reverse($dimensiones), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     public function esObjetoRequest(Node $nodo): bool
