@@ -444,6 +444,38 @@ class Servicio {
     public function usar() { sink($this->datos); }
 }
 PHP) === Nivel::CONTAMINADO,
+        'instanciasSeparadas' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Caja {}
+function prueba() {
+    $a = new Caja();
+    $b = new Caja();
+    $b->valor = 'fijo';
+    $a->valor = $_GET['q'];
+    sink($b->valor);
+}
+PHP) === Nivel::SEGURO,
+        'aliasObjeto' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Caja {}
+function prueba() {
+    $a = new Caja();
+    $b = $a;
+    $a->valor = $_GET['q'];
+    sink($b->valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'aliasPerdidoTrasReasignacion' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Caja {}
+function prueba() {
+    $a = new Caja();
+    $b = $a;
+    $a = 'texto';
+    $b->valor = $_GET['q'];
+    sink($a);
+}
+PHP) === Nivel::SEGURO,
         'closureReferencia' => nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO,
     ];
 
