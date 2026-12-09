@@ -114,7 +114,10 @@ class AppServiceProvider
     public function register()
     {
         $this->app->bind(ServicioContrato::class, ServicioIndice::class);
+    }
 
+    public function services($container)
+    {
         $container->add(\App\Contracts\CakeServicioContrato::class, \App\Services\CakeServicioIndice::class);
     }
 }
