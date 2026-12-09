@@ -91,7 +91,9 @@ final class IndiceMetodos
                 }
 
                 if ($clase instanceof Stmt\Class_) {
-                    $this->clasesConcretas[$nombreClase] = true;
+                    if (!$clase->isAbstract()) {
+                        $this->clasesConcretas[$nombreClase] = true;
+                    }
                     if ($clase->extends !== null) {
                         $this->padres[$nombreClase] = strtolower($this->nombreResuelto($clase->extends));
                     }
