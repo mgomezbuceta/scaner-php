@@ -25,8 +25,18 @@ final class Visitante extends NodeVisitorAbstract
         $alcances = $this->contexto->alcances;
 
         if ($nodo instanceof Stmt\ClassLike) {
-            $padre = ($nodo instanceof Stmt\Class_ && $nodo->extends !== null) ? $nodo->extends->getLast() : null;
-            $this->contexto->entrarClase($nodo->name?->toString() ?? 'class@anonymous', $padre);
+            $nombreResuelto = $nodo->getAttribute('namespacedName');
+            $nombre = $nombreResuelto instanceof Node\Name
+                ? $nombreResuelto->toString()
+                : ($nodo->name?->toString() ?? 'class@anonymous');
+            $padre = null;
+            if ($nodo instanceof Stmt\Class_ && $nodo->extends !== null) {
+                $padreResuelto = $nodo->extends->getAttribute('resolvedName');
+                $padre = $padreResuelto instanceof Node\Name
+                    ? $padreResuelto->toString()
+                    : $nodo->extends->toString();
+            }
+            $this->contexto->entrarClase($nombre, $padre);
         }
 
         if ($nodo instanceof Node\FunctionLike) {
