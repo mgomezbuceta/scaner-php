@@ -404,6 +404,10 @@ final class Clasificador
         if ($funcion === 'filter_var' && isset($llamada->args[1]) && $this->esFiltroValidacionNumerica($llamada->args[1])) {
             return Nivel::SEGURO;
         }
+        // Sin ENT_QUOTES no se puede asumir seguridad en atributos HTML entre comillas simples.
+        if (in_array($funcion, ['htmlspecialchars', 'htmlentities'], true) && $this->usaEntQuotes($llamada)) {
+            return Nivel::SEGURO;
+        }
         if (in_array($funcion, self::SANEADORES_GENERALES, true) || in_array($funcion, $saneadores, true)) {
             return Nivel::SEGURO;
         }
@@ -426,6 +430,33 @@ final class Clasificador
         $arg = $llamada->args[0] ?? null;
         return $arg instanceof Node\Arg && $arg->value instanceof Scalar\String_
             && in_array(strtolower($arg->value->value), $permitidos, true);
+    }
+
+    private function usaEntQuotes(Expr\FuncCall $llamada): bool
+    {
+        foreach ($llamada->args as $indice => $arg) {
+            if (!$arg instanceof Node\Arg) {
+                continue;
+            }
+            $esFlags = $arg->name instanceof Node\Identifier
+                ? $arg->name->toLowerString() === 'flags'
+                : $indice === 1;
+            if ($esFlags && $this->contieneEntQuotes($arg->value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function contieneEntQuotes(Node $nodo): bool
+    {
+        if ($nodo instanceof Expr\ConstFetch) {
+            return strtoupper($nodo->name->getLast()) === 'ENT_QUOTES';
+        }
+        if ($nodo instanceof Expr\BinaryOp\BitwiseOr) {
+            return $this->contieneEntQuotes($nodo->left) || $this->contieneEntQuotes($nodo->right);
+        }
+        return false;
     }
 
     private function esFiltroValidacionNumerica(Node $arg): bool
