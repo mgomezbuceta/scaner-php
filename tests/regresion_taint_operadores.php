@@ -53,29 +53,30 @@ function comprobarXssEscapadores(): bool
         $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
-            'strip_tags' => true,
-            'json_encode' => true,
-            'urlencode' => true,
-            'rawurlencode' => true,
-            'date' => true,
-            'nl2br_h' => true,
-            'h' => false,
-            'e' => false,
-            'htmlspecialchars' => false,
-            'htmlentities' => false,
-            'csrf_token' => false,
+            'strip_tags($_GET["q"])' => true,
+            'json_encode($_GET["q"])' => true,
+            'urlencode($_GET["q"])' => true,
+            'rawurlencode($_GET["q"])' => true,
+            'date("Y", $_GET["q"])' => true,
+            'nl2br_h($_GET["q"])' => true,
+            'h($_GET["q"])' => false,
+            'e($_GET["q"])' => false,
+            'csrf_token()' => false,
+            'htmlspecialchars($_GET["q"])' => true,
+            'htmlspecialchars($_GET["q"], ENT_QUOTES)' => false,
+            'htmlentities($_GET["q"])' => true,
+            'htmlentities($_GET["q"], ENT_QUOTES | ENT_SUBSTITUTE)' => false,
+            'htmlspecialchars(string: $_GET["q"], flags: ENT_QUOTES)' => false,
         ];
 
-        foreach ($casos as $funcion => $debeDetectar) {
-            $codigo = $funcion === 'date'
-                ? "<?php echo date('Y', \$_GET['q']);"
-                : "<?php echo {$funcion}(\$_GET['q']);";
+        foreach ($casos as $expresion => $debeDetectar) {
+            $codigo = "<?php echo {$expresion};";
             $ast = $parser->parse($codigo);
             $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'salida.php', $codigo);
             (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($ast[0], $contexto);
             $detectado = $contexto->hallazgos() !== [];
             if ($detectado !== $debeDetectar) {
-                fwrite(STDERR, "FALLO XSS: {$funcion}, esperado=" . ($debeDetectar ? 'hallazgo' : 'seguro') . "\n");
+                fwrite(STDERR, "FALLO XSS: {$expresion}, esperado=" . ($debeDetectar ? 'hallazgo' : 'seguro') . "\n");
                 return false;
             }
         }
@@ -85,8 +86,6 @@ function comprobarXssEscapadores(): bool
         @rmdir($directorio);
     }
 }
-
-
 function comprobarClavesCondicionCake(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-cake-sql-' . bin2hex(random_bytes(6));
