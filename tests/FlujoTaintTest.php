@@ -588,6 +588,18 @@ function prueba() {
     sink($b);
 }
 PHP) === Nivel::CONTAMINADO,
+        'referenciaPosibleTrasFusion' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($condicion) {
+    $a = 'fijo';
+    $b = 'fijo';
+    if ($condicion) {
+        $b =& $a;
+    }
+    $a = $_GET['q'];
+    sink($b);
+}
+PHP) === Nivel::CONTAMINADO,
     ];
 
     return $comprobaciones;
