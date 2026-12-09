@@ -78,11 +78,15 @@ PHP;
         $clasificador->establecerClaseActual('App\\Controllers\\ControladorIndice');
         $nivelLlamada = $llamada === null ? Nivel::DESCONOCIDO : $clasificador->nivel($llamada);
 
-        return $paso === ['parametros' => [0], 'fuente' => false]
+        $correcto = $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
             && $tipoServicio === 'App\\Services\\ServicioIndice'
             && $nivelLlamada === Nivel::CONTAMINADO;
+        if (!$correcto) {
+            fwrite(STDERR, var_export(compact('paso', 'fuente', 'constante', 'tipoServicio', 'nivelLlamada'), true) . PHP_EOL);
+        }
+        return $correcto;
     } finally {
         @unlink($directorio . '/Servicio.php');
         @rmdir($directorio);
