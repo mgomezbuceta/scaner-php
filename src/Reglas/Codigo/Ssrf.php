@@ -51,10 +51,16 @@ final class Ssrf extends ReglaBase
             $opciones = $this->arg($nodo, 1);
             if ($opciones instanceof Expr\Array_) {
                 foreach ($opciones->items as $item) {
-                    if ($item instanceof Node\ArrayItem
-                        && $item->key instanceof Expr\ConstFetch
+                    if (!$item instanceof Node\ArrayItem) {
+                        continue;
+                    }
+                    if ($item->key instanceof Expr\ConstFetch
                         && strcasecmp($item->key->name->toString(), 'CURLOPT_URL') === 0) {
                         // En arrays PHP prevalece la última aparición de una clave repetida.
+                        $url = $item->value;
+                    } elseif (($item->unpack || ($item->key !== null && $ctx->nivel($item->key) === Nivel::CONTAMINADO))
+                        && $ctx->nivel($item->value) === Nivel::CONTAMINADO) {
+                        // Una clave dinámica o un unpack contaminado puede introducir CURLOPT_URL.
                         $url = $item->value;
                     }
                 }
