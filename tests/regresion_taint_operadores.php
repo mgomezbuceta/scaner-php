@@ -270,6 +270,7 @@ function comprobarSsrfClientesTipados(): bool
             '<?php (new \GuzzleHttp\Client())->request("GET", $_GET["url"]);' => true,
             '<?php \Symfony\Component\HttpClient\HttpClient::create()->request("GET", $_GET["url"]);' => true,
             '<?php (new \Cake\Http\Client())->get($_GET["url"]);' => true,
+            '<?php (new \Cake\Http\Client())->request($_GET["url"]);' => true,
             '<?php \Illuminate\Support\Facades\Http::withOptions([])->get($_GET["url"]);' => true,
             '<?php $client->get($_GET["url"]);' => false,
             '<?php $http->request("GET", $_GET["url"]);' => false,
