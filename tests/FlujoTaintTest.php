@@ -527,6 +527,24 @@ function prueba() {
     sink($caja->valor);
 }
 PHP) === Nivel::SEGURO,
+        'referenciaArrayContaminaAlias' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $datos = ['q' => 'fijo'];
+    $ref =& $datos['q'];
+    $datos['q'] = $_GET['q'];
+    sink($ref);
+}
+PHP) === Nivel::CONTAMINADO,
+        'referenciaArrayLimpiaDimensión' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $datos = ['q' => $_GET['q']];
+    $ref =& $datos['q'];
+    $ref = 'fijo';
+    sink($datos['q']);
+}
+PHP) === Nivel::SEGURO,
         'aliasObjeto' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Caja {}
