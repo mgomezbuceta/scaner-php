@@ -258,10 +258,7 @@ final class Visitante extends NodeVisitorAbstract
                 // El recorrido lineal también visita instrucciones posteriores a break/continue.
                 // Si hay transferencias abruptas, ensanchamos el estado al salir para no aceptar
                 // como segura una reasignación que en alguna ruta nunca llega a ejecutarse.
-                $finder = new NodeFinder();
-                $hayBreak = $finder->findInstanceOf($nodo->stmts, Stmt\Break_::class) !== [];
-                $hayContinue = $finder->findInstanceOf($nodo->stmts, Stmt\Continue_::class) !== [];
-                if ($hayBreak || $hayContinue) {
+                if ($this->hayTransferenciaAlBucle($nodo->stmts)) {
                     $this->contexto->alcances->contaminarTodo();
                 }
 
@@ -339,6 +336,60 @@ final class Visitante extends NodeVisitorAbstract
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    /**
+     * Comprueba si break/continue puede salir de este bucle. Las transferencias
+     * dentro de closures y clases anidadas no afectan al bucle actual; switch y
+     * bucles interiores consumen niveles de break/continue.
+     *
+     * @param list<Stmt> $sentencias
+     */
+    private function hayTransferenciaAlBucle(array $sentencias): bool
+    {
+        $encontrada = false;
+        $visitar = function (mixed $valor, int $profundidad) use (&$visitar, &$encontrada): void {
+            if ($encontrada) {
+                return;
+            }
+            if (is_array($valor)) {
+                foreach ($valor as $elemento) {
+                    $visitar($elemento, $profundidad);
+                }
+                return;
+            }
+            if (!$valor instanceof Node) {
+                return;
+            }
+            if ($valor instanceof Node\\FunctionLike || $valor instanceof Stmt\\ClassLike) {
+                return;
+            }
+
+            if ($valor instanceof Stmt\\Break_ || $valor instanceof Stmt\\Continue_) {
+                $nivel = $valor->num instanceof Node\\Scalar\\Int_
+                    ? $valor->num->value
+                    : null;
+                if ($nivel === null || $nivel >= $profundidad + 1) {
+                    $encontrada = true;
+                    return;
+                }
+            }
+
+            $profundidadHija = $profundidad;
+            if ($valor instanceof Stmt\\While_
+                || $valor instanceof Stmt\\Do_
+                || $valor instanceof Stmt\\For_
+                || $valor instanceof Stmt\\Foreach_
+                || $valor instanceof Stmt\\Switch_) {
+                $profundidadHija++;
+            }
+            foreach ($valor->getSubNodeNames() as $nombre) {
+                $visitar($valor->$nombre, $profundidadHija);
+            }
+        };
+
+        $visitar($sentencias, 0);
+        return $encontrada;
     }
 
     /**
