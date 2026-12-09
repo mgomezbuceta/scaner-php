@@ -626,6 +626,18 @@ function prueba($condicion) {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'catchHeredaEscriturasPreviasAlThrow' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    try {
+        $valor = $_GET['q'];
+        throw new RuntimeException();
+    } catch (Throwable $e) {
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'finallyConservaTaintDeTry' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function prueba() {
