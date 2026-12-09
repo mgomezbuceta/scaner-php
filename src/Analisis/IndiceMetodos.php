@@ -132,6 +132,8 @@ final class IndiceMetodos
             unset(
                 $this->metodos[$clase],
                 $this->tiposPropiedades[$clase],
+                $this->tiposVariables[$clase],
+                $this->massAssignment[$clase],
                 $this->padres[$clase],
                 $this->traits[$clase],
                 $this->clasesConcretas[$clase],
