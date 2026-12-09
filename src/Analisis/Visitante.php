@@ -326,6 +326,11 @@ final class Visitante extends NodeVisitorAbstract
                 if (isset($estadoLocal['claves'][$nombre])) {
                     $this->contexto->alcances->elevarClaves($nombre, $estadoLocal['claves'][$nombre]);
                 }
+                if (isset($estadoLocal['objetos'][$nombre])) {
+                    $this->contexto->alcances->asignarObjeto($nombre, $estadoLocal['objetos'][$nombre]);
+                } else {
+                    $this->contexto->alcances->quitarObjeto($nombre);
+                }
             }
         } elseif ($nodo instanceof Node\FunctionLike) {
             $this->contexto->alcances->cerrar();
@@ -462,9 +467,12 @@ final class Visitante extends NodeVisitorAbstract
                 if (is_string($uso->var->name) && ($nivel = $alcances->nivelClavesDe($uso->var->name)) !== null) {
                     $clavesHeredadas[$uso->var->name] = $nivel;
                 }
+                if (is_string($uso->var->name) && ($identidad = $alcances->identidadObjeto($uso->var->name)) !== null) {
+                    $objetosHeredados[$uso->var->name] = $identidad;
+                }
             }
         }
-        $alcances->abrir($heredadas, $clavesHeredadas);
+        $alcances->abrir($heredadas, $clavesHeredadas, $objetosHeredados);
 
         // Los parámetros escalares de las acciones públicas de un controlador llegan desde la URL.
         $esAccion = $funcion instanceof Stmt\ClassMethod
