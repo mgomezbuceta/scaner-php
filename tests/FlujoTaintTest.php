@@ -387,6 +387,30 @@ PHP;
         'doWhile' => nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO,
         'whileIteraciones' => nivelVariableEnSink($whileIteraciones) === Nivel::CONTAMINADO,
         'forIteraciones' => nivelVariableEnSink($forIteraciones) === Nivel::CONTAMINADO,
+        'breakNoOcultaTaint' => nivelVariableEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    while (true) {
+        $valor = $_GET['q'];
+        break;
+        $valor = 'reasignacion inalcanzable';
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'continueNoOcultaTaint' => nivelVariableEnSink(<<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    while ($condicion) {
+        $valor = $_GET['q'];
+        continue;
+        $valor = 'reasignacion inalcanzable';
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'propiedadEntreMetodos' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
