@@ -65,7 +65,7 @@ PHP;
         $tipoServicio = $indice->tipoPropiedad('ControladorIndice', 'servicio');
 
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
-        $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\\MethodCall::class);
+        $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\MethodCall::class);
         $alcances = new Alcances();
         $alcances->asignar('valor', Nivel::CONTAMINADO);
         $clasificador = new Clasificador($alcances, $indice);
