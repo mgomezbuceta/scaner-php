@@ -36,7 +36,7 @@ final class Visitante extends NodeVisitorAbstract
      */
     private array $ramasSwitch = [];
 
-    /** @var list<array{nodo:Stmt\\While_|Stmt\\Do_|Stmt\\For_|Stmt\\Foreach_,inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>}}> */
+    /** @var list<array{nodo:Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_,inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>}}> */
     private array $bucles = [];
 
     /** @param list<ReglaCodigo> $reglas */
@@ -47,6 +47,10 @@ final class Visitante extends NodeVisitorAbstract
     public function enterNode(Node $nodo)
     {
         $alcances = $this->contexto->alcances;
+
+        if ($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_) {
+            $this->bucles[] = ['nodo' => $nodo, 'inicial' => $alcances->capturar()];
+        }
 
         if ($nodo instanceof Stmt\Switch_) {
             $this->ramasSwitch[] = [
@@ -125,7 +129,7 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
-        if (($nodo instanceof Stmt\\While_ || $nodo instanceof Stmt\\Do_ || $nodo instanceof Stmt\\For_ || $nodo instanceof Stmt\\Foreach_)
+        if (($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_)
             && $this->bucles !== []) {
             $indiceBucle = array_key_last($this->bucles);
             $marcoBucle = $this->bucles[$indiceBucle];
@@ -133,7 +137,7 @@ final class Visitante extends NodeVisitorAbstract
                 // Una iteración no basta para modelar un bucle: un valor puede llegar desde
                 // una iteración anterior. Unimos entrada y salida para no perder ese taint.
                 // do-while ejecuta siempre el cuerpo al menos una vez.
-                $estados = $nodo instanceof Stmt\\Do_
+                $estados = $nodo instanceof Stmt\Do_
                     ? [$this->contexto->alcances->capturar()]
                     : [$marcoBucle['inicial'], $this->contexto->alcances->capturar()];
                 $this->contexto->alcances->fusionar($estados);
