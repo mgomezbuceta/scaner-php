@@ -13,12 +13,13 @@ final class Alcances
     /** @var array<string,Nivel> estado de propiedades de instancia por clase y nombre */
     private array $propiedades = [];
     /** @var array<string,string> identidad abstracta de objetos por variable local */
-    private array $objetos = [];
+    private array $objetos = [[]];
 
-    public function abrir(array $heredadas = [], array $clavesHeredadas = []): void
+    public function abrir(array $heredadas = [], array $clavesHeredadas = [], array $objetosHeredados = []): void
     {
         $this->pila[] = $heredadas;
         $this->claves[] = $clavesHeredadas;
+        $this->objetos[] = $objetosHeredados;
     }
 
     public function cerrar(): void
@@ -26,6 +27,7 @@ final class Alcances
         if (count($this->pila) > 1) {
             array_pop($this->pila);
             array_pop($this->claves);
+            array_pop($this->objetos);
         }
     }
 
@@ -53,17 +55,17 @@ final class Alcances
 
     public function asignarObjeto(string $variable, string $identidad): void
     {
-        $this->objetos[$variable] = $identidad;
+        $this->objetos[array_key_last($this->objetos)][$variable] = $identidad;
     }
 
     public function quitarObjeto(string $variable): void
     {
-        unset($this->objetos[$variable]);
+        unset($this->objetos[array_key_last($this->objetos)][$variable]);
     }
 
     public function identidadObjeto(string $variable): ?string
     {
-        return $this->objetos[$variable] ?? null;
+        return $this->objetos[array_key_last($this->objetos)][$variable] ?? null;
     }
 
     public function asignarPropiedad(string $clave, Nivel $nivel): void
@@ -126,7 +128,7 @@ final class Alcances
      */
     public function capturar(): array
     {
-        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades, 'objetos' => $this->objetos];
+        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades, 'objetos' => $this->objetos[array_key_last($this->objetos)]];
     }
 
     /**
@@ -141,7 +143,7 @@ final class Alcances
             $this->propiedades = $estado['propiedades'];
         }
         if (isset($estado['objetos'])) {
-            $this->objetos = $estado['objetos'];
+            $this->objetos[array_key_last($this->objetos)] = $estado['objetos'];
         }
     }
 
