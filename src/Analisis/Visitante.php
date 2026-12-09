@@ -258,8 +258,8 @@ final class Visitante extends NodeVisitorAbstract
                 // Si hay transferencias abruptas, ensanchamos el estado al salir para no aceptar
                 // como segura una reasignación que en alguna ruta nunca llega a ejecutarse.
                 $finder = new NodeFinder();
-                $hayBreak = $finder->findInstanceOf($nodo->stmts, Stmt\\Break_::class) !== [];
-                $hayContinue = $finder->findInstanceOf($nodo->stmts, Stmt\\Continue_::class) !== [];
+                $hayBreak = $finder->findInstanceOf($nodo->stmts, Stmt\Break_::class) !== [];
+                $hayContinue = $finder->findInstanceOf($nodo->stmts, Stmt\Continue_::class) !== [];
                 if ($hayBreak || $hayContinue) {
                     $this->contexto->alcances->contaminarTodo();
                 }
