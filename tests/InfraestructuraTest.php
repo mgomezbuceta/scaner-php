@@ -47,6 +47,23 @@ function comprobarInfraestructura(): array
             $resultados['rechazar huella inválida'] = true;
         }
 
+        $proyectoLock = $directorio . '/proyecto-lock';
+        mkdir($proyectoLock, 0700, true);
+        file_put_contents($proyectoLock . '/composer.lock', '{"packages": [');
+        $proyectoInvalido = new Proyecto($proyectoLock, TipoFramework::DESCONOCIDO, null);
+        $resultados['detectar composer.lock mal formado'] = $proyectoInvalido->paquetesInstalados() === []
+            && $proyectoInvalido->errorLock() !== null;
+
+        file_put_contents($proyectoLock . '/composer.lock', json_encode([
+            'packages' => [['name' => 'vendor/paquete', 'version' => '1.2.3']],
+            'packages-dev' => [],
+        ]));
+        $proyectoValido = new Proyecto($proyectoLock, TipoFramework::DESCONOCIDO, null);
+        $paquetes = $proyectoValido->paquetesInstalados();
+        $resultados['leer composer.lock válido'] = isset($paquetes['vendor/paquete'])
+            && $paquetes['vendor/paquete']['dev'] === false
+            && $proyectoValido->errorLock() === null;
+
         try {
             (new Baseline('/dev/null/scaner-baseline.json'))->guardar([$hallazgo], $directorio);
             $resultados['rechazar destino de baseline imposible'] = false;
