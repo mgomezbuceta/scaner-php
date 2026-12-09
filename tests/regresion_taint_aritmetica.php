@@ -14,10 +14,13 @@ $alcances->asignar('entrada', Nivel::CONTAMINADO);
 $clasificador = new Clasificador($alcances);
 
 $casos = [
-    '$resultado = $entrada + 0;' => Nivel::CONTAMINADO,
-    '$resultado = -$entrada;' => Nivel::CONTAMINADO,
-    '$resultado = +$entrada;' => Nivel::CONTAMINADO,
-    '$resultado = $entrada * 1;' => Nivel::CONTAMINADO,
+    '$resultado = $entrada + 0;' => Nivel::SEGURO,
+    '$resultado = -$entrada;' => Nivel::SEGURO,
+    '$resultado = +$entrada;' => Nivel::SEGURO,
+    '$resultado = $entrada * 1;' => Nivel::SEGURO,
+    '$resultado = $entrada & "x";' => Nivel::CONTAMINADO,
+    '$resultado = $entrada | "x";' => Nivel::CONTAMINADO,
+    '$resultado = ~$entrada;' => Nivel::CONTAMINADO,
     '$resultado = $entrada === "admin";' => Nivel::SEGURO,
     '$resultado = $entrada > 0;' => Nivel::SEGURO,
 ];
