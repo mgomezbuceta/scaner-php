@@ -56,11 +56,10 @@ final class Ssrf extends ReglaBase
                     }
                 }
             }
-        } elseif (in_array($this->metodo($nodo), self::VERBOS, true) && $this->esClienteHttp($nodo)) {
+        } elseif (in_array($this->metodo($nodo), self::VERBOS, true) && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null) {
             $metodo = $this->metodo($nodo);
-            // Guzzle, CakePHP y Laravel get/post reciben la URL en el primer argumento.
-            // request() de Guzzle, Symfony y Laravel recibe método + URL.
-            $indice = $metodo === 'request' ? 1 : 0;
+            // CakePHP request($url, ...); Guzzle/Symfony/Laravel request($method, $url).
+            $indice = $metodo === 'request' && strtolower(ltrim($claseCliente, chr(92))) !== 'cake\\http\\client' ? 1 : 0;
             $url = $this->arg($nodo, $indice);
         }
 
@@ -76,30 +75,62 @@ final class Ssrf extends ReglaBase
      * $client o $http. Se admiten llamadas encadenadas desde facades/factories
      * y clientes construidos directamente en la expresión.
      */
-    private function esClienteHttp(Node $nodo): bool
+    /** Devuelve la clase real del cliente HTTP, resolviendo cadenas, tipos locales y propiedades tipadas. */
+    private function claseClienteHttp(Node $nodo, Contexto $ctx): ?string
     {
-        if (!$nodo instanceof Expr\MethodCall && !$nodo instanceof Expr\NullsafeMethodCall) {
-            return $this->claseEstatica($nodo) === 'http';
+        if ($nodo instanceof Expr\\StaticCall && $nodo->class instanceof Node\\Name) {
+            $resuelto = $nodo->class->getAttribute('resolvedName');
+            $clase = $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->class->toString();
+            if (strtolower($nodo->class->getLast()) === 'http') {
+                return 'http';
+            }
+            return $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        if (!$nodo instanceof Expr\\MethodCall && !$nodo instanceof Expr\\NullsafeMethodCall) {
+            return null;
         }
 
         $receptor = $nodo->var;
-        while ($receptor instanceof Expr\MethodCall || $receptor instanceof Expr\NullsafeMethodCall) {
+        while ($receptor instanceof Expr\\MethodCall || $receptor instanceof Expr\\NullsafeMethodCall) {
             $receptor = $receptor->var;
         }
 
-        if ($receptor instanceof Expr\StaticCall && $receptor->class instanceof Node\Name) {
-            $nombre = $receptor->class->getAttribute('resolvedName');
-            $clase = $nombre instanceof Node\Name ? $nombre->toString() : $receptor->class->toString();
-            $clase = strtolower(ltrim($clase, '\\'));
-            return $clase === 'http' || in_array($clase, self::CLIENTES_HTTP, true);
+        if ($receptor instanceof Expr\\StaticCall && $receptor->class instanceof Node\\Name) {
+            $resuelto = $receptor->class->getAttribute('resolvedName');
+            $clase = $resuelto instanceof Node\\Name ? $resuelto->toString() : $receptor->class->toString();
+            if (strtolower($receptor->class->getLast()) === 'http') {
+                return 'http';
+            }
+            return $this->esClaseHttp($clase) ? $clase : null;
         }
 
-        if ($receptor instanceof Expr\New_ && $receptor->class instanceof Node\Name) {
-            $nombre = $receptor->class->getAttribute('resolvedName');
-            $clase = $nombre instanceof Node\Name ? $nombre->toString() : $receptor->class->toString();
-            return in_array(strtolower(ltrim($clase, '\\')), self::CLIENTES_HTTP, true);
+        if ($receptor instanceof Expr\\New_ && $receptor->class instanceof Node\\Name) {
+            $resuelto = $receptor->class->getAttribute('resolvedName');
+            $clase = $resuelto instanceof Node\\Name ? $resuelto->toString() : $receptor->class->toString();
+            return $this->esClaseHttp($clase) ? $clase : null;
         }
 
-        return false;
+        if ($receptor instanceof Expr\\Variable && is_string($receptor->name)
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
+            $clase = $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $receptor->name);
+            return $clase !== null && $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        if ($receptor instanceof Expr\\PropertyFetch
+            && $receptor->var instanceof Expr\\Variable && $receptor->var->name === 'this'
+            && $receptor->name instanceof Node\\Identifier
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
+            $clase = $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $receptor->name->toString());
+            return $clase !== null && $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        return null;
     }
+
+    private function esClaseHttp(string $clase): bool
+    {
+        return in_array(strtolower(ltrim($clase, chr(92))), self::CLIENTES_HTTP, true);
+    }
+
 }
