@@ -85,3 +85,36 @@ function comprobarXssEscapadores(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarClavesCondicionCake(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-cake-sql-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
+
+        $codigo = '<?php $query->where([$campo => "fijo"]);';
+        $ast = $parser->parse($codigo);
+        $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigo);
+        $contexto->alcances->asignar('campo', Nivel::CONTAMINADO);
+        $regla->inspeccionar($ast[0]->expr->expr, $contexto);
+        if ($contexto->hallazgos() === []) {
+            fwrite(STDERR, "FALLO SQL Cake: no detecta una clave dinámica contaminada\n");
+            return false;
+        }
+
+        $codigoSeguro = '<?php $query->where(["nombre" => $valor]);';
+        $astSeguro = $parser->parse($codigoSeguro);
+        $contextoSeguro = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigoSeguro);
+        $regla->inspeccionar($astSeguro[0]->expr->expr, $contextoSeguro);
+        return $contextoSeguro->hallazgos() === [];
+    } finally {
+        @rmdir($directorio);
+    }
+}
