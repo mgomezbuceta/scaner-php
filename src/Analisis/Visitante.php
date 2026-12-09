@@ -99,8 +99,17 @@ final class Visitante extends NodeVisitorAbstract
         }
 
         if ($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_) {
-            $this->bucles[] = ['nodo' => $nodo, 'inicial' => $alcances->capturar()];
-            $this->controles[] = ['tipo' => 'bucle', 'indiceSwitch' => null];
+            $this->bucles[] = [
+                'nodo' => $nodo,
+                'inicial' => $alcances->capturar(),
+                'salidas' => [],
+                'continuaciones' => [],
+            ];
+            $this->controles[] = [
+                'tipo' => 'bucle',
+                'indiceSwitch' => null,
+                'indiceBucle' => array_key_last($this->bucles),
+            ];
         }
 
         if ($nodo instanceof Expr\Ternary) {
@@ -150,7 +159,11 @@ final class Visitante extends NodeVisitorAbstract
                 'condicion' => $nodo->cond,
                 'salidasBreak' => [],
             ];
-            $this->controles[] = ['tipo' => 'switch', 'indiceSwitch' => array_key_last($this->ramasSwitch)];
+            $this->controles[] = [
+                'tipo' => 'switch',
+                'indiceSwitch' => array_key_last($this->ramasSwitch),
+                'indiceBucle' => null,
+            ];
         } elseif ($nodo instanceof Stmt\Case_) {
             $this->iniciarCasoSwitch($nodo->cond === null);
         }
@@ -318,18 +331,14 @@ final class Visitante extends NodeVisitorAbstract
                 // Una iteración no basta para modelar un bucle: un valor puede llegar desde
                 // una iteración anterior. Unimos entrada y salida para no perder ese taint.
                 // do-while ejecuta siempre el cuerpo al menos una vez.
+                // La salida puede producirse por condición falsa, break o por una
+                // iteración posterior a continue. Conservamos cada estado por separado.
                 $estados = $nodo instanceof Stmt\Do_
                     ? [$this->contexto->alcances->capturar()]
                     : [$marcoBucle['inicial'], $this->contexto->alcances->capturar()];
+                $estados = array_merge($estados, $marcoBucle['salidas'], $marcoBucle['continuaciones']);
                 $this->contexto->alcances->fusionar($estados);
                 $this->refinarBucle($nodo);
-
-                // El recorrido lineal también visita instrucciones posteriores a break/continue.
-                // Si hay transferencias abruptas, ensanchamos el estado al salir para no aceptar
-                // como segura una reasignación que en alguna ruta nunca llega a ejecutarse.
-                if ($this->hayTransferenciaAlBucle($nodo->stmts)) {
-                    $this->contexto->alcances->contaminarTodo();
-                }
 
                 array_pop($this->bucles);
                 if (($this->controles[array_key_last($this->controles)]['tipo'] ?? null) === 'bucle') {
@@ -481,12 +490,29 @@ final class Visitante extends NodeVisitorAbstract
             }
         }
 
-        foreach ($objetivos as $control) {
-            if ($control['tipo'] !== 'switch' || $control['indiceSwitch'] === null
-                || !isset($this->ramasSwitch[$control['indiceSwitch']])) {
-                continue;
+        $estado = $this->contexto->alcances->capturar();
+        $indiceObjetivo = $nivel === null || $nivel < 1
+            ? 0
+            : count($this->controles) - $nivel;
+        $objetivoEsSwitch = ($this->controles[$indiceObjetivo]['tipo'] ?? null) === 'switch';
+
+        foreach ($objetivos as $desplazamiento => $control) {
+            if ($control['tipo'] === 'switch' && $control['indiceSwitch'] !== null
+                && isset($this->ramasSwitch[$control['indiceSwitch']])) {
+                // break/continue cuyo objetivo es un switch abandona solo el switch.
+                // Si el objetivo es exterior, también registra la salida del switch anidado.
+                $this->ramasSwitch[$control['indiceSwitch']]['salidasBreak'][] = $estado;
             }
-            $this->ramasSwitch[$control['indiceSwitch']]['salidasBreak'][] = $this->contexto->alcances->capturar();
+
+            if ($control['tipo'] === 'bucle' && $control['indiceBucle'] !== null
+                && isset($this->bucles[$control['indiceBucle']])) {
+                $esObjetivo = $desplazamiento === count($objetivos) - 1;
+                if ($esObjetivo && $nodo instanceof Stmt\Continue_ && !$objetivoEsSwitch) {
+                    $this->bucles[$control['indiceBucle']]['continuaciones'][] = $estado;
+                } else {
+                    $this->bucles[$control['indiceBucle']]['salidas'][] = $estado;
+                }
+            }
         }
     }
 
