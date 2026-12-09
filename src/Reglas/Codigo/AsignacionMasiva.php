@@ -76,7 +76,7 @@ final class AsignacionMasiva extends ReglaBase
                     }
                     return;
                 }
-            } elseif ($claseModelo !== null && $ctx->indiceMetodos !== null && !$forzado) {
+            } elseif ($claseModelo !== null && $ctx->indiceMetodos !== null) {
                 // La clase está resuelta y no hereda de Eloquent: no es mass assignment de Laravel.
                 return;
             }
