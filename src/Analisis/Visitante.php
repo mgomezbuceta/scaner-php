@@ -214,12 +214,13 @@ final class Visitante extends NodeVisitorAbstract
 
         // Propagación de contaminación tras evaluar las reglas.
         if ($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignRef) {
-            if ($nodo instanceof Expr\AssignRef
-                && $nodo->var instanceof Expr\Variable
-                && is_string($nodo->var->name)
-                && $nodo->expr instanceof Expr\Variable
-                && is_string($nodo->expr->name)) {
-                $this->contexto->alcances->enlazarReferencia($nodo->var->name, $nodo->expr->name);
+            if ($nodo instanceof Expr\AssignRef && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)) {
+                if ($nodo->expr instanceof Expr\Variable && is_string($nodo->expr->name)) {
+                    $this->contexto->alcances->enlazarReferencia($nodo->var->name, $nodo->expr->name);
+                } elseif ($nodo->expr instanceof Expr\PropertyFetch
+                    && ($clavePropiedad = $this->clavePropiedadReferencia($nodo->expr)) !== null) {
+                    $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $clavePropiedad);
+                }
             }
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
             $this->registrarClaves($nodo->var, $nodo->expr);
@@ -836,6 +837,24 @@ final class Visitante extends NodeVisitorAbstract
             }
         }
         $alcances->quitarObjeto($destino->name);
+    }
+
+    /** Devuelve la clave abstracta de una propiedad que puede ser referenciada con =&. */
+    private function clavePropiedadReferencia(Expr\PropertyFetch $nodo): ?string
+    {
+        if (!$nodo->name instanceof Node\Identifier) {
+            return null;
+        }
+        if ($this->contexto->clasificador->esThis($nodo->var)) {
+            return $this->contexto->clavePropiedad($nodo->name->toString());
+        }
+        if ($nodo->var instanceof Expr\Variable && is_string($nodo->var->name)) {
+            $identidad = $this->contexto->alcances->identidadObjeto($nodo->var->name);
+            if ($identidad !== null) {
+                return strtolower($identidad . '::$objeto->' . $nodo->name->toString());
+            }
+        }
+        return null;
     }
 
     private function registrarAsignacion(Node $destino, Nivel $nivel, bool $acumular): void
