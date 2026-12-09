@@ -71,7 +71,9 @@ PHP;
         $tipoServicio = $indice->tipoPropiedad('App\\Http\\Controllers\\ControladorIndice', 'servicio');
 
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
-        $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\MethodCall::class);
+        $llamada = (new NodeFinder())->findFirst($ast, static fn ($n) => $n instanceof Expr\MethodCall
+            && $n->name instanceof \PhpParser\Node\Identifier
+            && $n->name->toString() === 'reenviar');
         $alcances = new Alcances();
         $alcances->asignar('valor', Nivel::CONTAMINADO);
         $clasificador = new Clasificador($alcances, $indice);
