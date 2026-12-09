@@ -115,8 +115,9 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   (`while`, `do-while`, `for`, `foreach`). En bucles usa una aproximación conservadora de una
   iteración más el estado de entrada; todavía no calcula un punto fijo ni modela con precisión
   `break`, `continue`, `return` y todos los efectos laterales de las condiciones.
-- Las propiedades dinámicas, referencias complejas y efectos laterales dentro de expresiones
-  ternarias siguen teniendo cobertura limitada; no se debe asumir que esos casos están resueltos.
+- Se combinan los efectos de asignaciones en ramas ternarias, incluidas las anidadas. Las propiedades
+  dinámicas y referencias complejas siguen teniendo cobertura limitada; no se debe asumir que esos
+  casos están resueltos.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
