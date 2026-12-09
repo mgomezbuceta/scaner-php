@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace ScanerPhp\\Nucleo;
+namespace ScanerPhp\Nucleo;
 
 /** Recorre el proyecto devolviendo rutas relativas de ficheros a analizar. */
 final class ExploradorArchivos
