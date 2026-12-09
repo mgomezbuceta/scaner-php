@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp;
 
 use ScanerPhp\Analisis\AnalizadorCodigo;
+use ScanerPhp\Analisis\IndiceMetodos;
 use ScanerPhp\Informe\InformeConsola;
 use ScanerPhp\Informe\InformeJson;
 use ScanerPhp\Informe\Resultado;
