@@ -23,6 +23,9 @@ final class IndiceMetodos
     /** @var array<string,array<string,array{parametros:list<int>,fuente:bool}>> */
     private array $metodos = [];
 
+    /** @var array<string,array<string,array<int,array<string,array{fuente:bool,parametros:list<int>}>>>> */
+    private array $efectosPropiedadesParametros = [];
+
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
@@ -101,8 +104,10 @@ final class IndiceMetodos
                         continue;
                     }
                     $this->indexarVariablesLocales($metodo, $nombreClase);
-                    $this->metodos[$nombreClase][strtolower($metodo->name->toString())] =
-                        $this->resumir($metodo, $finder);
+                    $nombreMetodo = strtolower($metodo->name->toString());
+                    $resumen = $this->resumir($metodo, $finder);
+                    $this->metodos[$nombreClase][$nombreMetodo] = $resumen['resumen'];
+                    $this->efectosPropiedadesParametros[$nombreClase][$nombreMetodo] = $resumen['efectos'];
                 }
 
                 if ($clase instanceof Stmt\Class_) {
@@ -258,6 +263,12 @@ final class IndiceMetodos
     public function obtener(string $clase, string $metodo): ?array
     {
         return $this->obtenerInterno(strtolower($clase), strtolower($metodo), []);
+    }
+
+    /** @return array<int,array<string,array{fuente:bool,parametros:list<int>}>> */
+    public function efectosPropiedadesParametros(string $clase, string $metodo): array
+    {
+        return $this->efectosPropiedadesParametros[strtolower($clase)][strtolower($metodo)] ?? [];
     }
 
     private function obtenerInterno(string $clase, string $metodo, array $visitadas): ?array
@@ -544,6 +555,7 @@ final class IndiceMetodos
     }
 
     /** @return array{parametros:list<int>,fuente:bool} */
+    /** @return array{resumen:array{parametros:list<int>,fuente:bool},efectos:array<int,array<string,array{fuente:bool,parametros:list<int>}>>} */
     private function resumir(Stmt\ClassMethod $metodo, NodeFinder $finder): array
     {
         $parametros = [];
@@ -626,9 +638,8 @@ final class IndiceMetodos
         }
 
         return [
-            'parametros' => $indices,
-            'fuente' => $fuente,
-            'propiedadesParametros' => $propiedadesParametros,
+            'resumen' => ['parametros' => $indices, 'fuente' => $fuente],
+            'efectos' => $propiedadesParametros,
         ];
     }
 
