@@ -103,7 +103,7 @@ function comprobarClavesCondicionCake(): bool
         $ast = $parser->parse($codigo);
         $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigo);
         $contexto->alcances->asignar('campo', Nivel::CONTAMINADO);
-        $regla->inspeccionar($ast[0]->expr->expr, $contexto);
+        $regla->inspeccionar($ast[0]->expr, $contexto);
         if ($contexto->hallazgos() === []) {
             fwrite(STDERR, "FALLO SQL Cake: no detecta una clave dinámica contaminada\n");
             return false;
@@ -112,7 +112,7 @@ function comprobarClavesCondicionCake(): bool
         $codigoSeguro = '<?php $query->where(["nombre" => $valor]);';
         $astSeguro = $parser->parse($codigoSeguro);
         $contextoSeguro = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigoSeguro);
-        $regla->inspeccionar($astSeguro[0]->expr->expr, $contextoSeguro);
+        $regla->inspeccionar($astSeguro[0]->expr, $contextoSeguro);
         return $contextoSeguro->hallazgos() === [];
     } finally {
         @rmdir($directorio);
