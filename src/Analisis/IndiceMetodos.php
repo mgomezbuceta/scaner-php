@@ -68,43 +68,101 @@ final class IndiceMetodos
     }
 
     /** @return array{parametros:list<int>,fuente:bool} */
-    private function resumir(Stmt\ClassMethod $metodo, NodeFinder $finder): array
+    private function resumir(Stmt\\ClassMethod $metodo, NodeFinder $finder): array
     {
         $parametros = [];
         foreach ($metodo->params as $indice => $parametro) {
-            if ($parametro->var instanceof Expr\Variable && is_string($parametro->var->name)) {
+            if ($parametro->var instanceof Expr\\Variable && is_string($parametro->var->name)) {
                 $parametros[$parametro->var->name] = $indice;
             }
         }
+
+        // Propaga dependencias por asignaciones locales: $local = $param; return $local.
+        $dependenciasVariables = [];
+        $fuentesVariables = [];
+        $asignaciones = $finder->findInstanceOf($metodo->stmts ?? [], Expr\\Assign::class);
+        $cambio = true;
+        $pasadas = 0;
+        while ($cambio && $pasadas++ <= count($asignaciones) + 1) {
+            $cambio = false;
+            foreach ($asignaciones as $asignacion) {
+                if (!$asignacion->var instanceof Expr\\Variable || !is_string($asignacion->var->name)) {
+                    continue;
+                }
+                $nombre = $asignacion->var->name;
+                $nuevas = $this->dependenciasDe($asignacion->expr, $parametros, $dependenciasVariables, $finder);
+                $nuevaFuente = $this->contieneFuente($asignacion->expr, $finder, $fuentesVariables);
+                $anteriores = $dependenciasVariables[$nombre] ?? [];
+                $combinadas = array_values(array_unique(array_merge($anteriores, $nuevas)));
+                sort($combinadas);
+                if ($combinadas !== $anteriores || ($nuevaFuente && !($fuentesVariables[$nombre] ?? false))) {
+                    $dependenciasVariables[$nombre] = $combinadas;
+                    $fuentesVariables[$nombre] = ($fuentesVariables[$nombre] ?? false) || $nuevaFuente;
+                    $cambio = true;
+                }
+            }
+        }
+
         $dependencias = [];
         $fuente = false;
-        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Stmt\Return_::class) as $retorno) {
+        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Stmt\\Return_::class) as $retorno) {
             if ($retorno->expr === null) {
                 continue;
             }
-            foreach ($finder->findInstanceOf($retorno->expr, Expr\Variable::class) as $variable) {
-                if (is_string($variable->name) && array_key_exists($variable->name, $parametros)) {
-                    $dependencias[$parametros[$variable->name]] = true;
-                }
-                if (is_string($variable->name) && in_array($variable->name, Clasificador::SUPERGLOBALES, true)) {
-                    $fuente = true;
-                }
+            foreach ($this->dependenciasDe($retorno->expr, $parametros, $dependenciasVariables, $finder) as $indice) {
+                $dependencias[$indice] = true;
             }
-            foreach ($finder->findInstanceOf($retorno->expr, Expr\MethodCall::class) as $llamada) {
-                if ($llamada->name instanceof Node\Identifier
-                    && in_array($llamada->name->toLowerString(), ['input', 'getquery', 'getdata', 'getparam', 'all', 'getcontent'], true)) {
-                    $fuente = true;
-                }
-            }
-            foreach ($finder->findInstanceOf($retorno->expr, Expr\FuncCall::class) as $llamada) {
-                if ($llamada->name instanceof Node\Name
-                    && in_array(strtolower($llamada->name->getLast()), ['request', 'old', 'filter_input'], true)) {
-                    $fuente = true;
-                }
-            }
+            $fuente = $fuente || $this->contieneFuente($retorno->expr, $finder, $fuentesVariables);
         }
         $indices = array_keys($dependencias);
         sort($indices);
         return ['parametros' => $indices, 'fuente' => $fuente];
+    }
+
+    /** @param array<string,int> $parametros
+     *  @param array<string,list<int>> $dependenciasVariables
+     *  @return list<int>
+     */
+    private function dependenciasDe(Node $nodo, array $parametros, array $dependenciasVariables, NodeFinder $finder): array
+    {
+        $resultado = [];
+        foreach ($finder->findInstanceOf($nodo, Expr\\Variable::class) as $variable) {
+            if (!is_string($variable->name)) {
+                continue;
+            }
+            if (isset($parametros[$variable->name])) {
+                $resultado[] = $parametros[$variable->name];
+            }
+            foreach ($dependenciasVariables[$variable->name] ?? [] as $indice) {
+                $resultado[] = $indice;
+            }
+        }
+        $resultado = array_values(array_unique($resultado));
+        sort($resultado);
+        return $resultado;
+    }
+
+    /** @param array<string,bool> $fuentesVariables */
+    private function contieneFuente(Node $nodo, NodeFinder $finder, array $fuentesVariables): bool
+    {
+        foreach ($finder->findInstanceOf($nodo, Expr\\Variable::class) as $variable) {
+            if (is_string($variable->name)
+                && (in_array($variable->name, Clasificador::SUPERGLOBALES, true) || ($fuentesVariables[$variable->name] ?? false))) {
+                return true;
+            }
+        }
+        foreach ($finder->findInstanceOf($nodo, Expr\\MethodCall::class) as $llamada) {
+            if ($llamada->name instanceof Node\\Identifier
+                && in_array($llamada->name->toLowerString(), ['input', 'getquery', 'getdata', 'getparam', 'all', 'getcontent'], true)) {
+                return true;
+            }
+        }
+        foreach ($finder->findInstanceOf($nodo, Expr\\FuncCall::class) as $llamada) {
+            if ($llamada->name instanceof Node\\Name
+                && in_array(strtolower($llamada->name->getLast()), ['request', 'old', 'filter_input'], true)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
