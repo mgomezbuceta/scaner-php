@@ -105,8 +105,9 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   parámetros a través de variables locales, llamadas a métodos de la misma clase, llamadas estáticas
   resolubles y llamadas de instancia cuyo nombre de método es único en el proyecto. También resuelve
   servicios declarados mediante propiedades tipadas o promoción de propiedades en el constructor.
-- No resuelve todavía aliases/imports de tipos, interfaces, traits, herencia, bindings de los contenedores
-  Laravel/CakePHP ni despacho dinámico. Tampoco modela de forma precisa el flujo de control
+- Resuelve nombres completos y aliases/imports de clases para las llamadas estáticas y las propiedades
+  tipadas. No resuelve todavía interfaces, traits, herencia ni bindings de los contenedores
+  Laravel/CakePHP o despacho dinámico. Tampoco modela de forma precisa el flujo de control
   ni los efectos laterales sobre propiedades y referencias; esos caminos pueden quedar como desconocidos.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
