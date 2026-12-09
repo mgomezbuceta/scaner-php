@@ -32,6 +32,9 @@ final class IndiceMetodos
     /** @var array<string,array<string,string>> class/interface/trait => property => FQCN */
     private array $tiposPropiedades = [];
 
+    /** @var array<string,array<string,array<string,string>>> class => method => local variable => FQCN */
+    private array $tiposVariables = [];
+
     /** @var array<string,array{fillableDeclarado:bool,fillable:?list<string>,guardedDeclarado:bool,guarded:?list<string>}> */
     private array $massAssignment = [];
 
@@ -97,6 +100,7 @@ final class IndiceMetodos
                     if ($metodo->stmts === null) {
                         continue;
                     }
+                    $this->indexarVariablesLocales($metodo, $nombreClase);
                     $this->metodos[$nombreClase][strtolower($metodo->name->toString())] =
                         $this->resumir($metodo, $finder);
                 }
@@ -152,6 +156,11 @@ final class IndiceMetodos
     public function tipoPropiedad(string $clase, string $propiedad): ?string
     {
         return $this->tipoPropiedadInterno(strtolower($clase), strtolower($propiedad), []);
+    }
+
+    public function tipoVariable(string $clase, string $metodo, string $variable): ?string
+    {
+        return $this->tiposVariables[strtolower($clase)][strtolower($metodo)][$variable] ?? null;
     }
 
     /** @return array{fillableDeclarado:bool,fillable:?list<string>,guardedDeclarado:bool,guarded:?list<string>}|null */
@@ -405,6 +414,50 @@ final class IndiceMetodos
         }
         $resuelto = $nodo->class->getAttribute('resolvedName');
         return $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->class->toString();
+    }
+
+    /** Indexa tipos locales solo cuando no hay reasignaciones que vuelvan ambiguo el tipo. */
+    private function indexarVariablesLocales(Stmt\\ClassMethod $metodo, string $nombreClase): void
+    {
+        $tipos = [];
+        $invalidas = [];
+        foreach ($metodo->params as $parametro) {
+            if (!$parametro->var instanceof Expr\\Variable || !is_string($parametro->var->name)) {
+                continue;
+            }
+            $tipo = $parametro->type;
+            if ($tipo instanceof Node\\NullableType) {
+                $tipo = $tipo->type;
+            }
+            if ($tipo instanceof Node\\Name) {
+                $tipos[$parametro->var->name] = $this->nombreResuelto($tipo);
+            }
+        }
+
+        $finder = new NodeFinder();
+        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Expr\\Assign::class) as $asignacion) {
+            if (!$asignacion->var instanceof Expr\\Variable || !is_string($asignacion->var->name)) {
+                continue;
+            }
+            $variable = $asignacion->var->name;
+            if ($asignacion->expr instanceof Expr\\New_ && $asignacion->expr->class instanceof Node\\Name) {
+                $tipo = $this->nombreResuelto($asignacion->expr->class);
+                if (isset($tipos[$variable]) && strtolower($tipos[$variable]) !== strtolower($tipo)) {
+                    $invalidas[$variable] = true;
+                } else {
+                    $tipos[$variable] = $tipo;
+                }
+            } else {
+                $invalidas[$variable] = true;
+            }
+        }
+
+        foreach (array_keys($invalidas) as $variable) {
+            unset($tipos[$variable]);
+        }
+        if ($tipos !== []) {
+            $this->tiposVariables[$nombreClase][strtolower($metodo->name->toString())] = $tipos;
+        }
     }
 
     /** @return list<string>|null null indica una lista dinámica o no literal. */
