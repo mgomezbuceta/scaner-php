@@ -20,6 +20,7 @@ final class Ssrf extends ReglaBase
         'symfony\component\httpclient\curlhttpclient',
         'symfony\component\httpclient\nativehttpclient',
         'illuminate\http\client\factory',
+        'illuminate\support\facades\http',
     ];
 
     public function id(): string
