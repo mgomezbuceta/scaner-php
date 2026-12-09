@@ -1,0 +1,365 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Analisis;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use PhpParser\Node\Scalar;
+
+/**
+ * Análisis de contaminación (taint) ligero e intra-función: determina si una expresión
+ * contiene entrada del usuario, se construye dinámicamente o es literal.
+ */
+final class Clasificador
+{
+    public const SUPERGLOBALES = ['_GET', '_POST', '_REQUEST', '_COOKIE', '_FILES', '_SERVER'];
+
+    /** Métodos de un objeto Request (Laravel / CakePHP / PSR-7) que devuelven entrada del usuario. */
+    private const METODOS_ENTRADA = [
+        // Laravel
+        'input', 'get', 'query', 'post', 'all', 'only', 'except', 'json', 'cookie', 'header',
+        'file', 'allfiles', 'route', 'string', 'str', 'collect', 'validated', 'safe', 'getcontent',
+        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname',
+        // CakePHP / PSR-7
+        'getdata', 'getquery', 'getparam', 'getqueryparams', 'getparsedbody', 'getcookie',
+        'getcookieparams', 'getuploadedfile', 'getuploadedfiles', 'getheaderline', 'getheader',
+        'getbody', 'getattribute', 'getrequesttarget', 'getenv',
+    ];
+
+    /** Métodos del Request que devuelven valores tipados y, por tanto, seguros. */
+    private const METODOS_REQUEST_SEGUROS = [
+        'integer', 'boolean', 'float', 'date', 'enum', 'has', 'filled', 'missing', 'isjson',
+        'ismethod', 'is', 'ajax', 'expectsjson', 'wantsjson', 'hasfile', 'exists', 'user', 'ip',
+        'method', 'getmethod', 'session', 'is', 'routeis', 'acceptsjson',
+    ];
+
+    /** Métodos que devuelven fechas o números formateados. */
+    private const METODOS_FORMATO = ['format', 'i18nformat', 'nice', 'timeagoinwords', 'todatestring', 'todatetimestring', 'totimestring', 'toiso8601string', 'diffforhumans', 'count', 'gettimestamp', 'year', 'month', 'day'];
+
+    /** Nombres habituales de variables que guardan un helper de vista. */
+    private const ALIAS_HELPERS = ['form', 'html', 'paginator', 'url', 'number', 'time', 'text', 'flash', 'breadcrumbs', 'helper'];
+
+    /** Parámetros/atributos que resuelve el router o el framework, no el usuario. */
+    private const PARAMETROS_ROUTER = ['controller', 'action', 'prefix', 'plugin', 'webroot', 'base', 'csrftoken', '_matchedroute', '_ext', '_name', 'here', 'route', 'identity', 'authentication', 'session', 'flash', 'cspscriptnonce', 'cspstylenonce'];
+
+    /** Funciones que neutralizan cualquier contaminación (devuelven números, booleanos o hashes). */
+    private const SANEADORES_GENERALES = [
+        'intval', 'floatval', 'boolval', 'abs', 'round', 'floor', 'ceil', 'count', 'sizeof',
+        'strlen', 'mb_strlen', 'is_numeric', 'is_int', 'is_string', 'is_array', 'is_null',
+        'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'hash', 'crc32',
+        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time', 'max', 'min',
+        'number_format', 'filter_var_int',
+    ];
+
+    /** Funciones de la entrada del usuario (helpers globales). */
+    private const FUNCIONES_ENTRADA = ['request', 'old', 'filter_input', 'getallheaders', 'file_get_contents_php_input'];
+
+    /** Clases fachada cuyos métodos estáticos devuelven entrada del usuario. */
+    private const FACHADAS_ENTRADA = ['request', 'input'];
+
+    public function __construct(private readonly Alcances $alcances)
+    {
+    }
+
+    /**
+     * @param list<string> $saneadores funciones adicionales que sanean para el contexto de la regla
+     */
+    public function nivel(?Node $nodo, array $saneadores = [], bool $metodosThisSeguros = false): Nivel
+    {
+        if ($nodo === null) {
+            return Nivel::SEGURO;
+        }
+        if ($nodo instanceof Node\Arg) {
+            return $this->nivel($nodo->value, $saneadores, $metodosThisSeguros);
+        }
+        $r = fn (?Node $n) => $this->nivel($n, $saneadores, $metodosThisSeguros);
+
+        switch (true) {
+            case $nodo instanceof Scalar\String_:
+            case $nodo instanceof Scalar\Int_:
+            case $nodo instanceof Scalar\Float_:
+            case $nodo instanceof Scalar\MagicConst:
+            case $nodo instanceof Scalar\InterpolatedStringPart:
+            case $nodo instanceof Node\InterpolatedStringPart:
+            case $nodo instanceof Expr\ConstFetch:
+            case $nodo instanceof Expr\ClassConstFetch:
+            case $nodo instanceof Expr\Cast\Int_:
+            case $nodo instanceof Expr\Cast\Double:
+            case $nodo instanceof Expr\Cast\Bool_:
+            case $nodo instanceof Expr\Isset_:
+            case $nodo instanceof Expr\Empty_:
+            case $nodo instanceof Expr\Instanceof_:
+            case $nodo instanceof Expr\BooleanNot:
+            case $nodo instanceof Expr\Closure:
+            case $nodo instanceof Expr\ArrowFunction:
+                return Nivel::SEGURO;
+
+            case $nodo instanceof Scalar\InterpolatedString:
+                $max = Nivel::max(...array_map($r, $nodo->parts));
+                return $max === Nivel::SEGURO ? Nivel::SEGURO : Nivel::max($max, Nivel::DINAMICO);
+
+            case $nodo instanceof Expr\BinaryOp\Concat:
+                $max = Nivel::max($r($nodo->left), $r($nodo->right));
+                return $max === Nivel::SEGURO ? Nivel::SEGURO : Nivel::max($max, Nivel::DINAMICO);
+
+            case $nodo instanceof Expr\BinaryOp\Coalesce:
+                return Nivel::max($r($nodo->left), $r($nodo->right));
+
+            case $nodo instanceof Expr\BinaryOp:
+            case $nodo instanceof Expr\UnaryMinus:
+            case $nodo instanceof Expr\UnaryPlus:
+                return Nivel::SEGURO; // aritmética, comparaciones y lógica devuelven escalares
+
+            case $nodo instanceof Expr\Ternary:
+                return Nivel::max($r($nodo->if ?? $nodo->cond), $r($nodo->else));
+
+            case $nodo instanceof Expr\Match_:
+                $niveles = [];
+                foreach ($nodo->arms as $brazo) {
+                    $niveles[] = $r($brazo->body);
+                }
+                return Nivel::max(...$niveles);
+
+            case $nodo instanceof Expr\Cast\String_:
+            case $nodo instanceof Expr\Cast\Array_:
+                return $r($nodo->expr);
+
+            case $nodo instanceof Expr\Array_:
+                $niveles = [Nivel::SEGURO];
+                foreach ($nodo->items as $item) {
+                    if ($item !== null) {
+                        $niveles[] = $r($item->value);
+                        $niveles[] = $r($item->key);
+                    }
+                }
+                return Nivel::max(...$niveles);
+
+            case $nodo instanceof Expr\Variable:
+                return $this->nivelVariable($nodo);
+
+            case $nodo instanceof Expr\ArrayDimFetch:
+                return $r($nodo->var);
+
+            case $nodo instanceof Expr\PropertyFetch:
+            case $nodo instanceof Expr\NullsafePropertyFetch:
+                if ($this->esThis($nodo->var)) {
+                    return Nivel::DESCONOCIDO;
+                }
+                return Nivel::max($r($nodo->var), Nivel::DESCONOCIDO);
+
+            case $nodo instanceof Expr\MethodCall:
+            case $nodo instanceof Expr\NullsafeMethodCall:
+                return $this->nivelLlamadaMetodo($nodo, $saneadores, $metodosThisSeguros);
+
+            case $nodo instanceof Expr\StaticCall:
+                $clase = $nodo->class instanceof Node\Name ? strtolower($nodo->class->getLast()) : '';
+                $metodo = $nodo->name instanceof Node\Identifier ? $nodo->name->toLowerString() : '';
+                if (in_array($clase, self::FACHADAS_ENTRADA, true) && in_array($metodo, self::METODOS_ENTRADA, true)) {
+                    return Nivel::CONTAMINADO;
+                }
+                if ($clase === 'db' && $metodo === 'raw') {
+                    return $r($nodo->args[0] ?? null);
+                }
+                return Nivel::DESCONOCIDO;
+
+            case $nodo instanceof Expr\FuncCall:
+                return $this->nivelLlamadaFuncion($nodo, $saneadores, $metodosThisSeguros);
+
+            case $nodo instanceof Expr\Assign:
+                return $r($nodo->expr);
+
+            case $nodo instanceof Expr\ErrorSuppress:
+                return $r($nodo->expr);
+        }
+        return Nivel::DESCONOCIDO;
+    }
+
+    /**
+     * Nivel de contaminación de las CLAVES de un array (relevante en CakePHP, donde las claves
+     * de las condiciones se insertan en el SQL).
+     */
+    public function nivelClaves(?Node $nodo): Nivel
+    {
+        if ($nodo === null) {
+            return Nivel::SEGURO;
+        }
+        if ($nodo instanceof Node\Arg) {
+            return $this->nivelClaves($nodo->value);
+        }
+        if ($nodo instanceof Expr\Array_) {
+            $niveles = [Nivel::SEGURO];
+            foreach ($nodo->items as $item) {
+                if ($item === null) {
+                    continue;
+                }
+                if ($item->unpack) {
+                    $niveles[] = $this->nivelClaves($item->value);
+                }
+                if ($item->key !== null) {
+                    $niveles[] = $this->nivel($item->key);
+                }
+                if ($item->value instanceof Expr\Array_) {
+                    $niveles[] = $this->nivelClaves($item->value);
+                }
+            }
+            return Nivel::max(...$niveles);
+        }
+        if ($nodo instanceof Expr\Variable && is_string($nodo->name)) {
+            if (in_array($nodo->name, self::SUPERGLOBALES, true)) {
+                return Nivel::CONTAMINADO;
+            }
+            return $this->alcances->nivelClavesDe($nodo->name) ?? Nivel::DESCONOCIDO;
+        }
+        if ($nodo instanceof Expr\Ternary) {
+            return Nivel::max($this->nivelClaves($nodo->if ?? $nodo->cond), $this->nivelClaves($nodo->else));
+        }
+        if ($nodo instanceof Expr\BinaryOp\Coalesce) {
+            return Nivel::max($this->nivelClaves($nodo->left), $this->nivelClaves($nodo->right));
+        }
+        if ($nodo instanceof Expr\FuncCall && $nodo->name instanceof Node\Name
+            && in_array(strtolower($nodo->name->getLast()), ['array_merge', 'array_replace', 'array_filter', 'compact'], true)) {
+            $niveles = [Nivel::SEGURO];
+            foreach ($nodo->args as $arg) {
+                if ($arg instanceof Node\Arg) {
+                    $niveles[] = $this->nivelClaves($arg->value);
+                }
+            }
+            return Nivel::max(...$niveles);
+        }
+        // Arrays obtenidos directamente de la petición (getQuery(), all()...): claves controladas por el usuario.
+        $nivel = $this->nivel($nodo);
+        return $nivel === Nivel::CONTAMINADO ? Nivel::CONTAMINADO : Nivel::DESCONOCIDO;
+    }
+
+    public function esEntradaUsuario(?Node $nodo): bool
+    {
+        return $this->nivel($nodo) === Nivel::CONTAMINADO;
+    }
+
+    private function nivelVariable(Expr\Variable $variable): Nivel
+    {
+        if (!is_string($variable->name)) {
+            return Nivel::DESCONOCIDO;
+        }
+        if (in_array($variable->name, self::SUPERGLOBALES, true)) {
+            return Nivel::CONTAMINADO;
+        }
+        if ($variable->name === 'this') {
+            return Nivel::DESCONOCIDO;
+        }
+        return $this->alcances->nivelDe($variable->name) ?? Nivel::DESCONOCIDO;
+    }
+
+    /** @param list<string> $saneadores */
+    private function nivelLlamadaMetodo(Expr\MethodCall|Expr\NullsafeMethodCall $llamada, array $saneadores, bool $metodosThisSeguros): Nivel
+    {
+        $metodo = $llamada->name instanceof Node\Identifier ? $llamada->name->toLowerString() : '';
+        if ($this->esObjetoRequest($llamada->var)) {
+            if (in_array($metodo, ['getparam', 'getattribute', 'param'], true) && $this->argumentoLiteralEn($llamada, self::PARAMETROS_ROUTER)) {
+                return Nivel::SEGURO;
+            }
+            if (in_array($metodo, self::METODOS_REQUEST_SEGUROS, true)) {
+                return Nivel::SEGURO;
+            }
+            if (in_array($metodo, self::METODOS_ENTRADA, true)) {
+                return Nivel::CONTAMINADO;
+            }
+            return Nivel::DESCONOCIDO;
+        }
+        // En plantillas, los helpers $this->Html->..., $this->Form->..., $this->fetch()... escapan por defecto,
+        // igual que sus alias habituales ($form = $this->Form) y los métodos que formatean fechas/números.
+        if ($metodosThisSeguros && ($this->cuelgaDeThis($llamada->var) || $this->esAliasHelper($llamada->var) || in_array($metodo, self::METODOS_FORMATO, true))) {
+            return Nivel::SEGURO;
+        }
+        if (in_array($metodo, $saneadores, true)) {
+            return Nivel::SEGURO;
+        }
+        $base = $this->nivel($llamada->var, $saneadores, $metodosThisSeguros);
+        return $base === Nivel::CONTAMINADO ? Nivel::CONTAMINADO : Nivel::DESCONOCIDO;
+    }
+
+    /** @param list<string> $saneadores */
+    private function nivelLlamadaFuncion(Expr\FuncCall $llamada, array $saneadores, bool $metodosThisSeguros): Nivel
+    {
+        if (!$llamada->name instanceof Node\Name) {
+            return Nivel::DESCONOCIDO;
+        }
+        $funcion = strtolower($llamada->name->getLast());
+        if (in_array($funcion, self::FUNCIONES_ENTRADA, true)) {
+            // request() sin argumentos devuelve el objeto; con argumento devuelve el valor.
+            return ($funcion === 'request' && $llamada->args === []) ? Nivel::DESCONOCIDO : Nivel::CONTAMINADO;
+        }
+        if ($funcion === 'filter_var' && isset($llamada->args[1]) && $this->esFiltroValidacionNumerica($llamada->args[1])) {
+            return Nivel::SEGURO;
+        }
+        if (in_array($funcion, self::SANEADORES_GENERALES, true) || in_array($funcion, $saneadores, true)) {
+            return Nivel::SEGURO;
+        }
+        if ($llamada->args === []) {
+            return Nivel::DESCONOCIDO;
+        }
+        // Propagación: la mayoría de funciones de cadena (trim, sprintf, implode...) conservan el contenido.
+        $niveles = [];
+        foreach ($llamada->args as $arg) {
+            if ($arg instanceof Node\Arg) {
+                $niveles[] = $this->nivel($arg->value, $saneadores, $metodosThisSeguros);
+            }
+        }
+        return Nivel::max(...$niveles);
+    }
+
+    /** @param list<string> $permitidos */
+    private function argumentoLiteralEn(Expr\MethodCall|Expr\NullsafeMethodCall $llamada, array $permitidos): bool
+    {
+        $arg = $llamada->args[0] ?? null;
+        return $arg instanceof Node\Arg && $arg->value instanceof Scalar\String_
+            && in_array(strtolower($arg->value->value), $permitidos, true);
+    }
+
+    private function esFiltroValidacionNumerica(Node $arg): bool
+    {
+        $valor = $arg instanceof Node\Arg ? $arg->value : $arg;
+        return $valor instanceof Expr\ConstFetch
+            && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL', 'FILTER_SANITIZE_NUMBER_INT'], true);
+    }
+
+    public function esObjetoRequest(Node $nodo): bool
+    {
+        // $request, $req
+        if ($nodo instanceof Expr\Variable && is_string($nodo->name)) {
+            return in_array(strtolower($nodo->name), ['request', 'req', 'serverrequest'], true);
+        }
+        // $this->request
+        if ($nodo instanceof Expr\PropertyFetch && $this->esThis($nodo->var) && $nodo->name instanceof Node\Identifier) {
+            return $nodo->name->toLowerString() === 'request';
+        }
+        // request()
+        if ($nodo instanceof Expr\FuncCall && $nodo->name instanceof Node\Name) {
+            return strtolower($nodo->name->getLast()) === 'request' && $nodo->args === [];
+        }
+        // $this->getRequest()
+        if ($nodo instanceof Expr\MethodCall && $nodo->name instanceof Node\Identifier) {
+            return $nodo->name->toLowerString() === 'getrequest';
+        }
+        return false;
+    }
+
+    public function esThis(Node $nodo): bool
+    {
+        return $nodo instanceof Expr\Variable && $nodo->name === 'this';
+    }
+
+    private function esAliasHelper(Node $nodo): bool
+    {
+        return $nodo instanceof Expr\Variable && is_string($nodo->name) && in_array(strtolower($nodo->name), self::ALIAS_HELPERS, true);
+    }
+
+    private function cuelgaDeThis(Node $nodo): bool
+    {
+        while ($nodo instanceof Expr\PropertyFetch || $nodo instanceof Expr\MethodCall) {
+            $nodo = $nodo->var;
+        }
+        return $this->esThis($nodo);
+    }
+}

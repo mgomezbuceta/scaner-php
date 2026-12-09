@@ -1,0 +1,117 @@
+# scaner-php
+
+Detector de vulnerabilidades por análisis estático para proyectos **Laravel 11–13** y **CakePHP 4–5**.
+
+Analiza el código PHP con un AST (`nikic/php-parser`) y sigue la entrada del usuario dentro de cada
+función: `$request->input()`, `$this->request->getQuery()`, `$_GET`, los parámetros de las acciones
+de los controladores, etc. Además revisa la configuración, los ficheros expuestos en el directorio
+público y las dependencias con vulnerabilidades conocidas (API de avisos de Packagist, la misma que usa
+`composer audit`).
+
+## Requisitos
+
+- PHP 8.3 o superior
+- Composer
+- Acceso a Internet para la comprobación de dependencias (se desactiva con `--sin-red`)
+
+## Instalación
+
+```bash
+git clone git@github.com:mgomezbuceta/scaner-php.git
+cd scaner-php
+composer install
+```
+
+Para usarlo desde cualquier sitio:
+
+```bash
+ln -s "$PWD/bin/scaner" ~/.local/bin/scaner
+```
+
+## Uso
+
+```bash
+scaner analizar /var/www/mi-proyecto
+scaner analizar /var/www/mi-proyecto --minima=alta          # solo ALTA y CRÍTICA
+scaner analizar /var/www/mi-proyecto --formato=json --salida=informe.json
+scaner reglas                                               # lista de reglas
+```
+
+El informe de consola agrupa los hallazgos por severidad (de CRÍTICA a BAJA) y, dentro de cada una,
+por regla. Para cada hallazgo muestra el fichero y la línea, el código afectado, qué ocurre y cómo
+corregirlo.
+
+### Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--formato=consola\|json` | Formato del informe (por defecto: `consola`) |
+| `--salida=FICHERO` | Guarda el informe en un fichero |
+| `--minima=SEVERIDAD` | Oculta los hallazgos por debajo de esta severidad (`baja`, `media`, `alta`, `critica`) |
+| `--umbral=SEVERIDAD` | Devuelve el código 1 si hay hallazgos de esta severidad o mayor (por defecto: `alta`) |
+| `--generar-baseline` | Acepta los hallazgos actuales y deja de mostrarlos |
+| `--sin-baseline` | Muestra también los hallazgos aceptados |
+| `--baseline=FICHERO` | Ruta alternativa de la baseline |
+| `--reglas=ID,ID` / `--omitir-reglas=ID,ID` | Ejecuta u omite reglas concretas |
+| `--excluir=dir,dir` | Directorios adicionales que excluir |
+| `--incluir-tests` | Analiza también `tests/` |
+| `--sin-red` | No consulta las vulnerabilidades de dependencias |
+| `--sin-color` | Salida sin colores |
+
+Códigos de salida: `0` sin hallazgos ≥ umbral · `1` hay hallazgos ≥ umbral · `2` error.
+
+## Falsos positivos: baseline
+
+Para no tocar el proyecto analizado (ni comentarios en el código ni ficheros en su repositorio), los
+hallazgos aceptados se guardan **fuera del proyecto**, en
+`~/.config/scaner-php/baselines/<proyecto>-<hash>.json`:
+
+```bash
+scaner analizar /var/www/mi-proyecto --generar-baseline   # acepta lo actual
+scaner analizar /var/www/mi-proyecto                      # a partir de ahora, solo lo nuevo
+```
+
+La huella de cada hallazgo no depende del número de línea, así que mover código no lo hace reaparecer.
+Si cambia la línea afectada, sí vuelve a mostrarse.
+
+## Reglas
+
+| ID | Qué detecta |
+|---|---|
+| `SQL_INYECCION` | `DB::raw/select/statement`, métodos `*Raw`, `->execute()/->query()` con SQL construido, condiciones de CakePHP con SQL en strings o en las claves del array, columnas de `orderBy` controladas por el usuario |
+| `COMANDO_INYECCION` | `exec`, `system`, `shell_exec`, `proc_open`, comillas invertidas, `Process::run` con cadena |
+| `CODIGO_EJECUCION` | `eval`, `assert` con cadena, `preg_replace /e`, `call_user_func` y llamadas/`new` con nombre controlado por el usuario |
+| `DESERIALIZACION_INSEGURA` | `unserialize()` sin `allowed_classes` |
+| `INCLUSION_FICHEROS` | `include/require`, `render()`, `view()` con ruta del usuario |
+| `RUTA_TRAVERSAL` | Funciones de ficheros, `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario |
+| `SSRF` | `Http::get()`, `curl` y clientes HTTP con URL del usuario |
+| `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
+| `XSS_SALIDA` | `echo/print` de datos del usuario; en CakePHP, cualquier salida de plantilla sin `h()` |
+| `XSS_BLADE` | `{!! !!}` en Blade |
+| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `create/fill/update($request->all())`, `forceFill`, `$_accessible['*' => true]`, `patchEntity` sin `fields` |
+| `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y salts escritos en el código |
+| `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid` para tokens, cifrados ECB/DES/RC4, `mcrypt` |
+| `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `debug`, `phpinfo` |
+| `CONFIG_LARAVEL` | `APP_DEBUG`, `APP_KEY`, `.env` en git, exclusiones de CSRF, CORS, cookies de sesión, paquetes de depuración en producción |
+| `CONFIG_CAKEPHP` | `debug`, `Security.salt`, middleware CSRF/cabeceras/HTTPS, `app_local.php` y `.env` en git, `debug_kit` en producción |
+| `EXPOSICION_PUBLICA` | `.env`, `.git`, volcados SQL, copias de seguridad, logs y claves dentro de `public/` o `webroot/` |
+| `DEPENDENCIA_VULNERABLE` | Paquetes de `composer.lock` con avisos de seguridad publicados (los de `require-dev` bajan un nivel) |
+
+## Limitaciones
+
+- El seguimiento de la entrada del usuario se limita a cada función o método: no sigue los datos entre
+  métodos ni entre clases. Un dato que pasa a un servicio se pierde de vista.
+- No hace análisis dinámico. Está previsto para una segunda fase.
+- Es una ayuda para la revisión: no sustituye una auditoría manual ni un pentest.
+
+## Desarrollo
+
+```bash
+php tests/ejecutar.php
+```
+
+Los proyectos de `tests/fixtures` contienen vulnerabilidades a propósito. En sus ficheros PHP, una
+línea con el comentario `// seguro` no debe generar hallazgos, y cualquier otra línea con un
+comentario `// ...` debe generar al menos uno.
+
+Flujo de ramas: `main` (estable) ← `develop` ← `feat/*` y `fix/*`.

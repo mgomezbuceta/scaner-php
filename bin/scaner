@@ -1,0 +1,21 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+if (PHP_VERSION_ID < 80300) {
+    fwrite(STDERR, "scaner-php necesita PHP 8.3 o superior (actual: " . PHP_VERSION . ")\n");
+    exit(2);
+}
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+if (!class_exists(\ScanerPhp\Aplicacion::class)) {
+    fwrite(STDERR, "No se encuentra vendor/autoload.php. Ejecuta: composer install\n");
+    exit(2);
+}
+
+exit((new \ScanerPhp\Aplicacion())->ejecutar($argv));

@@ -1,0 +1,260 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp;
+
+use ScanerPhp\Analisis\AnalizadorCodigo;
+use ScanerPhp\Informe\InformeConsola;
+use ScanerPhp\Informe\InformeJson;
+use ScanerPhp\Informe\Resultado;
+use ScanerPhp\Nucleo\Baseline;
+use ScanerPhp\Nucleo\ExploradorArchivos;
+use ScanerPhp\Nucleo\Hallazgo;
+use ScanerPhp\Nucleo\Proyecto;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoFramework;
+use ScanerPhp\Reglas\Registro;
+
+final class Aplicacion
+{
+    public const VERSION = '0.1.0';
+
+    public const SALIDA_OK = 0;
+    public const SALIDA_HALLAZGOS = 1;
+    public const SALIDA_ERROR = 2;
+
+    private const OPCIONES_VALOR = ['formato', 'salida', 'umbral', 'minima', 'baseline', 'excluir', 'reglas', 'omitir-reglas'];
+    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'sin-red', 'incluir-tests', 'sin-color', 'ayuda', 'version'];
+
+    /** @param list<string> $argv */
+    public function ejecutar(array $argv): int
+    {
+        try {
+            [$comando, $posicionales, $opciones] = $this->parsear(array_slice($argv, 1));
+            if (isset($opciones['version'])) {
+                fwrite(STDOUT, 'scaner-php ' . self::VERSION . "\n");
+                return self::SALIDA_OK;
+            }
+            return match ($comando) {
+                'analizar' => $this->analizar($posicionales[0] ?? '.', $opciones),
+                'reglas' => $this->listarReglas(),
+                null, 'ayuda' => $this->ayuda(),
+                default => throw new \InvalidArgumentException("Comando desconocido: {$comando}"),
+            };
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "Error: {$e->getMessage()}\n");
+            if (getenv('SCANER_DEBUG')) {
+                fwrite(STDERR, $e->getTraceAsString() . "\n");
+            }
+            return self::SALIDA_ERROR;
+        }
+    }
+
+    /** @param array<string,string|true> $opciones */
+    private function analizar(string $ruta, array $opciones): int
+    {
+        $inicio = microtime(true);
+        $proyecto = Proyecto::detectar($ruta);
+        $avisos = [];
+        if ($proyecto->framework === TipoFramework::DESCONOCIDO) {
+            $avisos[] = 'No se ha detectado Laravel ni CakePHP: solo se aplican las reglas genéricas.';
+        } elseif (!$proyecto->versionSoportada()) {
+            $avisos[] = "Versión {$proyecto->framework->value} {$proyecto->versionFramework} fuera del rango probado (Laravel 11-13, CakePHP 4-5).";
+        }
+
+        $filtroReglas = $this->lista($opciones['reglas'] ?? null);
+        $omitidas = $this->lista($opciones['omitir-reglas'] ?? null);
+        $activa = fn (string $id) => ($filtroReglas === [] || in_array($id, $filtroReglas, true)) && !in_array($id, $omitidas, true);
+
+        // 1. Reglas de código
+        $reglasCodigo = array_values(array_filter(Registro::reglasCodigo(), fn ($r) => $activa($r->id())));
+        $analizador = new AnalizadorCodigo($proyecto, $reglasCodigo);
+        $explorador = new ExploradorArchivos($proyecto->ruta, isset($opciones['incluir-tests']), $this->lista($opciones['excluir'] ?? null));
+        $hallazgos = [];
+        if ($reglasCodigo !== []) {
+            foreach ($explorador->ficheros() as $fichero) {
+                array_push($hallazgos, ...$analizador->analizarFichero($fichero));
+            }
+        }
+        foreach ($analizador->errores as $error) {
+            $avisos[] = "No se pudo analizar {$error}";
+        }
+
+        // 2. Reglas de proyecto
+        foreach (Registro::reglasProyecto(!isset($opciones['sin-red'])) as $regla) {
+            if (!$activa($regla->id())) {
+                continue;
+            }
+            array_push($hallazgos, ...$regla->analizar($proyecto));
+            if ($regla instanceof Reglas\Proyecto\Dependencias) {
+                array_push($avisos, ...$regla->avisos);
+            }
+        }
+        $hallazgos = $this->deduplicar($hallazgos);
+
+        // 3. Baseline
+        $baseline = new Baseline(is_string($opciones['baseline'] ?? null) ? $opciones['baseline'] : Baseline::rutaPorDefecto($proyecto->ruta));
+        if (isset($opciones['generar-baseline'])) {
+            $baseline->guardar($hallazgos, $proyecto->ruta);
+            fwrite(STDERR, sprintf("Baseline guardada con %d hallazgos en %s\n", count($hallazgos), $baseline->fichero));
+            return self::SALIDA_OK;
+        }
+        $ocultosBaseline = 0;
+        if (!isset($opciones['sin-baseline']) && $baseline->existe()) {
+            $antes = count($hallazgos);
+            $hallazgos = array_values(array_filter($hallazgos, fn (Hallazgo $h) => !$baseline->contiene($h)));
+            $ocultosBaseline = $antes - count($hallazgos);
+        }
+
+        // 4. Severidad mínima a mostrar
+        $minima = Severidad::desdeTexto((string) ($opciones['minima'] ?? 'baja'));
+        $antes = count($hallazgos);
+        $hallazgos = array_values(array_filter($hallazgos, fn (Hallazgo $h) => $h->severidad->value >= $minima->value));
+        $ocultosSeveridad = $antes - count($hallazgos);
+
+        $resultado = new Resultado($proyecto, $hallazgos, $analizador->analizados, $ocultosBaseline, $ocultosSeveridad, $avisos, microtime(true) - $inicio);
+
+        // 5. Informe
+        $formato = (string) ($opciones['formato'] ?? 'consola');
+        $destino = is_string($opciones['salida'] ?? null) ? $opciones['salida'] : null;
+        $informe = match ($formato) {
+            'json' => (new InformeJson())->generar($resultado),
+            'consola' => (new InformeConsola($destino === null && !isset($opciones['sin-color']) && $this->soportaColor()))->generar($resultado),
+            default => throw new \InvalidArgumentException("Formato desconocido: {$formato} (usa consola o json)"),
+        };
+        if ($destino !== null) {
+            file_put_contents($destino, $informe);
+            fwrite(STDERR, "Informe guardado en {$destino}\n");
+        } else {
+            fwrite(STDOUT, $informe);
+        }
+
+        $umbral = Severidad::desdeTexto((string) ($opciones['umbral'] ?? 'alta'));
+        foreach ($hallazgos as $h) {
+            if ($h->severidad->value >= $umbral->value) {
+                return self::SALIDA_HALLAZGOS;
+            }
+        }
+        return self::SALIDA_OK;
+    }
+
+    /**
+     * @param list<Hallazgo> $hallazgos
+     * @return list<Hallazgo>
+     */
+    private function deduplicar(array $hallazgos): array
+    {
+        $unicos = [];
+        foreach ($hallazgos as $h) {
+            $clave = $h->regla . '|' . $h->fichero . '|' . $h->linea . '|' . $h->descripcion;
+            if (!isset($unicos[$clave]) || $h->severidad->value > $unicos[$clave]->severidad->value) {
+                $unicos[$clave] = $h;
+            }
+        }
+        return array_values($unicos);
+    }
+
+    private function listarReglas(): int
+    {
+        fwrite(STDOUT, "Reglas de código:\n");
+        foreach (Registro::reglasCodigo() as $regla) {
+            fwrite(STDOUT, sprintf("  %-26s %s\n", $regla->id(), $regla->titulo()));
+        }
+        fwrite(STDOUT, "\nReglas de proyecto:\n");
+        foreach (Registro::reglasProyecto(false) as $regla) {
+            fwrite(STDOUT, sprintf("  %-26s %s\n", $regla->id(), $regla->titulo()));
+        }
+        return self::SALIDA_OK;
+    }
+
+    private function ayuda(): int
+    {
+        fwrite(STDOUT, <<<TXT
+        scaner-php {$this->version()} — detector de vulnerabilidades para Laravel 11-13 y CakePHP 4-5
+
+        Uso:
+          scaner analizar <ruta-proyecto> [opciones]
+          scaner reglas
+
+        Opciones:
+          --formato=consola|json     Formato del informe (por defecto: consola)
+          --salida=FICHERO           Guarda el informe en un fichero
+          --minima=SEVERIDAD         Oculta hallazgos por debajo (baja|media|alta|critica; por defecto: baja)
+          --umbral=SEVERIDAD         Devuelve código 1 si hay hallazgos de esta severidad o mayor (por defecto: alta)
+          --generar-baseline         Guarda los hallazgos actuales como aceptados y no vuelve a mostrarlos
+          --sin-baseline             Muestra también los hallazgos de la baseline
+          --baseline=FICHERO         Ruta de la baseline (por defecto: ~/.config/scaner-php/baselines/)
+          --reglas=ID,ID             Ejecuta solo estas reglas
+          --omitir-reglas=ID,ID      No ejecuta estas reglas
+          --excluir=dir,dir          Directorios adicionales a excluir (relativos al proyecto)
+          --incluir-tests            Analiza también tests/
+          --sin-red                  No consulta la API de avisos de seguridad de Packagist
+          --sin-color                Desactiva los colores
+
+        Códigos de salida: 0 sin hallazgos ≥ umbral · 1 hay hallazgos ≥ umbral · 2 error
+
+        TXT);
+        return self::SALIDA_OK;
+    }
+
+    private function version(): string
+    {
+        return self::VERSION;
+    }
+
+    /**
+     * @param list<string> $argumentos
+     * @return array{0:?string,1:list<string>,2:array<string,string|true>}
+     */
+    private function parsear(array $argumentos): array
+    {
+        $comando = null;
+        $posicionales = [];
+        $opciones = [];
+        foreach ($argumentos as $argumento) {
+            if (in_array($argumento, ['-h', '--help'], true)) {
+                $opciones['ayuda'] = true;
+                $comando = 'ayuda';
+                continue;
+            }
+            if (in_array($argumento, ['-V', '--version'], true)) {
+                $opciones['version'] = true;
+                continue;
+            }
+            if (str_starts_with($argumento, '--')) {
+                [$nombre, $valor] = array_pad(explode('=', substr($argumento, 2), 2), 2, null);
+                if (in_array($nombre, self::OPCIONES_BANDERA, true)) {
+                    $opciones[$nombre] = true;
+                } elseif (in_array($nombre, self::OPCIONES_VALOR, true)) {
+                    if ($valor === null || $valor === '') {
+                        throw new \InvalidArgumentException("La opción --{$nombre} necesita un valor (--{$nombre}=...)");
+                    }
+                    $opciones[$nombre] = $valor;
+                } else {
+                    throw new \InvalidArgumentException("Opción desconocida: --{$nombre}");
+                }
+                continue;
+            }
+            if ($comando === null) {
+                $comando = $argumento;
+            } else {
+                $posicionales[] = $argumento;
+            }
+        }
+        if (isset($opciones['ayuda'])) {
+            $comando = 'ayuda';
+        }
+        return [$comando, $posicionales, $opciones];
+    }
+
+    /** @return list<string> */
+    private function lista(string|true|null $valor): array
+    {
+        return is_string($valor) ? array_values(array_filter(array_map('trim', explode(',', $valor)))) : [];
+    }
+
+    private function soportaColor(): bool
+    {
+        return getenv('NO_COLOR') === false && stream_isatty(STDOUT);
+    }
+}

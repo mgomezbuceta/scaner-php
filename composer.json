@@ -1,0 +1,16 @@
+{
+    "name": "mgomezbuceta/scaner-php",
+    "description": "Detector de vulnerabilidades para proyectos Laravel (11-13) y CakePHP (4-5)",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.3",
+        "nikic/php-parser": "^5.0",
+        "composer/semver": "^3.4"
+    },
+    "autoload": {
+        "psr-4": { "ScanerPhp\\": "src/" }
+    },
+    "bin": ["bin/scaner"],
+    "config": { "sort-packages": true }
+}

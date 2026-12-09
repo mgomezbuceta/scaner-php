@@ -1,0 +1,205 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Reglas\Codigo;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use ScanerPhp\Analisis\Contexto;
+use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Reglas\ReglaBase;
+
+final class InyeccionSql extends ReglaBase
+{
+    /** Métodos del query builder de Laravel que insertan SQL literal. */
+    private const METODOS_RAW = [
+        'whereraw', 'orwhereraw', 'havingraw', 'orhavingraw', 'orderbyraw', 'selectraw',
+        'groupbyraw', 'fromraw', 'joinraw', 'raw',
+    ];
+
+    /** DB::xxx() que ejecutan SQL sin el builder. */
+    private const ESTATICOS_DB = [
+        'raw', 'select', 'selectone', 'selectresultsets', 'insert', 'update', 'delete',
+        'statement', 'unprepared', 'affectingstatement', 'scalar', 'cursor',
+    ];
+
+    /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
+    private const METODOS_CONEXION = ['execute', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
+
+    /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
+    private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
+
+    /** Métodos de Laravel donde un argumento se usa como identificador (columna). */
+    private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby'];
+
+    /** Funciones nativas de bases de datos. */
+    private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0];
+
+    public function id(): string
+    {
+        return 'SQL_INYECCION';
+    }
+
+    public function titulo(): string
+    {
+        return 'Posible inyección SQL';
+    }
+
+    public function inspeccionar(Node $nodo, Contexto $ctx): void
+    {
+        // DB::raw(), DB::select(), DB::statement()...
+        if ($this->claseEstatica($nodo) === 'db' && in_array($this->metodo($nodo), self::ESTATICOS_DB, true)) {
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), 'DB::' . ($nodo->name instanceof Node\Identifier ? $nodo->name->toString() : '') . '()');
+            return;
+        }
+
+        $funcion = $this->funcion($nodo);
+        if ($funcion !== null && isset(self::FUNCIONES[$funcion])) {
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, self::FUNCIONES[$funcion]), $funcion . '()');
+            return;
+        }
+
+        if (!$nodo instanceof Expr\MethodCall && !$nodo instanceof Expr\NullsafeMethodCall) {
+            return;
+        }
+        $metodo = $this->metodo($nodo) ?? '';
+
+        if (in_array($metodo, self::METODOS_RAW, true)) {
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), "->{$this->nombreOriginal($nodo)}()");
+            return;
+        }
+
+        if (in_array($metodo, self::METODOS_CONEXION, true)) {
+            $sql = $this->arg($nodo, 0);
+            // $query->execute() / $tabla->query() sin argumentos o con arrays de parámetros no son SQL.
+            if ($sql !== null && $this->pareceSql($ctx, $sql) && !$ctx->clasificador->esObjetoRequest($nodo->var)) {
+                $this->evaluarSql($ctx, $nodo, $sql, "->{$this->nombreOriginal($nodo)}()");
+            }
+            return;
+        }
+
+        if ($ctx->proyecto->esCake() && in_array($metodo, self::METODOS_CAKE, true)) {
+            foreach ($this->args($nodo) as $arg) {
+                $this->evaluarCondicionCake($ctx, $nodo, $arg, "->{$this->nombreOriginal($nodo)}()");
+            }
+            return;
+        }
+
+        if ($ctx->proyecto->esCake() && $metodo === 'find') {
+            $opciones = $this->arg($nodo, 1);
+            if ($opciones instanceof Expr\Array_) {
+                foreach ($opciones->items as $item) {
+                    if ($item?->key instanceof Node\Scalar\String_ && in_array($item->key->value, ['conditions', 'order', 'group', 'fields', 'having'], true)) {
+                        $this->evaluarCondicionCake($ctx, $nodo, $item->value, "find('{$item->key->value}')");
+                    }
+                }
+            }
+            return;
+        }
+
+        if ($ctx->proyecto->esLaravel() && in_array($metodo, self::METODOS_IDENTIFICADOR, true)) {
+            $columna = $this->arg($nodo, 0);
+            if ($ctx->nivel($columna) === Nivel::CONTAMINADO) {
+                $ctx->reportar(
+                    $this,
+                    Severidad::MEDIA,
+                    $nodo,
+                    "El nombre de columna de ->{$metodo}() procede de la entrada del usuario. Los identificadores no se pueden enlazar como parámetros.",
+                    'Valida la columna contra una lista blanca fija (in_array con strict) antes de pasarla al builder.'
+                );
+            }
+        }
+    }
+
+    private function nombreOriginal(Node $nodo): string
+    {
+        return ($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall) && $nodo->name instanceof Node\Identifier
+            ? $nodo->name->toString()
+            : '';
+    }
+
+    /**
+     * ->execute()/->query() son nombres muy genéricos: solo se evalúan cuando el argumento
+     * tiene forma de cadena construida (concatenación, interpolación, sprintf o variable concatenada).
+     */
+    private function pareceSql(Contexto $ctx, Expr $arg): bool
+    {
+        if ($arg instanceof Expr\BinaryOp\Concat || $arg instanceof Node\Scalar\InterpolatedString) {
+            return true;
+        }
+        if ($arg instanceof Expr\FuncCall && in_array($this->funcion($arg), ['sprintf', 'vsprintf', 'str_replace', 'implode', 'strtr'], true)) {
+            return true;
+        }
+        return $arg instanceof Expr\Variable && $ctx->nivel($arg) === Nivel::DINAMICO;
+    }
+
+    private function evaluarSql(Contexto $ctx, Node $nodo, ?Expr $sql, string $donde): void
+    {
+        $nivel = $ctx->nivel($sql);
+        if ($nivel === Nivel::CONTAMINADO) {
+            $ctx->reportar(
+                $this,
+                Severidad::CRITICA,
+                $nodo,
+                "Se construye SQL en {$donde} con datos procedentes de la petición del usuario.",
+                'Usa consultas parametrizadas: placeholders (?) o bindings con nombre, o el query builder sin métodos *Raw.'
+            );
+        } elseif ($nivel === Nivel::DINAMICO) {
+            $ctx->reportar(
+                $this,
+                Severidad::MEDIA,
+                $nodo,
+                "Se construye SQL dinámicamente (concatenación/interpolación) en {$donde}.",
+                'Verifica el origen de cada variable y sustitúyelas por bindings. Si son identificadores, usa una lista blanca.'
+            );
+        }
+    }
+
+    /** En CakePHP, los strings y las claves de array de las condiciones se interpretan como SQL. */
+    private function evaluarCondicionCake(Contexto $ctx, Node $nodo, ?Expr $condicion, string $donde): void
+    {
+        if ($condicion === null || $condicion instanceof Expr\Closure || $condicion instanceof Expr\ArrowFunction) {
+            return;
+        }
+        if ($condicion instanceof Expr\Array_) {
+            foreach ($condicion->items as $item) {
+                if ($item === null) {
+                    continue;
+                }
+                if ($item->key === null) {
+                    // Elemento sin clave: es un fragmento SQL literal ('campo = 1') o una sub-condición.
+                    $this->evaluarCondicionCake($ctx, $nodo, $item->value, $donde);
+                } elseif ($item->key instanceof Node\Scalar\String_ && in_array(strtoupper(trim($item->key->value)), ['OR', 'AND', 'NOT'], true)) {
+                    $this->evaluarCondicionCake($ctx, $nodo, $item->value, $donde);
+                } else {
+                    // La clave ('campo LIKE', 'campo >') se inserta tal cual en el SQL; el valor se enlaza.
+                    $this->evaluarSql($ctx, $nodo, $item->key, $donde . ' (clave de condición)');
+                }
+            }
+            return;
+        }
+        if ($condicion instanceof Expr\Ternary) {
+            $this->evaluarCondicionCake($ctx, $nodo, $condicion->if ?? $condicion->cond, $donde);
+            $this->evaluarCondicionCake($ctx, $nodo, $condicion->else, $donde);
+            return;
+        }
+        if ($condicion instanceof Expr\Variable || $condicion instanceof Expr\MethodCall || $condicion instanceof Expr\PropertyFetch
+            || $condicion instanceof Expr\FuncCall || $condicion instanceof Expr\ArrayDimFetch) {
+            $escalar = $ctx->nivel($condicion);
+            // Un string construido (p. ej. $sql = "campo = $x") se evalúa como SQL.
+            if ($condicion instanceof Expr\Variable && $escalar === Nivel::DINAMICO) {
+                $this->evaluarSql($ctx, $nodo, $condicion, $donde);
+                return;
+            }
+            // Un array cuyas claves controla el usuario (p. ej. where($this->request->getQuery())).
+            if ($ctx->clasificador->nivelClaves($condicion) === Nivel::CONTAMINADO) {
+                $ctx->reportar($this, Severidad::CRITICA, $nodo,
+                    "Las claves de la condición de {$donde} proceden de la petición del usuario: en CakePHP las claves se insertan tal cual en el SQL.",
+                    'Construye el array de condiciones con claves fijas y usa los datos solo como valores.');
+            }
+            return;
+        }
+        $this->evaluarSql($ctx, $nodo, $condicion, $donde);
+    }
+}

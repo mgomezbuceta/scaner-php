@@ -1,0 +1,61 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Reglas\Proyecto;
+
+use ScanerPhp\Nucleo\Hallazgo;
+use ScanerPhp\Nucleo\Proyecto;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Reglas\ReglaProyecto;
+
+abstract class ReglaProyectoBase implements ReglaProyecto
+{
+    /** @var list<Hallazgo> */
+    protected array $hallazgos = [];
+    protected Proyecto $proyecto;
+
+    public function analizar(Proyecto $proyecto): array
+    {
+        $this->proyecto = $proyecto;
+        $this->hallazgos = [];
+        $this->revisar();
+        return $this->hallazgos;
+    }
+
+    abstract protected function revisar(): void;
+
+    protected function reportar(Severidad $severidad, string $fichero, int $linea, string $descripcion, string $recomendacion, ?string $fragmento = null): void
+    {
+        if ($fragmento === null && $linea > 0) {
+            $lineas = preg_split('/\R/', $this->proyecto->leer($fichero) ?? '') ?: [];
+            $fragmento = trim($lineas[$linea - 1] ?? '');
+        }
+        $this->hallazgos[] = new Hallazgo($this->id(), $this->titulo(), $severidad, $fichero, $linea, $descripcion, $recomendacion, (string) $fragmento);
+    }
+
+    /** Línea (1-based) de la primera coincidencia de una expresión regular, o 0. */
+    protected function lineaDe(string $contenido, string $patron): int
+    {
+        if (preg_match($patron, $contenido, $m, PREG_OFFSET_CAPTURE)) {
+            return substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
+        }
+        return 0;
+    }
+
+    /** Lee un fichero .env en un array clave => valor (sin comillas). */
+    protected function leerEnv(string $relativa): ?array
+    {
+        $contenido = $this->proyecto->leer($relativa);
+        if ($contenido === null) {
+            return null;
+        }
+        $valores = [];
+        foreach (preg_split('/\R/', $contenido) ?: [] as $i => $linea) {
+            if (preg_match('/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$/', $linea, $m)) {
+                $valor = trim(preg_replace('/\s+#.*$/', '', $m[2]) ?? '');
+                $valores[$m[1]] = ['valor' => trim($valor, "\"'"), 'linea' => $i + 1];
+            }
+        }
+        return $valores;
+    }
+}

@@ -1,0 +1,105 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Analisis;
+
+use PhpParser\Node;
+use ScanerPhp\Nucleo\Hallazgo;
+use ScanerPhp\Nucleo\Proyecto;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Reglas\ReglaCodigo;
+
+/** Estado del análisis de un fichero, compartido por todas las reglas de código. */
+final class Contexto
+{
+    /** @var list<Hallazgo> */
+    private array $hallazgos = [];
+    /** @var list<string> */
+    private array $lineas;
+    /** @var list<array{nombre:string,padre:?string}> */
+    private array $clases = [];
+
+    public readonly Alcances $alcances;
+    public readonly Clasificador $clasificador;
+
+    public function __construct(
+        public readonly Proyecto $proyecto,
+        public readonly string $fichero,
+        string $codigo,
+    ) {
+        $this->lineas = preg_split('/\R/', $codigo) ?: [];
+        $this->alcances = new Alcances();
+        $this->clasificador = new Clasificador($this->alcances);
+    }
+
+    public function esPlantilla(): bool
+    {
+        if ($this->proyecto->esCake()) {
+            return str_starts_with($this->fichero, 'templates/') || str_contains($this->fichero, '/templates/');
+        }
+        return false;
+    }
+
+    public function entrarClase(string $nombre, ?string $padre): void
+    {
+        $this->clases[] = ['nombre' => $nombre, 'padre' => $padre];
+    }
+
+    public function salirClase(): void
+    {
+        array_pop($this->clases);
+    }
+
+    public function claseActual(): ?string
+    {
+        return $this->clases === [] ? null : $this->clases[array_key_last($this->clases)]['nombre'];
+    }
+
+    public function padreActual(): ?string
+    {
+        return $this->clases === [] ? null : $this->clases[array_key_last($this->clases)]['padre'];
+    }
+
+    public function enControlador(): bool
+    {
+        $clase = $this->claseActual();
+        return $clase !== null && str_ends_with($clase, 'Controller');
+    }
+
+    public function nivel(?Node $nodo, array $saneadores = []): Nivel
+    {
+        return $this->clasificador->nivel($nodo, $saneadores);
+    }
+
+    public function fragmento(int $linea): string
+    {
+        $texto = trim($this->lineas[$linea - 1] ?? '');
+        return mb_strlen($texto) > 180 ? mb_substr($texto, 0, 177) . '...' : $texto;
+    }
+
+    public function reportar(
+        ReglaCodigo $regla,
+        Severidad $severidad,
+        Node|int $ubicacion,
+        string $descripcion,
+        string $recomendacion,
+    ): void {
+        $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
+        $this->hallazgos[] = new Hallazgo(
+            $regla->id(),
+            $regla->titulo(),
+            $severidad,
+            $this->fichero,
+            $linea,
+            $descripcion,
+            $recomendacion,
+            $this->fragmento($linea),
+        );
+    }
+
+    /** @return list<Hallazgo> */
+    public function hallazgos(): array
+    {
+        return $this->hallazgos;
+    }
+}

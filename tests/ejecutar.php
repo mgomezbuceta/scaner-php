@@ -1,0 +1,110 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Pruebas de regresión sobre los proyectos vulnerables de tests/fixtures.
+ * Convención en los fixtures PHP: una línea con comentario "// seguro" no debe generar hallazgos;
+ * cualquier otra línea con comentario "// ..." debe generar al menos uno.
+ */
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$fallos = 0;
+$comprobaciones = 0;
+
+function analizar(string $ruta): array
+{
+    $tmp = tempnam(sys_get_temp_dir(), 'scaner');
+    $app = new ScanerPhp\Aplicacion();
+    $app->ejecutar(['scaner', 'analizar', $ruta, '--formato=json', '--sin-red', '--sin-baseline', "--salida={$tmp}"]);
+    $datos = json_decode((string) file_get_contents($tmp), true);
+    unlink($tmp);
+    return $datos['hallazgos'];
+}
+
+function comprobar(bool $condicion, string $mensaje): void
+{
+    global $fallos, $comprobaciones;
+    $comprobaciones++;
+    if (!$condicion) {
+        $fallos++;
+        fwrite(STDOUT, "  ✘ {$mensaje}\n");
+    }
+}
+
+/** @param list<array{0:string,1:string,2?:int}> $esperados  [regla, fichero, linea?] */
+function verificar(string $proyecto, array $esperados): void
+{
+    $ruta = __DIR__ . "/fixtures/{$proyecto}";
+    fwrite(STDOUT, "▸ {$proyecto}\n");
+    $hallazgos = analizar($ruta);
+    $porLinea = [];
+    foreach ($hallazgos as $h) {
+        $porLinea[$h['fichero'] . ':' . $h['linea']][] = $h['regla'];
+    }
+
+    // Marcadores en comentarios
+    $iterador = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ruta, FilesystemIterator::SKIP_DOTS));
+    foreach ($iterador as $fichero) {
+        if (!str_ends_with($fichero->getFilename(), '.php') || str_ends_with($fichero->getFilename(), '.blade.php')) {
+            continue;
+        }
+        $relativa = ltrim(substr($fichero->getPathname(), strlen($ruta)), '/');
+        foreach (file($fichero->getPathname()) as $i => $linea) {
+            if (!preg_match('#//\s*(.+)$#', $linea, $m) || str_starts_with(trim($linea), '//')) {
+                continue;
+            }
+            $clave = $relativa . ':' . ($i + 1);
+            if (str_starts_with(trim($m[1]), 'seguro')) {
+                comprobar(!isset($porLinea[$clave]), "{$clave} debería ser seguro y tiene: " . implode(', ', $porLinea[$clave] ?? []));
+            } else {
+                comprobar(isset($porLinea[$clave]), "{$clave} debería tener hallazgo ({$m[1]})");
+            }
+        }
+    }
+
+    foreach ($esperados as $esperado) {
+        [$regla, $fichero] = $esperado;
+        $linea = $esperado[2] ?? null;
+        $encontrado = array_filter($hallazgos, fn ($h) => $h['regla'] === $regla && $h['fichero'] === $fichero && ($linea === null || $h['linea'] === $linea));
+        comprobar($encontrado !== [], "falta {$regla} en {$fichero}" . ($linea ? ":{$linea}" : ''));
+    }
+    fwrite(STDOUT, sprintf("  %d hallazgos\n", count($hallazgos)));
+}
+
+verificar('laravel', [
+    ['ASIGNACION_MASIVA', 'app/Models/Usuario.php', 6],
+    ['SECRETO_EN_CODIGO', 'app/Http/Controllers/InformeController.php'],
+    ['CONFIG_LARAVEL', '.env', 2],
+    ['CONFIG_LARAVEL', '.env', 3],
+    ['CONFIG_LARAVEL', '.gitignore'],
+    ['CONFIG_LARAVEL', 'bootstrap/app.php'],
+    ['CONFIG_LARAVEL', 'config/cors.php'],
+    ['CONFIG_LARAVEL', 'composer.json'],
+    ['EXPOSICION_PUBLICA', 'public/backup.sql'],
+    ['XSS_BLADE', 'resources/views/informe.blade.php', 2],
+    ['XSS_BLADE', 'resources/views/informe.blade.php', 3],
+]);
+
+verificar('cakephp', [
+    ['ASIGNACION_MASIVA', 'src/Model/Entity/User.php'],
+    ['CONFIG_CAKEPHP', 'config/app.php', 3],
+    ['CONFIG_CAKEPHP', 'config/app.php', 4],
+    ['CONFIG_CAKEPHP', 'src/Application.php'],
+    ['CONFIG_CAKEPHP', 'composer.json'],
+    ['SECRETO_EN_CODIGO', 'config/app.php', 5],
+    ['EXPOSICION_PUBLICA', 'webroot/.env'],
+    ['XSS_SALIDA', 'templates/Users/index.php', 2],
+    ['XSS_SALIDA', 'templates/Users/index.php', 4],
+    ['XSS_SALIDA', 'templates/Users/index.php', 7],
+]);
+
+// Plantilla: estas líneas no deben dar hallazgos
+$hallazgos = analizar(__DIR__ . '/fixtures/cakephp');
+foreach ([1, 3, 5, 8, 9, 11] as $linea) {
+    $hay = array_filter($hallazgos, fn ($h) => $h['fichero'] === 'templates/Users/index.php' && $h['linea'] === $linea);
+    comprobar($hay === [], "templates/Users/index.php:{$linea} debería ser seguro");
+}
+
+fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
+exit($fallos === 0 ? 0 : 1);
