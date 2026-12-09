@@ -213,6 +213,12 @@ final class Clasificador
 
             case $nodo instanceof Expr\StaticCall:
                 $clase = $nodo->class instanceof Node\Name ? strtolower($nodo->class->getLast()) : '';
+                $claseResuelta = $nodo->class instanceof Node\Name
+                    ? $nodo->class->getAttribute('resolvedName')
+                    : null;
+                $claseIndice = $claseResuelta instanceof Node\Name
+                    ? $claseResuelta->toString()
+                    : (in_array($clase, ['self', 'static'], true) ? ($this->claseActual ?? '') : $clase);
                 $metodo = $nodo->name instanceof Node\Identifier ? $nodo->name->toLowerString() : '';
                 if (in_array($clase, self::FACHADAS_ENTRADA, true) && in_array($metodo, self::METODOS_ENTRADA, true)) {
                     return Nivel::CONTAMINADO;
@@ -221,7 +227,7 @@ final class Clasificador
                     return $r($nodo->args[0] ?? null);
                 }
                 if ($clase !== '' && $metodo !== '') {
-                    $resumen = $this->nivelResumenMetodo($clase, $metodo, $nodo->args, $saneadores, $metodosThisSeguros);
+                    $resumen = $this->nivelResumenMetodo($claseIndice, $metodo, $nodo->args, $saneadores, $metodosThisSeguros);
                     if ($resumen !== null) {
                         return $resumen;
                     }
