@@ -70,11 +70,6 @@ final class Ssrf extends ReglaBase
         }
     }
 
-    /**
-     * Reconoce clientes por su clase real, no por el nombre de una variable como
-     * $client o $http. Se admiten llamadas encadenadas desde facades/factories
-     * y clientes construidos directamente en la expresión.
-     */
     /** Devuelve la clase real del cliente HTTP, resolviendo cadenas, tipos locales y propiedades tipadas. */
     private function claseClienteHttp(Node $nodo, Contexto $ctx): ?string
     {
