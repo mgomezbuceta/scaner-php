@@ -439,8 +439,36 @@ final class IndiceMetodos
             }
         }
 
-        $finder = new NodeFinder();
-        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Expr\Assign::class) as $asignacion) {
+        $visitador = new class extends \PhpParser\NodeVisitorAbstract {
+            private int $profundidadFunciones = 0;
+            /** @var list<Expr\Assign> */
+            public array $asignaciones = [];
+
+            public function enterNode(Node $nodo)
+            {
+                if ($nodo instanceof Node\FunctionLike) {
+                    $this->profundidadFunciones++;
+                    return null;
+                }
+                if ($this->profundidadFunciones === 0 && $nodo instanceof Expr\Assign) {
+                    $this->asignaciones[] = $nodo;
+                }
+                return null;
+            }
+
+            public function leaveNode(Node $nodo)
+            {
+                if ($nodo instanceof Node\FunctionLike) {
+                    $this->profundidadFunciones--;
+                }
+                return null;
+            }
+        };
+        $traverser = new NodeTraverser();
+        $traverser->addVisitor($visitador);
+        $traverser->traverse($metodo->stmts ?? []);
+
+        foreach ($visitador->asignaciones as $asignacion) {
             if (!$asignacion->var instanceof Expr\Variable || !is_string($asignacion->var->name)) {
                 continue;
             }
