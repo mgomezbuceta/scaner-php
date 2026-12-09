@@ -113,7 +113,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   closures ni autowiring, ni resuelve aliases dinámicos o despacho dinámico.
 - El flujo de control combina estados en `if/elseif/else`, `switch` y bucles
   (`while`, `do-while`, `for`, `foreach`). En bucles aplica el cuerpo repetidamente hasta estabilizar el estado abstracto, con un máximo de 32 pasadas; si no converge, ensancha el estado a contaminado para priorizar falsos positivos frente a falsos negativos. El análisis sigue sin modelar con precisión `break`, `continue`, `return` ni todas las rutas de salida.
-- Se combinan los efectos de asignaciones en ramas ternarias (también abreviadas), expresiones de coalescencia `??` y operadores lógicos de cortocircuito (`&&`, `||`, `and`, `or`), incluidas las expresiones anidadas. El estado taint
+- Se combinan los efectos de asignaciones en ramas ternarias (también abreviadas), expresiones `match`, coalescencia `??` y operadores lógicos de cortocircuito (`&&`, `||`, `and`, `or`), incluidas las expresiones anidadas. El estado taint
   de propiedades estáticas de instancia `$this->propiedad` se conserva entre métodos de la misma clase
   durante el recorrido del fichero, incluidas escrituras en offsets de arrays. No se modelan alias de
   objetos ni identidad de instancias: el estado se comparte de forma conservadora entre instancias
