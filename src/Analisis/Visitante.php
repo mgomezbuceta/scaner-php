@@ -302,11 +302,36 @@ final class Visitante extends NodeVisitorAbstract
             $indice = array_key_last($this->ramasIf);
             $marco = $this->ramasIf[$indice];
             $marco['ramas'][] = $this->contexto->alcances->capturar();
-            if (!$marco['tieneElse']) {
-                // La condición puede ser falsa: también existe el camino sin ejecutar ninguna rama.
-                $marco['ramas'][] = $marco['inicial'];
+
+            // Una rama que termina incondicionalmente no puede contaminar el estado
+            // que alcanza las instrucciones posteriores al if.
+            $ramasContinuables = [];
+            $indiceRama = 0;
+            if (!$this->sentenciasTerminan($nodo->stmts)) {
+                $ramasContinuables[] = $marco['ramas'][$indiceRama];
             }
-            $this->contexto->alcances->fusionar($marco['ramas']);
+            foreach ($nodo->elseifs as $elseif) {
+                $indiceRama++;
+                if (!$this->sentenciasTerminan($elseif->stmts)) {
+                    $ramasContinuables[] = $marco['ramas'][$indiceRama];
+                }
+            }
+            if ($nodo->else !== null) {
+                $indiceRama++;
+                if (!$this->sentenciasTerminan($nodo->else->stmts)) {
+                    $ramasContinuables[] = $marco['ramas'][$indiceRama];
+                }
+            } else {
+                // La condición puede ser falsa: también existe el camino sin rama.
+                $ramasContinuables[] = $marco['inicial'];
+            }
+
+            // Si todas las ramas terminan, el código posterior es inalcanzable.
+            // Conservamos el estado anterior en ese caso: es más seguro que inventar
+            // un estado vacío para código que el analizador todavía recorrerá.
+            $this->contexto->alcances->fusionar(
+                $ramasContinuables !== [] ? $ramasContinuables : $marco['ramas']
+            );
             array_pop($this->ramasIf);
         }
 
@@ -467,6 +492,35 @@ final class Visitante extends NodeVisitorAbstract
                 }
             }
         }
+    }
+
+    /**
+     * Indica si una secuencia termina siempre mediante return/throw o mediante
+     * un if completo cuyas ramas terminan. Es deliberadamente conservador:
+     * no intenta demostrar terminación de bucles, switches ni try/catch.
+     *
+     * @param list<Stmt> $sentencias
+     */
+    private function sentenciasTerminan(array $sentencias): bool
+    {
+        foreach ($sentencias as $sentencia) {
+            if ($sentencia instanceof Stmt\Return_ || $sentencia instanceof Stmt\Throw_) {
+                return true;
+            }
+
+            if ($sentencia instanceof Stmt\If_ && $sentencia->else !== null) {
+                $termina = $this->sentenciasTerminan($sentencia->stmts);
+                foreach ($sentencia->elseifs as $elseif) {
+                    $termina = $termina && $this->sentenciasTerminan($elseif->stmts);
+                }
+                $termina = $termina && $this->sentenciasTerminan($sentencia->else->stmts);
+                if ($termina) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function iniciarCasoSwitch(bool $esDefault): void
