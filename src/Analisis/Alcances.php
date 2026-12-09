@@ -110,7 +110,7 @@ final class Alcances
         foreach ($variables as $nombre => $niveles) {
             $unidas[$nombre] = count($niveles) === count($estados)
                 ? Nivel::max(...$niveles)
-                : Nivel::max(...$niveles, Nivel::DESCONOCIDO);
+                : Nivel::max(...array_merge($niveles, [Nivel::DESCONOCIDO]));
         }
         $clavesUnidas = [];
         foreach ($claves as $nombre => $niveles) {
