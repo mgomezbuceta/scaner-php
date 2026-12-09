@@ -19,7 +19,8 @@ final class Visitante extends NodeVisitorAbstract
      * @var list<array{
      *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>},
      *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>,
-     *   tieneElse:bool
+     *   tieneElse:bool,
+     *   condicion:?Node
      * }>
      */
     private array $ramasIf = [];
@@ -29,7 +30,8 @@ final class Visitante extends NodeVisitorAbstract
      *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>},
      *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>,
      *   tieneDefault:bool,
-     *   tieneCaso:bool
+     *   tieneCaso:bool,
+     *   condicion:?Node
      * }>
      */
     private array $ramasSwitch = [];
@@ -49,6 +51,7 @@ final class Visitante extends NodeVisitorAbstract
                 'ramas' => [],
                 'tieneDefault' => false,
                 'tieneCaso' => false,
+                'condicion' => $nodo->cond,
             ];
         } elseif ($nodo instanceof Stmt\Case_) {
             $this->iniciarCasoSwitch($nodo->cond === null);
@@ -59,9 +62,16 @@ final class Visitante extends NodeVisitorAbstract
                 'inicial' => $alcances->capturar(),
                 'ramas' => [],
                 'tieneElse' => false,
+                'condicion' => $nodo->cond,
             ];
-        } elseif ($nodo instanceof Stmt\ElseIf_ || $nodo instanceof Stmt\Else_) {
-            $this->iniciarRamaAlternativa($nodo instanceof Stmt\Else_);
+        } elseif ($nodo instanceof Stmt\ElseIf_) {
+            $this->iniciarRamaAlternativa(false);
+            $indice = array_key_last($this->ramasIf);
+            $this->ramasIf[$indice]['condicion'] = $nodo->cond;
+        } elseif ($nodo instanceof Stmt\Else_) {
+            $this->iniciarRamaAlternativa(true);
+            $indice = array_key_last($this->ramasIf);
+            $this->ramasIf[$indice]['condicion'] = null;
         }
 
         if ($nodo instanceof Stmt\ClassLike) {
@@ -109,6 +119,22 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
+        if ($this->ramasIf !== []) {
+            $indice = array_key_last($this->ramasIf);
+            if ($this->ramasIf[$indice]['condicion'] === $nodo) {
+                // Las asignaciones dentro de la condición ocurren en todos los caminos.
+                $this->ramasIf[$indice]['inicial'] = $this->contexto->alcances->capturar();
+                $this->ramasIf[$indice]['condicion'] = null;
+            }
+        }
+        if ($this->ramasSwitch !== []) {
+            $indice = array_key_last($this->ramasSwitch);
+            if ($this->ramasSwitch[$indice]['condicion'] === $nodo) {
+                $this->ramasSwitch[$indice]['inicial'] = $this->contexto->alcances->capturar();
+                $this->ramasSwitch[$indice]['condicion'] = null;
+            }
+        }
+
         if ($nodo instanceof Stmt\Switch_ && $this->ramasSwitch !== []) {
             $indice = array_key_last($this->ramasSwitch);
             $marco = $this->ramasSwitch[$indice];
@@ -158,7 +184,8 @@ final class Visitante extends NodeVisitorAbstract
             $marco['ramas'][] = $anterior;
             $this->contexto->alcances->fusionar([$marco['inicial'], $anterior]);
         } else {
-            $this->contexto->alcances->restaurar($marco['inicial']);
+            // El estado actual ya incluye los efectos de evaluar la expresión del switch.
+            $marco['inicial'] = $this->contexto->alcances->capturar();
         }
         $marco['tieneCaso'] = true;
         if ($esDefault) {
