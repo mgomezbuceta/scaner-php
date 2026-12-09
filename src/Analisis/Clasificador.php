@@ -58,8 +58,35 @@ final class Clasificador
     /** Clases fachada cuyos métodos estáticos devuelven entrada del usuario. */
     private const FACHADAS_ENTRADA = ['request', 'input'];
 
-    public function __construct(private readonly Alcances $alcances)
+    private ?IndiceMetodos $indiceMetodos;
+    private ?string $claseActual = null;
+
+    public function __construct(private readonly Alcances $alcances, ?IndiceMetodos $indiceMetodos = null)
     {
+        $this->indiceMetodos = $indiceMetodos;
+    }
+
+    public function establecerClaseActual(?string $clase): void
+    {
+        $this->claseActual = $clase;
+    }
+
+    private function nivelResumenMetodo(string $clase, string $metodo, array $argumentos, array $saneadores, bool $metodosThisSeguros): ?Nivel
+    {
+        $resumen = $this->indiceMetodos?->obtener($clase, $metodo);
+        if ($resumen === null) {
+            return null;
+        }
+        if ($resumen['fuente']) {
+            return Nivel::CONTAMINADO;
+        }
+        $niveles = [];
+        foreach ($resumen['parametros'] as $indice) {
+            if (isset($argumentos[$indice])) {
+                $niveles[] = $this->nivel($argumentos[$indice]->value, $saneadores, $metodosThisSeguros);
+            }
+        }
+        return $niveles === [] ? Nivel::DESCONOCIDO : Nivel::max(...$niveles);
     }
 
     /**
@@ -193,6 +220,12 @@ final class Clasificador
                 if ($clase === 'db' && $metodo === 'raw') {
                     return $r($nodo->args[0] ?? null);
                 }
+                if ($clase !== '' && $metodo !== '') {
+                    $resumen = $this->nivelResumenMetodo($clase, $metodo, $nodo->args, $saneadores, $metodosThisSeguros);
+                    if ($resumen !== null) {
+                        return $resumen;
+                    }
+                }
                 return Nivel::DESCONOCIDO;
 
             case $nodo instanceof Expr\FuncCall:
@@ -287,6 +320,12 @@ final class Clasificador
     private function nivelLlamadaMetodo(Expr\MethodCall|Expr\NullsafeMethodCall $llamada, array $saneadores, bool $metodosThisSeguros): Nivel
     {
         $metodo = $llamada->name instanceof Node\Identifier ? $llamada->name->toLowerString() : '';
+        if ($this->esThis($llamada->var) && $this->claseActual !== null && $metodo !== '') {
+            $resumen = $this->nivelResumenMetodo($this->claseActual, $metodo, $llamada->args, $saneadores, $metodosThisSeguros);
+            if ($resumen !== null) {
+                return $resumen;
+            }
+        }
         if ($this->esObjetoRequest($llamada->var)) {
             if (in_array($metodo, ['getparam', 'getattribute', 'param'], true) && $this->argumentoLiteralEn($llamada, self::PARAMETROS_ROUTER)) {
                 return Nivel::SEGURO;
