@@ -1,7 +1,13 @@
 <?php
 declare(strict_types=1);
 
+use PhpParser\NodeFinder;
+use PhpParser\Node\Expr;
+use PhpParser\ParserFactory;
+use ScanerPhp\Analisis\Alcances;
+use ScanerPhp\Analisis\Clasificador;
 use ScanerPhp\Analisis\IndiceMetodos;
+use ScanerPhp\Analisis\Nivel;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\TipoFramework;
 
@@ -40,6 +46,11 @@ class ControladorIndice
     public function __construct(private ServicioIndice $servicio)
     {
     }
+
+    public function ejecutar($valor)
+    {
+        return $this->servicio->reenviar($valor);
+    }
 }
 PHP;
         if (file_put_contents($directorio . '/Servicio.php', $codigo) === false) {
@@ -53,10 +64,19 @@ PHP;
         $constante = $indice->obtener('ServicioIndice', 'devolverConstante');
         $tipoServicio = $indice->tipoPropiedad('ControladorIndice', 'servicio');
 
+        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
+        $llamada = (new NodeFinder())->findFirstInstanceOf($ast, Expr\\MethodCall::class);
+        $alcances = new Alcances();
+        $alcances->asignar('valor', Nivel::CONTAMINADO);
+        $clasificador = new Clasificador($alcances, $indice);
+        $clasificador->establecerClaseActual('ControladorIndice');
+        $nivelLlamada = $llamada === null ? Nivel::DESCONOCIDO : $clasificador->nivel($llamada);
+
         return $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
-            && $tipoServicio === 'ServicioIndice';
+            && $tipoServicio === 'ServicioIndice'
+            && $nivelLlamada === Nivel::CONTAMINADO;
     } finally {
         @unlink($directorio . '/Servicio.php');
         @rmdir($directorio);
