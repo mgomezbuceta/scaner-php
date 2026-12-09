@@ -44,6 +44,10 @@ final class Visitante extends NodeVisitorAbstract
     private array $ternarios = [];
     /** @var list<array{nodo:Expr\BinaryOp,base:?array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}}> */
     private array $expresionesRhsOpcional = [];
+    /** @var list<array{nodo:Expr\Match_,ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}>,condiciones:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>},tieneDefault:bool}> */
+    private array $ramasMatch = [];
+    /** @var list<array{nodo:Node\MatchArm,indiceMatch:int}> */
+    private array $brazosMatch = [];
 
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
@@ -60,6 +64,29 @@ final class Visitante extends NodeVisitorAbstract
 
         if ($nodo instanceof Expr\Ternary) {
             $this->ternarios[] = ['nodo' => $nodo, 'base' => $alcances->capturar(), 'ramas' => []];
+        }
+
+        if ($nodo instanceof Expr\Match_) {
+            $this->ramasMatch[] = [
+                'nodo' => $nodo,
+                'ramas' => [],
+                'condiciones' => $alcances->capturar(),
+                'tieneDefault' => false,
+            ];
+        } elseif ($nodo instanceof Node\MatchArm && $this->ramasMatch !== []) {
+            $indiceMatch = array_key_last($this->ramasMatch);
+            $alcances->restaurar($this->ramasMatch[$indiceMatch]['condiciones']);
+            $this->brazosMatch[] = ['nodo' => $nodo, 'indiceMatch' => $indiceMatch];
+        } elseif ($this->brazosMatch !== []) {
+            $indiceBrazo = array_key_last($this->brazosMatch);
+            $brazo = $this->brazosMatch[$indiceBrazo];
+            if ($brazo['nodo']->body === $nodo) {
+                // Los efectos de las condiciones de los brazos anteriores pueden llegar a este.
+                $estadoCondiciones = $alcances->capturar();
+                $indiceMatch = $brazo['indiceMatch'];
+                $alcances->fusionar([$this->ramasMatch[$indiceMatch]['condiciones'], $estadoCondiciones]);
+                $this->ramasMatch[$indiceMatch]['condiciones'] = $alcances->capturar();
+            }
         }
 
         // El operando derecho solo se evalúa en determinadas circunstancias.
@@ -163,6 +190,33 @@ final class Visitante extends NodeVisitorAbstract
             }
             unset($marcoOpcional);
         }
+        if ($nodo instanceof Expr\Match_ && $this->ramasMatch !== []) {
+            $indiceMatch = array_key_last($this->ramasMatch);
+            if ($this->ramasMatch[$indiceMatch]['nodo'] === $nodo) {
+                $this->ramasMatch[$indiceMatch]['condiciones'] = $this->contexto->alcances->capturar();
+            }
+        }
+        if ($nodo instanceof Node\MatchArm && $this->brazosMatch !== []) {
+            $indiceBrazo = array_key_last($this->brazosMatch);
+            $brazo = $this->brazosMatch[$indiceBrazo];
+            if ($brazo['nodo'] === $nodo) {
+                $indiceMatch = $brazo['indiceMatch'];
+                $this->ramasMatch[$indiceMatch]['ramas'][] = $this->contexto->alcances->capturar();
+                if ($nodo->conds === null) {
+                    $this->ramasMatch[$indiceMatch]['tieneDefault'] = true;
+                }
+                array_pop($this->brazosMatch);
+            }
+        }
+        if ($nodo instanceof Expr\Match_ && $this->ramasMatch !== []) {
+            $indiceMatch = array_key_last($this->ramasMatch);
+            $marcoMatch = $this->ramasMatch[$indiceMatch];
+            if ($marcoMatch['nodo'] === $nodo && $marcoMatch['ramas'] !== []) {
+                $this->contexto->alcances->fusionar($marcoMatch['ramas']);
+                array_pop($this->ramasMatch);
+            }
+        }
+
         if ($this->ternarios !== []) {
             $indiceTernario = array_key_last($this->ternarios);
             $marcoTernario = &$this->ternarios[$indiceTernario];
