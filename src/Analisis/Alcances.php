@@ -64,6 +64,64 @@ final class Alcances
         $this->asignar($variable, Nivel::max($actual, $nivel));
     }
 
+
+    /**
+     * @return array{variables:array<string,Nivel>,claves:array<string,Nivel>}
+     */
+    public function capturar(): array
+    {
+        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales()];
+    }
+
+    /**
+     * @param array{variables:array<string,Nivel>,claves:array<string,Nivel>} $estado
+     */
+    public function restaurar(array $estado): void
+    {
+        $indice = array_key_last($this->pila);
+        $this->pila[$indice] = $estado['variables'];
+        $this->claves[$indice] = $estado['claves'];
+    }
+
+    /**
+     * Une caminos alternativos: una variable ausente en algún camino queda desconocida,
+     * nunca se considera segura por defecto.
+     *
+     * @param list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}> $estados
+     */
+    public function fusionar(array $estados): void
+    {
+        if ($estados === []) {
+            return;
+        }
+
+        $variables = [];
+        $claves = [];
+        foreach ($estados as $estado) {
+            foreach ($estado['variables'] as $nombre => $nivel) {
+                $variables[$nombre][] = $nivel;
+            }
+            foreach ($estado['claves'] as $nombre => $nivel) {
+                $claves[$nombre][] = $nivel;
+            }
+        }
+
+        $unidas = [];
+        foreach ($variables as $nombre => $niveles) {
+            $unidas[$nombre] = count($niveles) === count($estados)
+                ? Nivel::max(...$niveles)
+                : Nivel::max(...$niveles, Nivel::DESCONOCIDO);
+        }
+        $clavesUnidas = [];
+        foreach ($claves as $nombre => $niveles) {
+            $clavesUnidas[$nombre] = count($niveles) === count($estados)
+                ? Nivel::max(...$niveles)
+                : Nivel::max(...$niveles, Nivel::DESCONOCIDO);
+        }
+
+        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas]);
+    }
+
     public function nivelDe(string $variable): ?Nivel
     {
         return $this->actual()[$variable] ?? null;
