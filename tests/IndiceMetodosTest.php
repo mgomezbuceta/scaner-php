@@ -29,6 +29,11 @@ interface ServicioContrato
     public function reenviar($entrada);
 }
 
+interface CakeServicioContrato
+{
+    public function reenviar($entrada);
+}
+
 namespace App\Traits;
 
 trait Reenvio
@@ -82,6 +87,23 @@ class ServicioAlternativo implements \App\Contracts\ServicioContrato
     }
 }
 
+class CakeServicioIndice implements \App\Contracts\CakeServicioContrato
+{
+    public function reenviar($entrada)
+    {
+        $local = $entrada;
+        return $local;
+    }
+}
+
+class CakeServicioAlternativo implements \App\Contracts\CakeServicioContrato
+{
+    public function reenviar($entrada)
+    {
+        return 'respuesta fija';
+    }
+}
+
 namespace App\Providers;
 
 use App\Contracts\ServicioContrato;
@@ -92,6 +114,8 @@ class AppServiceProvider
     public function register()
     {
         $this->app->bind(ServicioContrato::class, ServicioIndice::class);
+
+        $container->add(\App\Contracts\CakeServicioContrato::class, \App\Services\CakeServicioIndice::class);
     }
 }
 
@@ -118,6 +142,7 @@ PHP;
         $indice = new IndiceMetodos($proyecto, ['Servicio.php']);
 
         $paso = $indice->obtener('App\\Contracts\\ServicioContrato', 'reenviar');
+        $cakeBinding = $indice->obtener('App\\Contracts\\CakeServicioContrato', 'reenviar');
         $fuente = $indice->obtener('App\\Services\\ServicioIndice', 'leerEntrada');
         $constante = $indice->obtener('App\\Services\\ServicioIndice', 'devolverConstante');
         $heredado = $indice->obtener('App\\Services\\ServicioIndice', 'heredar');
@@ -134,6 +159,7 @@ PHP;
         $nivelLlamada = $llamada === null ? Nivel::DESCONOCIDO : $clasificador->nivel($llamada);
 
         $correcto = $paso === ['parametros' => [0], 'fuente' => false]
+            && $cakeBinding === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
             && $heredado === ['parametros' => [0], 'fuente' => false]
