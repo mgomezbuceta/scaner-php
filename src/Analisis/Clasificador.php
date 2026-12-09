@@ -8,7 +8,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Scalar;
 
 /**
- * Análisis de contaminación (taint) ligero e intra-función: determina si una expresión
+ * Análisis de contaminación (taint) ligero con resúmenes interprocedimentales conservadores: determina si una expresión
  * contiene entrada del usuario, se construye dinámicamente o es literal.
  */
 final class Clasificador
@@ -337,6 +337,23 @@ final class Clasificador
                 return Nivel::CONTAMINADO;
             }
             return Nivel::DESCONOCIDO;
+        }
+        if ($metodo !== '' && $this->indiceMetodos !== null) {
+            $resumen = $this->indiceMetodos->obtenerUnicoPorMetodo($metodo);
+            if ($resumen !== null) {
+                if ($resumen['fuente']) {
+                    return Nivel::CONTAMINADO;
+                }
+                $niveles = [];
+                foreach ($resumen['parametros'] as $indice) {
+                    if (isset($llamada->args[$indice])) {
+                        $niveles[] = $this->nivel($llamada->args[$indice]->value, $saneadores, $metodosThisSeguros);
+                    }
+                }
+                if ($niveles !== []) {
+                    return Nivel::max(...$niveles);
+                }
+            }
         }
         // En plantillas, los helpers $this->Html->..., $this->Form->..., $this->fetch()... escapan por defecto,
         // igual que sus alias habituales ($form = $this->Form) y los métodos que formatean fechas/números.
