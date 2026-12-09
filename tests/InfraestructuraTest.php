@@ -88,6 +88,18 @@ function comprobarInfraestructura(): array
         $resultados['rechazar varias rutas posicionales'] = $app->ejecutar([
             'scaner', 'analizar', __DIR__ . '/fixtures/cakephp', __DIR__ . '/fixtures/laravel',
         ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
+
+        $resultados['rechazar valor en opción bandera'] = $app->ejecutar([
+            'scaner', 'analizar', __DIR__ . '/fixtures/cakephp', '--sin-red=si',
+        ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
+
+        $resultados['rechazar opción duplicada'] = $app->ejecutar([
+            'scaner', 'analizar', __DIR__ . '/fixtures/cakephp', '--formato=json', '--formato=consola',
+        ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
+
+        $resultados['rechazar bandera duplicada'] = $app->ejecutar([
+            'scaner', 'analizar', __DIR__ . '/fixtures/cakephp', '--sin-red', '--sin-red',
+        ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
     } finally {
         if (is_file($directorio . '/proyecto-lock/composer.lock')) {
             @unlink($directorio . '/proyecto-lock/composer.lock');
