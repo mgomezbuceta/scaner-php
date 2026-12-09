@@ -287,6 +287,22 @@ final class Alcances
             $gruposUnidos[] = $grupo;
         }
         $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas, 'propiedades' => $propiedadesUnidas, 'objetos' => $objetosUnidos, 'referencias' => array_values($gruposUnidos)]);
+        // En una unión may-alias, el valor de cualquiera de los miembros puede
+        // proceder del mismo contenedor: sincronizamos el nivel conservador.
+        foreach ($gruposUnidos as $grupo) {
+            $nivelGrupo = Nivel::max(...array_map(
+                fn (string $nombre): Nivel => $this->nivelDe($nombre) ?? Nivel::DESCONOCIDO,
+                $grupo
+            ));
+            $nivelClavesGrupo = Nivel::max(...array_map(
+                fn (string $nombre): Nivel => $this->nivelClavesDe($nombre) ?? Nivel::SEGURO,
+                $grupo
+            ));
+            foreach ($grupo as $nombre) {
+                $this->asignar($nombre, $nivelGrupo);
+                $this->asignarClaves($nombre, $nivelClavesGrupo);
+            }
+        }
     }
 
     public function nivelDe(string $variable): ?Nivel
