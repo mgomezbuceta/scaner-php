@@ -81,12 +81,12 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 | ID | Qué detecta |
 |---|---|
 | `SQL_INYECCION` | `DB::raw/select/statement`, métodos `*Raw`, SQL contaminado en `query/prepare/exec`, SQL construido en `execute`, condiciones CakePHP con claves dinámicas y columnas de `orderBy` controladas por el usuario |
-| `COMANDO_INYECCION` | `exec`, `system`, `shell_exec`, `proc_open`, comillas invertidas, `Process::run` con cadena |
+| `COMANDO_INYECCION` | `exec`, `system`, `shell_exec`, `proc_open`, comillas invertidas y `Process::fromShellCommandline`; distingue comandos en cadena de argv sin shell y alerta si el ejecutable de argv está controlado por el usuario |
 | `CODIGO_EJECUCION` | `eval`, `assert` con cadena, `preg_replace /e`, `call_user_func` y llamadas/`new` con nombre controlado por el usuario |
 | `DESERIALIZACION_INSEGURA` | `unserialize()` sin `allowed_classes` |
 | `INCLUSION_FICHEROS` | `include/require`, `render()`, `view()` con ruta del usuario; `basename()` no se considera una allowlist ni evita por sí solo LFI |
 | `RUTA_TRAVERSAL` | Funciones de ficheros, `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario |
-| `SSRF` | `Http::get()`, clientes HTTP reconocidos y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
+| `SSRF` | `Http::get()`, clientes Guzzle/CakePHP/Symfony reconocibles por clase en llamadas directas o encadenadas, y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
 | `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, salida de plantilla sin `h()` |
 | `XSS_BLADE` | `{!! !!}` en Blade |
@@ -129,6 +129,10 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - El análisis de dependencias exige un `composer.lock` legible y con estructura válida; si está corrupto o contiene entradas mal formadas, se emite un aviso y no se presenta el análisis como completo. La consulta a Packagist solo acepta respuestas HTTP 200 y limita las redirecciones a HTTPS.
+
+- La regla SSRF no infiere el tipo de una variable cliente a partir de asignaciones locales o propiedades; para evitar falsos positivos no usa nombres como `$client` o `$http` como prueba de que sea un cliente HTTP. Reconoce fachadas Laravel y clientes cuyo tipo aparece directamente en la expresión (`new Cliente()` o `HttpClient::create()`).
+- En ejecución de procesos, los comandos en forma de array (`proc_open`/`Process::run`) no se tratan como inyección de shell porque no pasan por ella. Sí se alerta si el primer elemento —el ejecutable— procede de la entrada del usuario. La contaminación de argumentos puede requerir controles de autorización adicionales aunque no permita inyectar metacaracteres de shell.
+
 - No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
 
 ## Desarrollo
