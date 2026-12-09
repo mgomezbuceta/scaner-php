@@ -26,7 +26,7 @@ final class Contexto
         public readonly Proyecto $proyecto,
         public readonly string $fichero,
         string $codigo,
-        ?IndiceMetodos $indiceMetodos = null,
+        public readonly ?IndiceMetodos $indiceMetodos = null,
     ) {
         $this->lineas = preg_split('/\R/', $codigo) ?: [];
         $this->alcances = new Alcances();
