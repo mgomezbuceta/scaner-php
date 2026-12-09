@@ -631,6 +631,32 @@ class Servicio {
     }
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoParametroPorReferenciaConcat' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    public function concatenar(&$valor) {
+        $valor .= $_GET['q'];
+    }
+    public function probar() {
+        $valor = 'fijo';
+        $this->concatenar($valor);
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoMetodoPropiedadParametroConcat' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Servicio {
+    public function concatenar($objeto) {
+        $objeto->valor .= $_GET['q'];
+    }
+    public function probar() {
+        $caja = new stdClass();
+        $this->concatenar($caja);
+        sink($caja->valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoMetodoParametroPorReferenciaDependiente' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
