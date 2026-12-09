@@ -469,6 +469,52 @@ final class Visitante extends NodeVisitorAbstract
     }
 
     /**
+     * Registra el estado de cada estructura abandonada por break/continue.
+     * El índice de control sigue el orden exterior-interior de las estructuras activas.
+     */
+    private function registrarSalidaControl(Stmt\Break_|Stmt\Continue_ $nodo): void
+    {
+        $nivel = $nodo->num === null
+            ? 1
+            : ($nodo->num instanceof Node\Scalar\Int_ ? $nodo->num->value : null);
+
+        if ($nivel === null || $nivel < 1) {
+            $objetivos = array_slice($this->controles, 0);
+        } else {
+            $indiceObjetivo = count($this->controles) - $nivel;
+            $objetivos = $indiceObjetivo < 0
+                ? array_slice($this->controles, 0)
+                : array_slice($this->controles, $indiceObjetivo);
+        }
+
+        $estado = $this->contexto->alcances->capturar();
+        $indiceObjetivo = $nivel === null || $nivel < 1
+            ? 0
+            : count($this->controles) - $nivel;
+        $objetivoEsSwitch = ($this->controles[$indiceObjetivo]['tipo'] ?? null) === 'switch';
+
+        foreach ($objetivos as $desplazamiento => $control) {
+            if ($control['tipo'] === 'switch' && $control['indiceSwitch'] !== null
+                && isset($this->ramasSwitch[$control['indiceSwitch']])) {
+                $this->ramasSwitch[$control['indiceSwitch']]['salidasBreak'][] = $estado;
+            }
+
+            if ($control['tipo'] === 'bucle' && $control['indiceBucle'] !== null
+                && isset($this->bucles[$control['indiceBucle']])) {
+                $esObjetivo = $desplazamiento === 0;
+                if ($nivel === null || $nivel < 1) {
+                    $this->bucles[$control['indiceBucle']]['salidas'][] = $estado;
+                    $this->bucles[$control['indiceBucle']]['continuaciones'][] = $estado;
+                } elseif ($esObjetivo && $nodo instanceof Stmt\Continue_ && !$objetivoEsSwitch) {
+                    $this->bucles[$control['indiceBucle']]['continuaciones'][] = $estado;
+                } else {
+                    $this->bucles[$control['indiceBucle']]['salidas'][] = $estado;
+                }
+            }
+        }
+    }
+
+    /**
      * Reaplica el cuerpo del bucle hasta estabilizar el estado abstracto.
      *
      * La primera pasada ya la realizó el recorrido principal. Las siguientes propagan
