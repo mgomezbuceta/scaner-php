@@ -81,7 +81,7 @@ verificar('laravel', [
     ['ASIGNACION_MASIVA', 'app/Models/Usuario.php', 6],
     ['SECRETO_EN_CODIGO', 'app/Http/Controllers/InformeController.php'],
     ['SSRF', 'app/Http/Controllers/HttpClientController.php'],
-    ['CONFIG_LARAVEL', '.env', 2],
+    ['CONFIG_LARAVEL', '.env', 4],
     ['CONFIG_LARAVEL', '.env', 3],
     ['CONFIG_LARAVEL', '.gitignore'],
     ['CONFIG_LARAVEL', 'bootstrap/app.php'],
