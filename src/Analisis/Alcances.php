@@ -84,18 +84,38 @@ final class Alcances
 
     public function asignarPropiedad(string $clave, Nivel $nivel): void
     {
-        $this->propiedades[$clave] = $nivel;
+        $indice = array_key_last($this->pila);
+        foreach ($this->grupoReferencia('@propiedad:' . $clave) as $alias) {
+            if (str_starts_with($alias, '@propiedad:')) {
+                $this->propiedades[substr($alias, strlen('@propiedad:'))] = $nivel;
+            } else {
+                $this->pila[$indice][$alias] = $nivel;
+            }
+        }
     }
 
     public function elevarPropiedad(string $clave, Nivel $nivel): void
     {
-        $actual = $this->propiedades[$clave] ?? Nivel::SEGURO;
-        $this->propiedades[$clave] = Nivel::max($actual, $nivel);
+        $actual = $this->nivelPropiedad($clave) ?? Nivel::SEGURO;
+        $this->asignarPropiedad($clave, Nivel::max($actual, $nivel));
     }
 
     public function nivelPropiedad(string $clave): ?Nivel
     {
-        return $this->propiedades[$clave] ?? null;
+        $niveles = [];
+        foreach ($this->grupoReferencia('@propiedad:' . $clave) as $alias) {
+            if (str_starts_with($alias, '@propiedad:')) {
+                if (isset($this->propiedades[substr($alias, strlen('@propiedad:'))])) {
+                    $niveles[] = $this->propiedades[substr($alias, strlen('@propiedad:'))];
+                }
+            } else {
+                $nivel = $this->nivelDe($alias);
+                if ($nivel !== null) {
+                    $niveles[] = $nivel;
+                }
+            }
+        }
+        return $niveles === [] ? null : Nivel::max(...$niveles);
     }
 
     /**
@@ -129,7 +149,11 @@ final class Alcances
     {
         $indice = array_key_last($this->pila);
         foreach ($this->grupoReferencia($variable) as $alias) {
-            $this->pila[$indice][$alias] = $nivel;
+            if (str_starts_with($alias, '@propiedad:')) {
+                $this->propiedades[substr($alias, strlen('@propiedad:'))] = $nivel;
+            } else {
+                $this->pila[$indice][$alias] = $nivel;
+            }
         }
     }
 
