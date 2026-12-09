@@ -5,6 +5,7 @@ namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeVisitorAbstract;
@@ -195,6 +196,7 @@ final class Visitante extends NodeVisitorAbstract
                     ? [$this->contexto->alcances->capturar()]
                     : [$marcoBucle['inicial'], $this->contexto->alcances->capturar()];
                 $this->contexto->alcances->fusionar($estados);
+                $this->refinarBucle($nodo);
                 array_pop($this->bucles);
             }
         }
@@ -264,6 +266,49 @@ final class Visitante extends NodeVisitorAbstract
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    /**
+     * Reaplica el cuerpo del bucle hasta estabilizar el estado abstracto.
+     *
+     * La primera pasada ya la realizó el recorrido principal. Las siguientes propagan
+     * dependencias entre iteraciones (por ejemplo, $a = $b; $b = $_GET['q']).
+     */
+    private function refinarBucle(Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_ $bucle): void
+    {
+        if ($bucle instanceof Stmt\While_) {
+            $nodos = array_merge([$bucle->cond], $bucle->stmts);
+        } elseif ($bucle instanceof Stmt\Do_) {
+            $nodos = array_merge($bucle->stmts, [$bucle->cond]);
+        } elseif ($bucle instanceof Stmt\For_) {
+            $nodos = array_merge($bucle->cond, $bucle->stmts, $bucle->loop);
+        } else {
+            // La expresión iterable y la asignación de variables foreach ya se evaluaron.
+            $nodos = $bucle->stmts;
+        }
+
+        if ($nodos === []) {
+            return;
+        }
+
+        for ($iteracion = 0; $iteracion < 32; $iteracion++) {
+            $antes = $this->contexto->alcances->capturar();
+            $recorredor = new NodeTraverser();
+            // Sin reglas: solo recalculamos el flujo de taint, sin duplicar hallazgos.
+            $recorredor->addVisitor(new self($this->contexto, []));
+            $recorredor->traverse($nodos);
+
+            $salida = $this->contexto->alcances->capturar();
+            $this->contexto->alcances->fusionar([$antes, $salida]);
+            $despues = $this->contexto->alcances->capturar();
+
+            if ($despues === $antes) {
+                return;
+            }
+        }
+
+        // Si no converge dentro del límite, preferimos falsos positivos a falsos negativos.
+        $this->contexto->alcances->contaminarTodo();
     }
 
     /**
