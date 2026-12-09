@@ -351,6 +351,18 @@ PHP,
         'GuardedUser.php' => <<<'PHP'
 <?php namespace App\Models; class GuardedUser extends \Illuminate\Database\Eloquent\Model { protected $guarded = ['*']; }
 PHP,
+        'BaseUser.php' => <<<'PHP'
+<?php namespace App\Models; abstract class BaseUser extends \Illuminate\Database\Eloquent\Model { protected $fillable = ['name', 'is_admin']; }
+PHP,
+        'InheritedUser.php' => <<<'PHP'
+<?php namespace App\Models; class InheritedUser extends BaseUser {}
+PHP,
+        'MassFields.php' => <<<'PHP'
+<?php namespace App\Models; trait MassFields { protected $fillable = ['name', 'role']; }
+PHP,
+        'TraitUser.php' => <<<'PHP'
+<?php namespace App\Models; class TraitUser extends \Illuminate\Database\Eloquent\Model { use MassFields; }
+PHP,
         'Other.php' => <<<'PHP'
 <?php namespace App\Services; class Other { public static function create(array $data): void {} }
 PHP,
@@ -374,6 +386,8 @@ PHP,
             '<?php \App\Models\DynamicUser::create($_POST);' => true,
             '<?php \App\Models\DefaultUser::create($_POST);' => false,
             '<?php \App\Models\GuardedUser::create($_POST);' => false,
+            '<?php \App\Models\InheritedUser::create($_POST);' => true,
+            '<?php \App\Models\TraitUser::create($_POST);' => true,
             '<?php \App\Services\Other::create($_POST);' => false,
             '<?php (new \App\Models\SafeUser())->forceFill($_POST);' => true,
         ];
