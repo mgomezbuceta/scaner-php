@@ -289,3 +289,38 @@ function comprobarSsrfClientesTipados(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarEjecucionProcesosArgv(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-process-argv-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\\Reglas\\Codigo\\EjecucionComandos();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php proc_open([$_GET["bin"], "arg"], [], $pipes);' => true,
+            '<?php proc_open(["/usr/bin/grep", $_GET["pattern"]], [], $pipes);' => false,
+            '<?php \\Symfony\\Component\\Process\\Process::fromShellCommandline($_GET["cmd"]);' => true,
+            '<?php \\Symfony\\Component\\Process\\Process::run(["/usr/bin/grep", $_GET["pattern"]]);' => false,
+            '<?php proc_open($_GET["cmd"], [], $pipes);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'process.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO proceso argv: {$codigo}\\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
