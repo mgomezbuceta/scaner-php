@@ -109,6 +109,10 @@ foreach ([1, 3, 5, 8, 9, 11] as $linea) {
 }
 
 comprobar(comprobarIndiceInterprocedimental(), 'el índice interprocedimental propaga parámetros, variables locales y fuentes');
+$salidaOperadores = [];
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/regresion_taint_operadores.php'), $salidaOperadores, $codigoOperadores);
+comprobar($codigoOperadores === 0, 'el clasificador mantiene la semántica esperada de operadores y saneadores');
+
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
 exit($fallos === 0 ? 0 : 1);
