@@ -48,7 +48,7 @@ function comprobarInfraestructura(): array
         }
 
         try {
-            (new Baseline($directorio . '/no-existe/baseline.json'))->guardar([$hallazgo], $directorio);
+            (new Baseline('/dev/null/scaner-baseline.json'))->guardar([$hallazgo], $directorio);
             $resultados['rechazar destino de baseline imposible'] = false;
         } catch (RuntimeException) {
             $resultados['rechazar destino de baseline imposible'] = true;
