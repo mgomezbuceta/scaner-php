@@ -1,0 +1,184 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Analisis;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use PhpParser\Node\Stmt;
+use PhpParser\NodeVisitorAbstract;
+use ScanerPhp\Reglas\ReglaCodigo;
+
+/** Recorre el AST manteniendo clases, ámbitos y contaminación, y delega en las reglas. */
+final class Visitante extends NodeVisitorAbstract
+{
+    /** Tipos escalares que no permiten inyección. */
+    private const TIPOS_SEGUROS = ['int', 'float', 'bool', 'true', 'false'];
+
+    /** @param list<ReglaCodigo> $reglas */
+    public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
+    {
+    }
+
+    public function enterNode(Node $nodo)
+    {
+        $alcances = $this->contexto->alcances;
+
+        if ($nodo instanceof Stmt\ClassLike) {
+            $padre = ($nodo instanceof Stmt\Class_ && $nodo->extends !== null) ? $nodo->extends->getLast() : null;
+            $this->contexto->entrarClase($nodo->name?->toString() ?? 'class@anonymous', $padre);
+        }
+
+        if ($nodo instanceof Node\FunctionLike) {
+            $this->abrirAmbito($nodo);
+        }
+
+        foreach ($this->reglas as $regla) {
+            $regla->inspeccionar($nodo, $this->contexto);
+        }
+
+        // Propagación de contaminación tras evaluar las reglas.
+        if ($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignRef) {
+            $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
+            $this->registrarClaves($nodo->var, $nodo->expr);
+        } elseif ($nodo instanceof Expr\AssignOp\Concat || $nodo instanceof Expr\AssignOp\Coalesce) {
+            $nivel = $this->contexto->nivel($nodo->expr);
+            if ($nodo instanceof Expr\AssignOp\Concat && $nivel !== Nivel::SEGURO) {
+                $nivel = Nivel::max($nivel, Nivel::DINAMICO);
+            }
+            $this->registrarAsignacion($nodo->var, $nivel, true);
+        } elseif ($nodo instanceof Stmt\Foreach_) {
+            $nivel = $this->contexto->nivel($nodo->expr);
+            $this->registrarAsignacion($nodo->valueVar, $nivel, false);
+            if ($nodo->keyVar !== null) {
+                $this->registrarAsignacion($nodo->keyVar, $nivel, false);
+            }
+        }
+        return null;
+    }
+
+    public function leaveNode(Node $nodo)
+    {
+        if ($nodo instanceof Node\FunctionLike) {
+            $this->contexto->alcances->cerrar();
+        }
+        if ($nodo instanceof Stmt\ClassLike) {
+            $this->contexto->salirClase();
+        }
+        return null;
+    }
+
+    private function abrirAmbito(Node\FunctionLike $funcion): void
+    {
+        $alcances = $this->contexto->alcances;
+        $heredadas = [];
+        $clavesHeredadas = [];
+        if ($funcion instanceof Expr\ArrowFunction) {
+            $heredadas = $alcances->actual();
+            $clavesHeredadas = $alcances->clavesActuales();
+        } elseif ($funcion instanceof Expr\Closure) {
+            foreach ($funcion->uses as $uso) {
+                if (is_string($uso->var->name) && ($nivel = $alcances->nivelDe($uso->var->name)) !== null) {
+                    $heredadas[$uso->var->name] = $nivel;
+                }
+                if (is_string($uso->var->name) && ($nivel = $alcances->nivelClavesDe($uso->var->name)) !== null) {
+                    $clavesHeredadas[$uso->var->name] = $nivel;
+                }
+            }
+        }
+        $alcances->abrir($heredadas, $clavesHeredadas);
+
+        // Los parámetros escalares de las acciones públicas de un controlador llegan desde la URL.
+        $esAccion = $funcion instanceof Stmt\ClassMethod
+            && $funcion->isPublic()
+            && !$funcion->isStatic()
+            && !str_starts_with($funcion->name->toString(), '__')
+            && !in_array($funcion->name->toLowerString(), ['initialize', 'beforefilter', 'afterfilter', 'beforerender', 'middleware', 'implementedevents'], true)
+            && $this->contexto->enControlador();
+
+        foreach ($funcion->getParams() as $param) {
+            if (!$param->var instanceof Expr\Variable || !is_string($param->var->name)) {
+                continue;
+            }
+            $tipo = $this->tipoSimple($param->type);
+            if ($esAccion && $tipo !== 'objeto' && !in_array($tipo, self::TIPOS_SEGUROS, true)) {
+                $alcances->asignar($param->var->name, Nivel::CONTAMINADO);
+            } elseif (in_array($tipo, self::TIPOS_SEGUROS, true)) {
+                $alcances->asignar($param->var->name, Nivel::SEGURO);
+            }
+        }
+    }
+
+    private function tipoSimple(?Node $tipo): ?string
+    {
+        if ($tipo === null) {
+            return null;
+        }
+        if ($tipo instanceof Node\NullableType) {
+            return $this->tipoSimple($tipo->type);
+        }
+        if ($tipo instanceof Node\Identifier) {
+            return $tipo->toLowerString();
+        }
+        if ($tipo instanceof Node\Name) {
+            return 'objeto';
+        }
+        return 'mixto'; // tipos unión/intersección
+    }
+
+    /** Sigue la contaminación de las claves de los arrays por separado de la de sus valores. */
+    private function registrarClaves(Node $destino, Expr $origen): void
+    {
+        $alcances = $this->contexto->alcances;
+        $clasificador = $this->contexto->clasificador;
+        if ($destino instanceof Expr\Variable && is_string($destino->name)) {
+            $alcances->asignarClaves($destino->name, $clasificador->nivelClaves($origen));
+            return;
+        }
+        if ($destino instanceof Expr\ArrayDimFetch) {
+            // $a['literal'] = x  -> no cambia el nivel de las claves; $a[$k] = x -> depende de $k
+            $base = $destino;
+            $nivel = Nivel::SEGURO;
+            while ($base instanceof Expr\ArrayDimFetch) {
+                if ($base->dim !== null) {
+                    $nivel = Nivel::max($nivel, $this->contexto->nivel($base->dim));
+                }
+                $base = $base->var;
+            }
+            if ($origen instanceof Expr\Array_) {
+                $nivel = Nivel::max($nivel, $clasificador->nivelClaves($origen));
+            }
+            if ($base instanceof Expr\Variable && is_string($base->name)) {
+                $alcances->elevarClaves($base->name, $nivel);
+            }
+        }
+    }
+
+    private function registrarAsignacion(Node $destino, Nivel $nivel, bool $acumular): void
+    {
+        $alcances = $this->contexto->alcances;
+        if ($destino instanceof Expr\Variable && is_string($destino->name)) {
+            $acumular ? $alcances->elevar($destino->name, $nivel) : $alcances->asignar($destino->name, $nivel);
+            return;
+        }
+        // $datos['x'] = valor -> contamina el array completo
+        if ($destino instanceof Expr\ArrayDimFetch) {
+            $base = $destino;
+            while ($base instanceof Expr\ArrayDimFetch) {
+                $base = $base->var;
+            }
+            if ($base instanceof Expr\Variable && is_string($base->name)) {
+                $alcances->elevar($base->name, $nivel);
+            }
+            return;
+        }
+        // list($a, $b) = ... / [$a, $b] = ...
+        if ($destino instanceof Expr\List_ || $destino instanceof Expr\Array_) {
+            foreach ($destino->items as $item) {
+                if ($item !== null) {
+                    $this->registrarAsignacion($item->value, $nivel, false);
+                }
+            }
+        }
+    }
+}
