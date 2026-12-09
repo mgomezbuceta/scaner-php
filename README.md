@@ -115,7 +115,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   (`while`, `do-while`, `for`, `foreach`). En bucles usa una aproximación conservadora de una
   iteración más el estado de entrada; todavía no calcula un punto fijo ni modela con precisión
   `break`, `continue`, `return` y todos los efectos laterales de las condiciones.
-- Se combinan los efectos de asignaciones en ramas ternarias, incluidas las anidadas. El estado taint
+- Se combinan los efectos de asignaciones en ramas ternarias (también abreviadas), expresiones de coalescencia `??` y operadores lógicos de cortocircuito (`&&`, `||`, `and`, `or`), incluidas las expresiones anidadas. El estado taint
   de propiedades estáticas de instancia `$this->propiedad` se conserva entre métodos de la misma clase
   durante el recorrido del fichero, incluidas escrituras en offsets de arrays. No se modelan alias de
   objetos ni identidad de instancias: el estado se comparte de forma conservadora entre instancias
