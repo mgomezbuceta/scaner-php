@@ -324,3 +324,63 @@ function comprobarEjecucionProcesosArgv(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarMassAssignmentLaravel(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-laravel-mass-' . bin2hex(random_bytes(6));
+    $modelos = $directorio . '/app/Models';
+    if (!mkdir($modelos, 0700, true)) {
+        return false;
+    }
+
+    $fuentes = [
+        'SafeUser.php' => "<?php namespace App\\Models; class SafeUser extends \\Illuminate\\Database\\Eloquent\\Model { protected \\$fillable = ['name', 'email']; }",
+        'UnsafeUser.php' => "<?php namespace App\\Models; class UnsafeUser extends \\Illuminate\\Database\\Eloquent\\Model { protected \\$fillable = ['name', 'is_admin']; }",
+        'DynamicUser.php' => "<?php namespace App\\Models; class DynamicUser extends \\Illuminate\\Database\\Eloquent\\Model { protected \\$fillable = self::CAMPOS; }",
+        'DefaultUser.php' => "<?php namespace App\\Models; class DefaultUser extends \\Illuminate\\Database\\Eloquent\\Model {}",
+        'GuardedUser.php' => "<?php namespace App\\Models; class GuardedUser extends \\Illuminate\\Database\\Eloquent\\Model { protected \\$guarded = ['*']; }",
+        'Other.php' => "<?php namespace App\\Services; class Other { public static function create(array \\$data): void {} }",
+    ];
+
+    foreach ($fuentes as $nombre => $fuente) {
+        if (file_put_contents($modelos . '/' . $nombre, $fuente) === false) {
+            return false;
+        }
+    }
+
+    try {
+        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::LARAVEL, null);
+        $ficheros = array_map(fn (string $nombre) => 'app/Models/' . $nombre, array_keys($fuentes));
+        $indice = new ScanerPhp\\Analisis\\IndiceMetodos($proyecto, $ficheros);
+        $regla = new ScanerPhp\\Reglas\\Codigo\\AsignacionMasiva();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php \\App\\Models\\SafeUser::create($_POST);' => true,
+            '<?php \\App\\Models\\UnsafeUser::create($_POST);' => true,
+            '<?php \\App\\Models\\DynamicUser::create($_POST);' => true,
+            '<?php \\App\\Models\\DefaultUser::create($_POST);' => false,
+            '<?php \\App\\Models\\GuardedUser::create($_POST);' => false,
+            '<?php \\App\\Services\\Other::create($_POST);' => false,
+            '<?php (new \\App\\Models\\SafeUser())->forceFill($_POST);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'app/Http/Controllers/TestController.php', $codigo, $indice);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO mass assignment Laravel: {$codigo}\\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        foreach (array_keys($fuentes) as $nombre) {
+            @unlink($modelos . '/' . $nombre);
+        }
+        @rmdir($modelos);
+        @rmdir($directorio . '/app');
+        @rmdir($directorio);
+    }
+}
