@@ -393,31 +393,3 @@ PHP) === Nivel::CONTAMINADO,
 
     return !in_array(false, $comprobaciones, true);
 }
-PHP) === Nivel::CONTAMINADO
-        && nivelArgumentoEnSink(<<<'PHP'
-<?php
-class Servicio {
-    private $valor;
-    public function guardar() { $this->valor = $_GET['q']; }
-    public function limpiar() { $this->valor = 'fijo'; }
-    public function usar() { sink($this->valor); }
-}
-PHP) === Nivel::SEGURO
-        && nivelArgumentoEnSink(<<<'PHP'
-<?php
-class Servicio {
-    private $valor;
-    public function usar() { sink($this->valor); }
-    public function guardar() { $this->valor = $_GET['q']; }
-}
-PHP) === Nivel::CONTAMINADO
-        && nivelArgumentoEnSink(<<<'PHP'
-<?php
-class Servicio {
-    private $datos = [];
-    public function guardar() { $this->datos['q'] = $_GET['q']; }
-    public function usar() { sink($this->datos); }
-}
-PHP) === Nivel::CONTAMINADO
-                && nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO;
-}
