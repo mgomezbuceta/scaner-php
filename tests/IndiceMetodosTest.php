@@ -40,12 +40,24 @@ trait Reenvio
     }
 }
 
+namespace App\Base;
+
+class ServicioBase
+{
+    public function heredar($dato)
+    {
+        $local = $dato;
+        return $local;
+    }
+}
+
 namespace App\Services;
 
+use App\Base\ServicioBase;
 use App\Contracts\ServicioContrato;
 use App\Traits\Reenvio;
 
-class ServicioIndice implements ServicioContrato
+class ServicioIndice extends ServicioBase implements ServicioContrato
 {
     use Reenvio;
 
@@ -85,6 +97,7 @@ PHP;
         $paso = $indice->obtener('App\\Contracts\\ServicioContrato', 'reenviar');
         $fuente = $indice->obtener('App\\Services\\ServicioIndice', 'leerEntrada');
         $constante = $indice->obtener('App\\Services\\ServicioIndice', 'devolverConstante');
+        $heredado = $indice->obtener('App\\Services\\ServicioIndice', 'heredar');
         $tipoServicio = $indice->tipoPropiedad('App\\Http\\Controllers\\ControladorIndice', 'servicio');
 
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
@@ -100,18 +113,9 @@ PHP;
         $correcto = $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
+            && $heredado === ['parametros' => [0], 'fuente' => false]
             && $tipoServicio === 'App\\Contracts\\ServicioContrato'
             && $nivelLlamada === Nivel::CONTAMINADO;
-        if (!$correcto) {
-            fwrite(STDERR, 'DEBUG indice: ' . var_export([
-                'paso' => $paso,
-                'fuente' => $fuente,
-                'constante' => $constante,
-                'tipoServicio' => $tipoServicio,
-                'nivelLlamada' => $nivelLlamada->name,
-                'llamadaEncontrada' => $llamada?->name?->toString(),
-            ], true) . PHP_EOL);
-        }
         return $correcto;
     } finally {
         @unlink($directorio . '/Servicio.php');
