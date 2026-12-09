@@ -12,6 +12,8 @@ final class Alcances
     private array $claves = [[]];
     /** @var array<string,Nivel> estado de propiedades de instancia por clase y nombre */
     private array $propiedades = [];
+    /** @var array<string,string> identidad abstracta de objetos por variable local */
+    private array $objetos = [];
 
     public function abrir(array $heredadas = [], array $clavesHeredadas = []): void
     {
@@ -47,6 +49,21 @@ final class Alcances
     public function nivelClavesDe(string $variable): ?Nivel
     {
         return $this->clavesActuales()[$variable] ?? null;
+    }
+
+    public function asignarObjeto(string $variable, string $identidad): void
+    {
+        $this->objetos[$variable] = $identidad;
+    }
+
+    public function quitarObjeto(string $variable): void
+    {
+        unset($this->objetos[$variable]);
+    }
+
+    public function identidadObjeto(string $variable): ?string
+    {
+        return $this->objetos[$variable] ?? null;
     }
 
     public function asignarPropiedad(string $clave, Nivel $nivel): void
@@ -109,7 +126,7 @@ final class Alcances
      */
     public function capturar(): array
     {
-        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades];
+        return ['variables' => $this->actual(), 'claves' => $this->clavesActuales(), 'propiedades' => $this->propiedades, 'objetos' => $this->objetos];
     }
 
     /**
@@ -122,6 +139,9 @@ final class Alcances
         $this->claves[$indice] = $estado['claves'];
         if (isset($estado['propiedades'])) {
             $this->propiedades = $estado['propiedades'];
+        }
+        if (isset($estado['objetos'])) {
+            $this->objetos = $estado['objetos'];
         }
     }
 
@@ -140,6 +160,7 @@ final class Alcances
         $variables = [];
         $claves = [];
         $propiedades = [];
+        $objetos = [];
         foreach ($estados as $estado) {
             foreach ($estado['variables'] as $nombre => $nivel) {
                 $variables[$nombre][] = $nivel;
@@ -149,6 +170,9 @@ final class Alcances
             }
             foreach ($estado['propiedades'] ?? [] as $nombre => $nivel) {
                 $propiedades[$nombre][] = $nivel;
+            }
+            foreach ($estado['objetos'] ?? [] as $variable => $identidad) {
+                $objetos[$variable][] = $identidad;
             }
         }
 
@@ -172,7 +196,14 @@ final class Alcances
                 : Nivel::max(...array_merge($niveles, [Nivel::DESCONOCIDO]));
         }
 
-        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas, 'propiedades' => $propiedadesUnidas]);
+        $objetosUnidos = [];
+        foreach ($objetos as $variable => $identidades) {
+            if (count($identidades) === count($estados) && count(array_unique($identidades)) === 1) {
+                $objetosUnidos[$variable] = $identidades[0];
+            }
+        }
+
+        $this->restaurar(['variables' => $unidas, 'claves' => $clavesUnidas, 'propiedades' => $propiedadesUnidas, 'objetos' => $objetosUnidos]);
     }
 
     public function nivelDe(string $variable): ?Nivel
