@@ -103,10 +103,6 @@ final class Visitante extends NodeVisitorAbstract
             $this->controles[] = ['tipo' => 'bucle', 'indiceSwitch' => null];
         }
 
-        if ($nodo instanceof Stmt\Break_ || $nodo instanceof Stmt\Continue_) {
-            $this->registrarSalidaControl($nodo);
-        }
-
         if ($nodo instanceof Expr\Ternary) {
             $this->ternarios[] = ['nodo' => $nodo, 'base' => $alcances->capturar(), 'ramas' => []];
         }
@@ -236,6 +232,9 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
+        if ($nodo instanceof Stmt\Break_ || $nodo instanceof Stmt\Continue_) {
+            $this->registrarSalidaControl($nodo);
+        }
         if ($this->expresionesRhsOpcional !== []) {
             $indiceOpcional = array_key_last($this->expresionesRhsOpcional);
             $marcoOpcional = &$this->expresionesRhsOpcional[$indiceOpcional];
