@@ -195,7 +195,13 @@ final class IndiceMetodos
         }
 
         $candidatos = array_values(array_unique($candidatos, SORT_REGULAR));
-        return count($candidatos) === 1 ? $candidatos[0] : null;
+        if (count($candidatos) === 1) {
+            return $candidatos[0];
+        }
+        if (count($candidatos) > 1) {
+            return ['fillableDeclarado' => true, 'fillable' => null, 'guardedDeclarado' => false, 'guarded' => null];
+        }
+        return null;
     }
 
     /** Comprueba herencia local hasta Illuminate\Database\Eloquent\Model. */
