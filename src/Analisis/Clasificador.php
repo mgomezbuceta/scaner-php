@@ -106,7 +106,7 @@ final class Clasificador
             case $nodo instanceof Expr\BinaryOp\Coalesce:
                 return Nivel::max($r($nodo->left), $r($nodo->right));
 
-            // Las comparaciones y operaciones lógicas producen escalares booleanos.
+            // Comparaciones y operaciones aritméticas fuerzan resultados escalares.
             case $nodo instanceof Expr\BinaryOp\BooleanAnd:
             case $nodo instanceof Expr\BinaryOp\BooleanOr:
             case $nodo instanceof Expr\BinaryOp\LogicalAnd:
@@ -121,14 +121,26 @@ final class Clasificador
             case $nodo instanceof Expr\BinaryOp\Greater:
             case $nodo instanceof Expr\BinaryOp\GreaterOrEqual:
             case $nodo instanceof Expr\BinaryOp\Spaceship:
+            case $nodo instanceof Expr\BinaryOp\Plus:
+            case $nodo instanceof Expr\BinaryOp\Minus:
+            case $nodo instanceof Expr\BinaryOp\Mul:
+            case $nodo instanceof Expr\BinaryOp\Div:
+            case $nodo instanceof Expr\BinaryOp\Mod:
+            case $nodo instanceof Expr\BinaryOp\Pow:
+            case $nodo instanceof Expr\BinaryOp\ShiftLeft:
+            case $nodo instanceof Expr\BinaryOp\ShiftRight:
+            case $nodo instanceof Expr\UnaryMinus:
+            case $nodo instanceof Expr\UnaryPlus:
                 return Nivel::SEGURO;
 
-            // La aritmética y las operaciones bit a bit no neutralizan la entrada.
+            // Las operaciones bit a bit entre strings pueden conservar caracteres arbitrarios.
+            case $nodo instanceof Expr\BinaryOp\BitwiseAnd:
+            case $nodo instanceof Expr\BinaryOp\BitwiseOr:
+            case $nodo instanceof Expr\BinaryOp\BitwiseXor:
             case $nodo instanceof Expr\BinaryOp:
                 return Nivel::max($r($nodo->left), $r($nodo->right));
 
-            case $nodo instanceof Expr\UnaryMinus:
-            case $nodo instanceof Expr\UnaryPlus:
+            case $nodo instanceof Expr\BitwiseNot:
                 return $r($nodo->expr);
 
             case $nodo instanceof Expr\Ternary:
