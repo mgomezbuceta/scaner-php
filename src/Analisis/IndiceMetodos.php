@@ -5,6 +5,8 @@ namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use PhpParser\ParserFactory;
@@ -48,7 +50,10 @@ final class IndiceMetodos
                 if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
                     continue;
                 }
-                $nombreClase = strtolower($clase->name->toString());
+                $nombreResuelto = $clase->getAttribute('namespacedName');
+                $nombreClase = strtolower($nombreResuelto instanceof Node\\Name
+                    ? $nombreResuelto->toString()
+                    : $clase->name->toString());
                 if (isset($this->metodos[$nombreClase])) {
                     $this->clasesAmbiguas[$nombreClase] = true;
                     continue;
