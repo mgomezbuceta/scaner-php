@@ -123,6 +123,7 @@ comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields li
 comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
 comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
 comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
+comprobar(comprobarSsrfTiposLocales(), 'SSRF resuelve clientes Guzzle en variables locales y propiedades tipadas');
 comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue argumentos tainted de ejecutables controlados');
 comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded estáticos, defaults y forceFill');
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
