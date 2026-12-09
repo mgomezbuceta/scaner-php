@@ -154,7 +154,7 @@ function comprobarSqlConexionTaint(): bool
         $astVariable = $parser->parse($codigoVariable);
         $contextoVariable = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigoVariable);
         $contextoVariable->alcances->asignar('sql', Nivel::CONTAMINADO);
-        $regla->inspeccionar($astVariable[0]->expr->expr, $contextoVariable);
+        $regla->inspeccionar($astVariable[1]->expr, $contextoVariable);
         return $contextoVariable->hallazgos() !== [];
     } finally {
         @rmdir($directorio);
