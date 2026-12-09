@@ -492,15 +492,16 @@ final class Visitante extends NodeVisitorAbstract
      */
     private function aplicarEfectosMetodoSobreParametros(Expr\MethodCall $llamada): void
     {
-        if (!$llamada->name instanceof Node\Identifier
-            || !$this->contexto->clasificador->esThis($llamada->var)
-            || $this->contexto->claseActual() === null
-            || $this->contexto->indiceMetodos === null) {
+        if (!$llamada->name instanceof Node\Identifier || $this->contexto->indiceMetodos === null) {
+            return;
+        }
+        $claseReceptor = $this->claseReceptorMetodo($llamada->var);
+        if ($claseReceptor === null) {
             return;
         }
 
         $efectos = $this->contexto->indiceMetodos->efectosPropiedadesParametros(
-            $this->contexto->claseActual(),
+            $claseReceptor,
             $llamada->name->toString()
         );
         foreach ($efectos as $indice => $propiedades) {
@@ -539,7 +540,7 @@ final class Visitante extends NodeVisitorAbstract
         // Los parámetros declarados por referencia pueden modificar directamente
         // la variable (o ubicación) del llamador.
         $efectosReferencia = $this->contexto->indiceMetodos->efectosReferenciasParametros(
-            $this->contexto->claseActual(),
+            $claseReceptor,
             $llamada->name->toString()
         );
         foreach ($efectosReferencia as $indice => $efecto) {
@@ -557,6 +558,38 @@ final class Visitante extends NodeVisitorAbstract
             }
             $this->registrarAsignacion($llamada->args[$indice]->value, $nivel, true);
         }
+    }
+
+    /** Resuelve el tipo del receptor solo con información local inequívoca. */
+    private function claseReceptorMetodo(Expr $receptor): ?string
+    {
+        $indice = $this->contexto->indiceMetodos;
+        $claseActual = $this->contexto->claseActual();
+        if ($indice === null || $claseActual === null) {
+            return null;
+        }
+        if ($this->contexto->clasificador->esThis($receptor)) {
+            return $claseActual;
+        }
+
+        $tipoReceptor = null;
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)
+            && $this->contexto->metodoActual() !== null) {
+            $tipoReceptor = $indice->tipoVariable($claseActual, $this->contexto->metodoActual(), $receptor->name);
+        } elseif ($receptor instanceof Expr\PropertyFetch
+            && $receptor->name instanceof Node\Identifier) {
+            if ($this->contexto->clasificador->esThis($receptor->var)) {
+                $tipoReceptor = $indice->tipoPropiedad($claseActual, $receptor->name->toString());
+            } elseif ($receptor->var instanceof Expr\Variable && is_string($receptor->var->name)
+                && $this->contexto->metodoActual() !== null) {
+                $tipoBase = $indice->tipoVariable($claseActual, $this->contexto->metodoActual(), $receptor->var->name);
+                if ($tipoBase !== null) {
+                    $tipoReceptor = $indice->tipoPropiedad($tipoBase, $receptor->name->toString());
+                }
+            }
+        }
+
+        return $tipoReceptor;
     }
 
     /**
