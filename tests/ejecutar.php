@@ -116,6 +116,7 @@ foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
 }
 comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
 comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
+comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
 
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
