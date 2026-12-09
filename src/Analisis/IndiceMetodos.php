@@ -618,7 +618,10 @@ final class IndiceMetodos
 
         $dependenciasVariables = [];
         $fuentesVariables = [];
-        $asignaciones = $finder->findInstanceOf($metodo->stmts ?? [], Expr\Assign::class);
+        $asignaciones = array_merge(
+            $finder->findInstanceOf($metodo->stmts ?? [], Expr\Assign::class),
+            $finder->findInstanceOf($metodo->stmts ?? [], Expr\AssignOp::class)
+        );
         $cambio = true;
         $pasadas = 0;
         while ($cambio && $pasadas++ <= count($asignaciones) + 1) {
