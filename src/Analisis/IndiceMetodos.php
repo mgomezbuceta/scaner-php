@@ -289,8 +289,12 @@ final class IndiceMetodos
     private function indexarBindings(array $ast, NodeFinder $finder): void
     {
         foreach ($finder->findInstanceOf($ast, Expr\MethodCall::class) as $llamada) {
-            if (!$llamada->name instanceof Node\Identifier
-                || !in_array($llamada->name->toLowerString(), ['bind', 'singleton', 'scoped', 'add', 'addshared'], true)) {
+            if (!$llamada->name instanceof Node\Identifier) {
+                continue;
+            }
+            $metodo = $llamada->name->toLowerString();
+            if (!in_array($metodo, ['bind', 'singleton', 'scoped', 'add', 'addshared'], true)
+                || !$this->esReceptorContenedor($llamada->var, $metodo)) {
                 continue;
             }
 
@@ -311,6 +315,28 @@ final class IndiceMetodos
                 $this->bindings[$contrato] = $implementacion;
             }
         }
+    }
+
+    private function esReceptorContenedor(Node $receptor, string $metodo): bool
+    {
+        if (in_array($metodo, ['bind', 'singleton', 'scoped'], true)) {
+            if ($receptor instanceof Expr\Variable && is_string($receptor->name)) {
+                return strtolower($receptor->name) === 'app';
+            }
+            return $receptor instanceof Expr\PropertyFetch
+                && $receptor->name instanceof Node\Identifier
+                && $receptor->name->toLowerString() === 'app';
+        }
+
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)) {
+            return strtolower($receptor->name) === 'container';
+        }
+        if ($receptor instanceof Expr\PropertyFetch && $receptor->name instanceof Node\Identifier) {
+            return $receptor->name->toLowerString() === 'container';
+        }
+        return $receptor instanceof Expr\MethodCall
+            && $receptor->name instanceof Node\Identifier
+            && $receptor->name->toLowerString() === 'getcontainer';
     }
 
     private function nombreClaseConstante(?Node $nodo): ?string
