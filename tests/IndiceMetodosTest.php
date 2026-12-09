@@ -80,11 +80,22 @@ PHP;
         $clasificador->establecerClaseActual('App\\Http\\Controllers\\ControladorIndice');
         $nivelLlamada = $llamada === null ? Nivel::DESCONOCIDO : $clasificador->nivel($llamada);
 
-        return $paso === ['parametros' => [0], 'fuente' => false]
+        $correcto = $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
             && $constante === ['parametros' => [], 'fuente' => false]
             && $tipoServicio === 'App\\Services\\ServicioIndice'
             && $nivelLlamada === Nivel::CONTAMINADO;
+        if (!$correcto) {
+            fwrite(STDERR, 'DEBUG indice: ' . var_export([
+                'paso' => $paso,
+                'fuente' => $fuente,
+                'constante' => $constante,
+                'tipoServicio' => $tipoServicio,
+                'nivelLlamada' => $nivelLlamada->name,
+                'llamadaEncontrada' => $llamada?->name?->toString(),
+            ], true) . PHP_EOL);
+        }
+        return $correcto;
     } finally {
         @unlink($directorio . '/Servicio.php');
         @rmdir($directorio);
