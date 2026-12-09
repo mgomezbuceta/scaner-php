@@ -146,6 +146,14 @@ function prueba($opcion) {
     sink($valor);
 }
 PHP;
+    $asignacionCompuesta = <<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    $valor |= $_GET['q'];
+    sink($valor);
+}
+PHP;
 
     return nivelVariableEnSink($conElse) === Nivel::CONTAMINADO
         && nivelVariableEnSink($sinElse) === Nivel::CONTAMINADO
@@ -153,5 +161,6 @@ PHP;
         && nivelVariableEnSink($reasignacionSegura) === Nivel::SEGURO
         && nivelVariableEnSink($elseif) === Nivel::CONTAMINADO
         && nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO
-        && nivelVariableEnSink($switch) === Nivel::CONTAMINADO;
+        && nivelVariableEnSink($switch) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO;
 }
