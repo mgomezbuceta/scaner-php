@@ -90,7 +90,7 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
 | `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, salida de plantilla sin `h()` |
 | `XSS_BLADE` | `{!! !!}` en Blade |
-| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `create/fill/update($request->all())`, `forceFill`, `$_accessible['*' => true]`, `patchEntity` sin `fields` |
+| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `create/fill/update($request->all())`, `forceFill`, `$_accessible['*' => true]`, `patchEntity` sin una lista literal de `fields` (no confunde `accessibleFields` con una allowlist) |
 | `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y salts escritos en el código |
 | `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid` para tokens, cifrados ECB/DES/RC4, `mcrypt` |
 | `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `debug`, `phpinfo` |
