@@ -106,9 +106,52 @@ function prueba($condicion) {
     sink($valor);
 }
 PHP;
+    $elseif = <<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    if ($condicion === 1) {
+        $valor = 'primera rama';
+    } elseif ($condicion === 2) {
+        $valor = $_GET['q'];
+    } else {
+        $valor = 'ultima rama';
+    }
+    sink($valor);
+}
+PHP;
+    $efectoCondicion = <<<'PHP'
+<?php
+function prueba() {
+    if (($valor = $_GET['q'])) {
+        $valor = 'valor fijo';
+    }
+    sink($valor);
+}
+PHP;
+    $switch = <<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = 'fijo';
+    switch ($opcion) {
+        case 1:
+            $valor = $_GET['q'];
+            break;
+        case 2:
+            sink($valor);
+            break;
+        default:
+            $valor = 'otro fijo';
+    }
+    sink($valor);
+}
+PHP;
 
     return nivelVariableEnSink($conElse) === Nivel::CONTAMINADO
         && nivelVariableEnSink($sinElse) === Nivel::CONTAMINADO
         && nivelVariableEnSink($ramasSeguras) === Nivel::SEGURO
-        && nivelVariableEnSink($reasignacionSegura) === Nivel::SEGURO;
+        && nivelVariableEnSink($reasignacionSegura) === Nivel::SEGURO
+        && nivelVariableEnSink($elseif) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($switch) === Nivel::CONTAMINADO;
 }
