@@ -113,22 +113,22 @@ final class AsignacionMasiva extends ReglaBase
     /** Resuelve el modelo de llamadas estáticas, instancias directas y propiedades tipadas. */
     private function claseModelo(Node $nodo, Contexto $ctx): ?string
     {
-        if ($nodo instanceof Expr\\StaticCall && $nodo->class instanceof Node\\Name) {
+        if ($nodo instanceof Expr\StaticCall && $nodo->class instanceof Node\Name) {
             $resuelto = $nodo->class->getAttribute('resolvedName');
-            return $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->class->toString();
+            return $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->class->toString();
         }
 
-        if (($nodo instanceof Expr\\MethodCall || $nodo instanceof Expr\\NullsafeMethodCall)
-            && $nodo->var instanceof Expr\\New_ && $nodo->var->class instanceof Node\\Name) {
+        if (($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall)
+            && $nodo->var instanceof Expr\New_ && $nodo->var->class instanceof Node\Name) {
             $resuelto = $nodo->var->class->getAttribute('resolvedName');
-            return $resuelto instanceof Node\\Name ? $resuelto->toString() : $nodo->var->class->toString();
+            return $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->var->class->toString();
         }
 
-        if (($nodo instanceof Expr\\MethodCall || $nodo instanceof Expr\\NullsafeMethodCall)
-            && $nodo->var instanceof Expr\\PropertyFetch
-            && $nodo->var->var instanceof Expr\\Variable
+        if (($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall)
+            && $nodo->var instanceof Expr\PropertyFetch
+            && $nodo->var->var instanceof Expr\Variable
             && $nodo->var->var->name === 'this'
-            && $nodo->var->name instanceof Node\\Identifier
+            && $nodo->var->name instanceof Node\Identifier
             && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
             return $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $nodo->var->name->toString());
         }
