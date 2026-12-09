@@ -545,6 +545,15 @@ function prueba() {
     sink($datos['q']);
 }
 PHP) === Nivel::SEGURO,
+        'referenciaArrayIndiceDinamicoConservadora' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($indice, $otro) {
+    $datos = ['q' => 'fijo', 'r' => 'fijo'];
+    $ref =& $datos[$indice];
+    $datos[$otro] = $_GET['q'];
+    sink($ref);
+}
+PHP) === Nivel::CONTAMINADO,
         'aliasObjeto' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Caja {}
