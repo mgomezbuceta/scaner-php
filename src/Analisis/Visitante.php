@@ -107,6 +107,9 @@ final class Visitante extends NodeVisitorAbstract
                 $nivel = Nivel::max($nivel, Nivel::DINAMICO);
             }
             $this->registrarAsignacion($nodo->var, $nivel, true);
+        } elseif ($nodo instanceof Expr\AssignOp) {
+            // Los operadores compuestos conservan el valor previo además del operando nuevo.
+            $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), true);
         } elseif ($nodo instanceof Stmt\Foreach_) {
             $nivel = $this->contexto->nivel($nodo->expr);
             $this->registrarAsignacion($nodo->valueVar, $nivel, false);
