@@ -126,7 +126,9 @@ final class Aplicacion
             default => throw new \InvalidArgumentException("Formato desconocido: {$formato} (usa consola o json)"),
         };
         if ($destino !== null) {
-            file_put_contents($destino, $informe);
+            if (@file_put_contents($destino, $informe, LOCK_EX) === false) {
+                throw new \\RuntimeException("No se pudo escribir el informe en {$destino}");
+            }
             fwrite(STDERR, "Informe guardado en {$destino}\n");
         } else {
             fwrite(STDOUT, $informe);
@@ -246,6 +248,12 @@ final class Aplicacion
         }
         if (isset($opciones['ayuda'])) {
             $comando = 'ayuda';
+        }
+        if (count($posicionales) > 1) {
+            throw new \\InvalidArgumentException('El comando analizar solo admite una ruta de proyecto');
+        }
+        if (isset($opciones['generar-baseline'], $opciones['sin-baseline'])) {
+            throw new \\InvalidArgumentException('--generar-baseline y --sin-baseline son opciones incompatibles');
         }
         return [$comando, $posicionales, $opciones];
     }
