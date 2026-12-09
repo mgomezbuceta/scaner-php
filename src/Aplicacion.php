@@ -71,6 +71,7 @@ final class Aplicacion
         $reglasCodigo = array_values(array_filter(Registro::reglasCodigo(), fn ($r) => $activa($r->id())));
         $explorador = new ExploradorArchivos($proyecto->ruta, isset($opciones['incluir-tests']), $this->lista($opciones['excluir'] ?? null));
         $ficheros = iterator_to_array($explorador->ficheros(), false);
+        array_push($avisos, ...$explorador->avisos());
         $indiceMetodos = $reglasCodigo === [] ? null : new IndiceMetodos($proyecto, $ficheros);
         $analizador = new AnalizadorCodigo($proyecto, $reglasCodigo, $indiceMetodos);
         $hallazgos = [];
