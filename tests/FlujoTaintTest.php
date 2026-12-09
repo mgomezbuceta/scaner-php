@@ -8,6 +8,7 @@ use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use ScanerPhp\Analisis\Contexto;
+use ScanerPhp\Analisis\IndiceMetodos;
 use ScanerPhp\Analisis\Nivel;
 use ScanerPhp\Analisis\Visitante;
 use ScanerPhp\Nucleo\Proyecto;
@@ -67,7 +68,11 @@ function nivelArgumentoEnSink(string $codigo): ?Nivel
 
     try {
         $proyecto = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
-        $contexto = new Contexto($proyecto, 'propiedades.php', $codigo);
+        if (file_put_contents($directorio . '/propiedades.php', $codigo) === false) {
+            return null;
+        }
+        $indice = new IndiceMetodos($proyecto, ['propiedades.php']);
+        $contexto = new Contexto($proyecto, 'propiedades.php', $codigo, $indice);
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
         if ($ast === null) {
             return null;
