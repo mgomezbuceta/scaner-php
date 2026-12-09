@@ -32,6 +32,9 @@ final class IndiceMetodos
     /** @var array<string,array<string,string>> class/interface/trait => property => FQCN */
     private array $tiposPropiedades = [];
 
+    /** @var array<string,array{fillableDeclarado:bool,fillable:?list<string>,guardedDeclarado:bool,guarded:?list<string>}> */
+    private array $massAssignment = [];
+
     /** @var array<string,string> */
     private array $padres = [];
 
@@ -149,6 +152,27 @@ final class IndiceMetodos
     public function tipoPropiedad(string $clase, string $propiedad): ?string
     {
         return $this->tipoPropiedadInterno(strtolower($clase), strtolower($propiedad), []);
+    }
+
+    /** @return array{fillableDeclarado:bool,fillable:?list<string>,guardedDeclarado:bool,guarded:?list<string>}|null */
+    public function proteccionMassAssignment(string $clase): ?array
+    {
+        return $this->massAssignment[strtolower(ltrim($clase, '\'))] ?? null;
+    }
+
+    /** Comprueba herencia local hasta Illuminate\Database\Eloquent\Model. */
+    public function esModeloEloquent(string $clase): bool
+    {
+        $actual = strtolower(ltrim($clase, '\'));
+        $visitadas = [];
+        while ($actual !== '' && !isset($visitadas[$actual])) {
+            if ($actual === 'illuminate\database\eloquent\model') {
+                return true;
+            }
+            $visitadas[$actual] = true;
+            $actual = $this->padres[$actual] ?? '';
+        }
+        return false;
     }
 
     private function tipoPropiedadInterno(string $clase, string $propiedad, array $visitadas): ?string
@@ -351,15 +375,39 @@ final class IndiceMetodos
         return $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->class->toString();
     }
 
+    /** @return list<string>|null null indica una lista dinámica o no literal. */
+    private function listaLiteralDeCampos(?Node $valor): ?array
+    {
+        if (!$valor instanceof Expr\Array_) {
+            return null;
+        }
+        $campos = [];
+        foreach ($valor->items as $item) {
+            if (!$item instanceof Node\ArrayItem || $item->unpack
+                || !$item->value instanceof Node\Scalar\String_) {
+                return null;
+            }
+            $campos[] = strtolower($item->value->value);
+        }
+        return $campos;
+    }
+
     private function indexarPropiedades(Stmt\ClassLike $clase, string $nombreClase): void
     {
         foreach ($clase->stmts as $sentencia) {
-            if (!$sentencia instanceof Stmt\Property || !$sentencia->type instanceof Node\Name) {
+            if (!$sentencia instanceof Stmt\Property) {
                 continue;
             }
-            $tipo = $this->nombreResuelto($sentencia->type);
+            $tipo = $sentencia->type instanceof Node\Name ? $this->nombreResuelto($sentencia->type) : null;
             foreach ($sentencia->props as $propiedad) {
-                $this->tiposPropiedades[$nombreClase][strtolower($propiedad->name->toString())] = $tipo;
+                $nombre = strtolower($propiedad->name->toString());
+                if ($tipo !== null) {
+                    $this->tiposPropiedades[$nombreClase][$nombre] = $tipo;
+                }
+                if (in_array($nombre, ['fillable', 'guarded'], true)) {
+                    $this->massAssignment[$nombreClase][$nombre . 'Declarado'] = true;
+                    $this->massAssignment[$nombreClase][$nombre] = $this->listaLiteralDeCampos($propiedad->default);
+                }
             }
         }
 
