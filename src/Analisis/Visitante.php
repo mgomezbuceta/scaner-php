@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
+use PhpParser\NodeFinder;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeVisitorAbstract;
@@ -100,6 +101,7 @@ final class Visitante extends NodeVisitorAbstract
                     : $nodo->extends->toString();
             }
             $this->contexto->entrarClase($nombre, $padre);
+            $this->preindexarPropiedadesTaint($nodo);
         }
 
         if ($nodo instanceof Node\FunctionLike) {
@@ -233,6 +235,34 @@ final class Visitante extends NodeVisitorAbstract
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    /**
+     * Preindexa escrituras directas desde fuentes contaminadas para que la propagación entre
+     * métodos no dependa de que el setter aparezca antes que el getter en el fichero.
+     */
+    private function preindexarPropiedadesTaint(Stmt\ClassLike $clase): void
+    {
+        $finder = new NodeFinder();
+        foreach ($clase->getMethods() as $metodo) {
+            foreach ([Expr\Assign::class, Expr\AssignRef::class, Expr\AssignOp::class] as $tipoAsignacion) {
+                foreach ($finder->findInstanceOf($metodo->stmts ?? [], $tipoAsignacion) as $asignacion) {
+                    $destino = $asignacion->var;
+                    while ($destino instanceof Expr\ArrayDimFetch) {
+                        $destino = $destino->var;
+                    }
+                    if (!$destino instanceof Expr\PropertyFetch
+                        || !$this->contexto->clasificador->esThis($destino->var)
+                        || !$destino->name instanceof Node\Identifier) {
+                        continue;
+                    }
+                    $clave = $this->contexto->clavePropiedad($destino->name->toString());
+                    if ($clave !== null && $this->contexto->nivel($asignacion->expr) !== Nivel::SEGURO) {
+                        $this->contexto->alcances->elevarPropiedad($clave, $this->contexto->nivel($asignacion->expr));
+                    }
+                }
+            }
+        }
     }
 
     private function iniciarCasoSwitch(bool $esDefault): void
