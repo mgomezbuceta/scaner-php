@@ -73,7 +73,12 @@ final class InyeccionSql extends ReglaBase
         if (in_array($metodo, self::METODOS_CONEXION, true)) {
             $sql = $this->arg($nodo, 0);
             // $query->execute() / $tabla->query() sin argumentos o con arrays de parámetros no son SQL.
-            if ($sql !== null && $this->pareceSql($ctx, $sql) && !$ctx->clasificador->esObjetoRequest($nodo->var)) {
+            $nivelSql = $sql === null ? Nivel::SEGURO : $ctx->nivel($sql);
+            $pareceSql = $sql !== null && (
+                $this->pareceSql($ctx, $sql)
+                || ($metodo !== 'execute' && $nivelSql === Nivel::CONTAMINADO)
+            );
+            if ($pareceSql && !$ctx->clasificador->esObjetoRequest($nodo->var)) {
                 $this->evaluarSql($ctx, $nodo, $sql, "->{$this->nombreOriginal($nodo)}()");
             }
             return;
@@ -131,7 +136,8 @@ final class InyeccionSql extends ReglaBase
         if ($arg instanceof Expr\FuncCall && in_array($this->funcion($arg), ['sprintf', 'vsprintf', 'str_replace', 'implode', 'strtr'], true)) {
             return true;
         }
-        return $arg instanceof Expr\Variable && $ctx->nivel($arg) === Nivel::DINAMICO;
+        return $arg instanceof Expr\Variable
+            && in_array($ctx->nivel($arg), [Nivel::CONTAMINADO, Nivel::DINAMICO], true);
     }
 
     private function evaluarSql(Contexto $ctx, Node $nodo, ?Expr $sql, string $donde): void
