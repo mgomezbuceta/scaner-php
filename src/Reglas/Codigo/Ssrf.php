@@ -35,6 +35,18 @@ final class Ssrf extends ReglaBase
             if ($opcion instanceof Expr\ConstFetch && $opcion->name->toString() === 'CURLOPT_URL') {
                 $url = $this->arg($nodo, 2);
             }
+        } elseif ($funcion === 'curl_setopt_array') {
+            $opciones = $this->arg($nodo, 1);
+            if ($opciones instanceof Expr\Array_) {
+                foreach ($opciones->items as $item) {
+                    if ($item instanceof Node\ArrayItem
+                        && $item->key instanceof Expr\ConstFetch
+                        && strcasecmp($item->key->name->toString(), 'CURLOPT_URL') === 0) {
+                        $url = $item->value;
+                        break;
+                    }
+                }
+            }
         } elseif (in_array($this->metodo($nodo), self::VERBOS, true)) {
             // Http::get($url) o Http::withHeaders(...)->get($url)
             $esHttp = $this->claseEstatica($nodo) === 'http'
