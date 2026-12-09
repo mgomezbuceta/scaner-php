@@ -361,12 +361,12 @@ final class Visitante extends NodeVisitorAbstract
             if (!$valor instanceof Node) {
                 return;
             }
-            if ($valor instanceof Node\\FunctionLike || $valor instanceof Stmt\\ClassLike) {
+            if ($valor instanceof Node\FunctionLike || $valor instanceof Stmt\ClassLike) {
                 return;
             }
 
-            if ($valor instanceof Stmt\\Break_ || $valor instanceof Stmt\\Continue_) {
-                $nivel = $valor->num instanceof Node\\Scalar\\Int_
+            if ($valor instanceof Stmt\Break_ || $valor instanceof Stmt\Continue_) {
+                $nivel = $valor->num instanceof Node\Scalar\Int_
                     ? $valor->num->value
                     : null;
                 if ($nivel === null || $nivel >= $profundidad + 1) {
@@ -376,11 +376,11 @@ final class Visitante extends NodeVisitorAbstract
             }
 
             $profundidadHija = $profundidad;
-            if ($valor instanceof Stmt\\While_
-                || $valor instanceof Stmt\\Do_
-                || $valor instanceof Stmt\\For_
-                || $valor instanceof Stmt\\Foreach_
-                || $valor instanceof Stmt\\Switch_) {
+            if ($valor instanceof Stmt\While_
+                || $valor instanceof Stmt\Do_
+                || $valor instanceof Stmt\For_
+                || $valor instanceof Stmt\Foreach_
+                || $valor instanceof Stmt\Switch_) {
                 $profundidadHija++;
             }
             foreach ($valor->getSubNodeNames() as $nombre) {
