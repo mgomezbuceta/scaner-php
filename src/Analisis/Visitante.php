@@ -507,7 +507,11 @@ final class Visitante extends NodeVisitorAbstract
             if ($control['tipo'] === 'bucle' && $control['indiceBucle'] !== null
                 && isset($this->bucles[$control['indiceBucle']])) {
                 $esObjetivo = $desplazamiento === 0;
-                if ($esObjetivo && $nodo instanceof Stmt\Continue_ && !$objetivoEsSwitch) {
+                if ($nivel === null || $nivel < 1) {
+                    // Nivel dinámico: puede salir del bucle o continuar en él.
+                    $this->bucles[$control['indiceBucle']]['salidas'][] = $estado;
+                    $this->bucles[$control['indiceBucle']]['continuaciones'][] = $estado;
+                } elseif ($esObjetivo && $nodo instanceof Stmt\Continue_ && !$objetivoEsSwitch) {
                     $this->bucles[$control['indiceBucle']]['continuaciones'][] = $estado;
                 } else {
                     $this->bucles[$control['indiceBucle']]['salidas'][] = $estado;
