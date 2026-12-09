@@ -187,18 +187,15 @@ final class IndiceMetodos
                 $candidatos[] = $proteccion;
             }
         }
-        $candidatos = array_values(array_unique($candidatos, SORT_REGULAR));
-        if (count($candidatos) === 1) {
-            return $candidatos[0];
-        }
-        if (count($candidatos) > 1) {
-            return null;
+        if (isset($this->padres[$clase])) {
+            $proteccionPadre = $this->proteccionMassAssignmentInterna($this->padres[$clase], $visitadas);
+            if ($proteccionPadre !== null) {
+                $candidatos[] = $proteccionPadre;
+            }
         }
 
-        if (isset($this->padres[$clase])) {
-            return $this->proteccionMassAssignmentInterna($this->padres[$clase], $visitadas);
-        }
-        return null;
+        $candidatos = array_values(array_unique($candidatos, SORT_REGULAR));
+        return count($candidatos) === 1 ? $candidatos[0] : null;
     }
 
     /** Comprueba herencia local hasta Illuminate\Database\Eloquent\Model. */
