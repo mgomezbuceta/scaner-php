@@ -220,6 +220,9 @@ final class Visitante extends NodeVisitorAbstract
                 } elseif ($nodo->expr instanceof Expr\PropertyFetch
                     && ($clavePropiedad = $this->clavePropiedadReferencia($nodo->expr)) !== null) {
                     $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $clavePropiedad);
+                } elseif ($nodo->expr instanceof Expr\ArrayDimFetch
+                    && ($claveArray = $this->claveArrayReferencia($nodo->expr)) !== null) {
+                    $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $claveArray);
                 }
             }
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
@@ -839,6 +842,27 @@ final class Visitante extends NodeVisitorAbstract
         $alcances->quitarObjeto($destino->name);
     }
 
+    /** Devuelve una ubicación estable para una dimensión de array con clave literal. */
+    private function claveArrayReferencia(Expr\ArrayDimFetch $nodo): ?string
+    {
+        $dimensiones = [];
+        $base = $nodo;
+        while ($base instanceof Expr\ArrayDimFetch) {
+            if ($base->dim instanceof Node\Scalar\String_) {
+                $dimensiones[] = ['s', $base->dim->value];
+            } elseif ($base->dim instanceof Node\Scalar\Int_) {
+                $dimensiones[] = ['i', $base->dim->value];
+            } else {
+                return null;
+            }
+            $base = $base->var;
+        }
+        if (!$base instanceof Expr\Variable || !is_string($base->name)) {
+            return null;
+        }
+        return '@array:' . $base->name . ':' . json_encode(array_reverse($dimensiones), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
     /** Devuelve la clave abstracta de una propiedad que puede ser referenciada con =&. */
     private function clavePropiedadReferencia(Expr\PropertyFetch $nodo): ?string
     {
@@ -888,6 +912,11 @@ final class Visitante extends NodeVisitorAbstract
                 $base = $base->var;
             }
             if ($base instanceof Expr\Variable && is_string($base->name)) {
+                if (($claveArray = $this->claveArrayReferencia($destino)) !== null) {
+                    $acumular
+                        ? $alcances->elevarPropiedad($claveArray, $nivel)
+                        : $alcances->asignarPropiedad($claveArray, $nivel);
+                }
                 $alcances->elevar($base->name, $nivel);
             } elseif ($base instanceof Expr\PropertyFetch
                 && $base->var instanceof Expr\Variable
