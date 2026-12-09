@@ -26,6 +26,9 @@ final class IndiceMetodos
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
+    /** @var array<string,true> */
+    private array $declaraciones = [];
+
     /** @var array<string,array<string,string>> class/interface/trait => property => FQCN */
     private array $tiposPropiedades = [];
 
@@ -71,10 +74,11 @@ final class IndiceMetodos
                 }
 
                 $nombreClase = strtolower($clase->namespacedName->toString());
-                if (isset($this->metodos[$nombreClase]) || isset($this->clasesAmbiguas[$nombreClase])) {
+                if (isset($this->declaraciones[$nombreClase]) || isset($this->clasesAmbiguas[$nombreClase])) {
                     $this->clasesAmbiguas[$nombreClase] = true;
                     continue;
                 }
+                $this->declaraciones[$nombreClase] = true;
 
                 $this->indexarPropiedades($clase, $nombreClase);
                 foreach ($clase->getMethods() as $metodo) {
@@ -91,9 +95,11 @@ final class IndiceMetodos
                     if ($clase->extends !== null) {
                         $this->padres[$nombreClase] = strtolower($this->nombreResuelto($clase->extends));
                     }
-                    foreach ($clase->implements as $interfaz) {
-                        $nombreInterfaz = strtolower($this->nombreResuelto($interfaz));
-                        $this->implementacionesInterfaces[$nombreInterfaz][] = $nombreClase;
+                    if (!$clase->isAbstract()) {
+                        foreach ($clase->implements as $interfaz) {
+                            $nombreInterfaz = strtolower($this->nombreResuelto($interfaz));
+                            $this->implementacionesInterfaces[$nombreInterfaz][] = $nombreClase;
+                        }
                     }
                 }
 
@@ -146,11 +152,19 @@ final class IndiceMetodos
             return $this->tiposPropiedades[$clase][$propiedad];
         }
 
+        $tiposTraits = [];
         foreach ($this->traits[$clase] ?? [] as $trait) {
             $tipo = $this->tipoPropiedadInterno($trait, $propiedad, $visitadas);
             if ($tipo !== null) {
-                return $tipo;
+                $tiposTraits[] = $tipo;
             }
+        }
+        $tiposTraits = array_values(array_unique($tiposTraits));
+        if (count($tiposTraits) === 1) {
+            return $tiposTraits[0];
+        }
+        if (count($tiposTraits) > 1) {
+            return null;
         }
 
         if (isset($this->padres[$clase])) {
