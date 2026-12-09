@@ -103,6 +103,7 @@ function nivelArgumentoEnSink(string $codigo): ?Nivel
         $traverser->traverse($ast);
         return $observador->nivel;
     } finally {
+        @unlink($directorio . '/propiedades.php');
         @rmdir($directorio);
     }
 }
