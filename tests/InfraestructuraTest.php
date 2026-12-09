@@ -4,6 +4,8 @@ declare(strict_types=1);
 use ScanerPhp\Nucleo\Baseline;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\Proyecto;
+use ScanerPhp\Nucleo\TipoFramework;
 
 function comprobarInfraestructura(): array
 {
