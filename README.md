@@ -84,9 +84,9 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 | `COMANDO_INYECCION` | `exec`, `system`, `shell_exec`, `proc_open`, comillas invertidas y `Process::fromShellCommandline`; distingue comandos en cadena de argv sin shell y alerta si el ejecutable de argv está controlado por el usuario |
 | `CODIGO_EJECUCION` | `eval`, `assert` con cadena, `preg_replace /e`, `call_user_func` y llamadas/`new` con nombre controlado por el usuario |
 | `DESERIALIZACION_INSEGURA` | `unserialize()` sin `allowed_classes` |
-| `INCLUSION_FICHEROS` | `include/require`, `render()`, `view()` con ruta del usuario; `basename()` no se considera una allowlist ni evita por sí solo LFI |
+| `INCLUSION_FICHEROS` | `include/require`, `render()`, `view()`, `ViewBuilder::setTemplate/setLayout` con ruta del usuario; `basename()` no se considera una allowlist ni evita por sí solo LFI |
 | `RUTA_TRAVERSAL` | Funciones de ficheros, `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario |
-| `SSRF` | `Http::get()`, clientes Guzzle/CakePHP/Symfony reconocibles por clase en llamadas directas o encadenadas, y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
+| `SSRF` | `Http::get()`, clientes Guzzle/CakePHP/Symfony reconocidos por clase, tipo local o propiedad tipada, y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
 | `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, salida de plantilla sin `h()` |
 | `XSS_BLADE` | `{!! !!}` en Blade |
