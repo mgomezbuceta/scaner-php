@@ -160,3 +160,42 @@ function comprobarSqlConexionTaint(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarAsignacionMasivaCake(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-cake-mass-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\AsignacionMasiva();
+        $casos = [
+            '["fields" => ["nombre", "email"]]' => false,
+            '["accessibleFields" => ["*" => true]]' => true,
+            '["fields" => $_GET["fields"]]' => true,
+            '["fields" => ["nombre", $_GET["campo"]]]' => true,
+            '' => true,
+        ];
+
+        foreach ($casos as $opciones => $debeDetectar) {
+            $codigo = '<?php $this->Users->newEntity($this->request->getData()'
+                . ($opciones === '' ? '' : ', ' . $opciones) . ');';
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            $detectado = $contexto->hallazgos() !== [];
+            if ($detectado !== $debeDetectar) {
+                fwrite(STDERR, "FALLO mass assignment Cake: {$opciones}\n");
+                return false;
+            }
+        }
+
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
