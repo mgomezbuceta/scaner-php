@@ -1,25 +1,25 @@
 <?php
 declare(strict_types=1);
 
-namespace ScanerPhp\\Reglas\\Codigo;
+namespace ScanerPhp\Reglas\Codigo;
 
-use PhpParser\\Node;
-use PhpParser\\Node\\Expr;
-use ScanerPhp\\Analisis\\Contexto;
-use ScanerPhp\\Analisis\\Nivel;
-use ScanerPhp\\Nucleo\\Severidad;
-use ScanerPhp\\Reglas\\ReglaBase;
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use ScanerPhp\Analisis\Contexto;
+use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Reglas\ReglaBase;
 
 final class Ssrf extends ReglaBase
 {
     private const VERBOS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'send', 'request'];
     private const CLIENTES_HTTP = [
-        'guzzlehttp\\client',
-        'cake\\http\\client',
-        'symfony\\component\\httpclient\\httpclient',
-        'symfony\\component\\httpclient\\curlhttpclient',
-        'symfony\\component\\httpclient\\nativehttpclient',
-        'illuminate\\http\\client\\factory',
+        'guzzlehttp\client',
+        'cake\http\client',
+        'symfony\component\httpclient\httpclient',
+        'symfony\component\httpclient\curlhttpclient',
+        'symfony\component\httpclient\nativehttpclient',
+        'illuminate\http\client\factory',
     ];
 
     public function id(): string
@@ -40,15 +40,15 @@ final class Ssrf extends ReglaBase
             $url = $this->arg($nodo, 0);
         } elseif ($funcion === 'curl_setopt') {
             $opcion = $this->arg($nodo, 1);
-            if ($opcion instanceof Expr\\ConstFetch && strcasecmp($opcion->name->toString(), 'CURLOPT_URL') === 0) {
+            if ($opcion instanceof Expr\ConstFetch && strcasecmp($opcion->name->toString(), 'CURLOPT_URL') === 0) {
                 $url = $this->arg($nodo, 2);
             }
         } elseif ($funcion === 'curl_setopt_array') {
             $opciones = $this->arg($nodo, 1);
-            if ($opciones instanceof Expr\\Array_) {
+            if ($opciones instanceof Expr\Array_) {
                 foreach ($opciones->items as $item) {
-                    if ($item instanceof Node\\ArrayItem
-                        && $item->key instanceof Expr\\ConstFetch
+                    if ($item instanceof Node\ArrayItem
+                        && $item->key instanceof Expr\ConstFetch
                         && strcasecmp($item->key->name->toString(), 'CURLOPT_URL') === 0) {
                         // En arrays PHP prevalece la última aparición de una clave repetida.
                         $url = $item->value;
@@ -77,26 +77,26 @@ final class Ssrf extends ReglaBase
      */
     private function esClienteHttp(Node $nodo): bool
     {
-        if (!$nodo instanceof Expr\\MethodCall && !$nodo instanceof Expr\\NullsafeMethodCall) {
+        if (!$nodo instanceof Expr\MethodCall && !$nodo instanceof Expr\NullsafeMethodCall) {
             return $this->claseEstatica($nodo) === 'http';
         }
 
         $receptor = $nodo->var;
-        while ($receptor instanceof Expr\\MethodCall || $receptor instanceof Expr\\NullsafeMethodCall) {
+        while ($receptor instanceof Expr\MethodCall || $receptor instanceof Expr\NullsafeMethodCall) {
             $receptor = $receptor->var;
         }
 
-        if ($receptor instanceof Expr\\StaticCall && $receptor->class instanceof Node\\Name) {
+        if ($receptor instanceof Expr\StaticCall && $receptor->class instanceof Node\Name) {
             $nombre = $receptor->class->getAttribute('resolvedName');
-            $clase = $nombre instanceof Node\\Name ? $nombre->toString() : $receptor->class->toString();
-            $clase = strtolower(ltrim($clase, '\\\\'));
+            $clase = $nombre instanceof Node\Name ? $nombre->toString() : $receptor->class->toString();
+            $clase = strtolower(ltrim($clase, '\\'));
             return $clase === 'http' || in_array($clase, self::CLIENTES_HTTP, true);
         }
 
-        if ($receptor instanceof Expr\\New_ && $receptor->class instanceof Node\\Name) {
+        if ($receptor instanceof Expr\New_ && $receptor->class instanceof Node\Name) {
             $nombre = $receptor->class->getAttribute('resolvedName');
-            $clase = $nombre instanceof Node\\Name ? $nombre->toString() : $receptor->class->toString();
-            return in_array(strtolower(ltrim($clase, '\\\\')), self::CLIENTES_HTTP, true);
+            $clase = $nombre instanceof Node\Name ? $nombre->toString() : $receptor->class->toString();
+            return in_array(strtolower(ltrim($clase, '\\')), self::CLIENTES_HTTP, true);
         }
 
         return false;
