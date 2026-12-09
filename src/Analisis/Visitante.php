@@ -535,6 +535,28 @@ final class Visitante extends NodeVisitorAbstract
                 }
             }
         }
+
+        // Los parámetros declarados por referencia pueden modificar directamente
+        // la variable (o ubicación) del llamador.
+        $efectosReferencia = $this->contexto->indiceMetodos->efectosReferenciasParametros(
+            $this->contexto->claseActual(),
+            $llamada->name->toString()
+        );
+        foreach ($efectosReferencia as $indice => $efecto) {
+            if (!isset($llamada->args[$indice])) {
+                continue;
+            }
+            $nivel = ($efecto['fuente'] ?? false) ? Nivel::CONTAMINADO : Nivel::SEGURO;
+            foreach ($efecto['parametros'] ?? [] as $indiceDependencia) {
+                if (isset($llamada->args[$indiceDependencia])) {
+                    $nivel = Nivel::max(
+                        $nivel,
+                        $this->contexto->nivel($llamada->args[$indiceDependencia]->value)
+                    );
+                }
+            }
+            $this->registrarAsignacion($llamada->args[$indice]->value, $nivel, true);
+        }
     }
 
     /**
