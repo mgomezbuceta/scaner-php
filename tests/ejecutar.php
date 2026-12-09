@@ -131,6 +131,10 @@ comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded 
 foreach (comprobarExploradorArchivos() as $nombre => $correcta) {
     comprobar($correcta, "explorador: {$nombre}");
 }
+
+foreach (['exposición pública truncada' => comprobarExposicionPublicaTruncada()] as $nombre => $correcta) {
+    comprobar($correcta, "infraestructura: {$nombre}");
+}
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
 }
