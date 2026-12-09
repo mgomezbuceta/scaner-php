@@ -41,6 +41,8 @@ final class Visitante extends NodeVisitorAbstract
     private array $bucles = [];
     /** @var list<array{nodo:Expr\Ternary,base:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>},ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}>}> */
     private array $ternarios = [];
+    /** @var list<array{nodo:Expr\BinaryOp,base:?array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>}}> */
+    private array $expresionesRhsOpcional = [];
 
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
@@ -57,6 +59,15 @@ final class Visitante extends NodeVisitorAbstract
 
         if ($nodo instanceof Expr\Ternary) {
             $this->ternarios[] = ['nodo' => $nodo, 'base' => $alcances->capturar(), 'ramas' => []];
+        }
+
+        // El operando derecho solo se evalúa en determinadas circunstancias.
+        if ($nodo instanceof Expr\BinaryOp\Coalesce
+            || $nodo instanceof Expr\BinaryOp\BooleanAnd
+            || $nodo instanceof Expr\BinaryOp\LogicalAnd
+            || $nodo instanceof Expr\BinaryOp\BooleanOr
+            || $nodo instanceof Expr\BinaryOp\LogicalOr) {
+            $this->expresionesRhsOpcional[] = ['nodo' => $nodo, 'base' => null];
         }
 
         if ($nodo instanceof Stmt\Switch_) {
@@ -137,12 +148,30 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
+        if ($this->expresionesRhsOpcional !== []) {
+            $indiceOpcional = array_key_last($this->expresionesRhsOpcional);
+            $marcoOpcional = &$this->expresionesRhsOpcional[$indiceOpcional];
+            if ($marcoOpcional['nodo']->left === $nodo) {
+                // El lado izquierdo siempre se evalúa; sus efectos forman la base de ambos caminos.
+                $marcoOpcional['base'] = $this->contexto->alcances->capturar();
+            } elseif ($marcoOpcional['nodo'] === $nodo && $marcoOpcional['base'] !== null) {
+                // Unimos el camino en el que el lado derecho no se ejecuta con el que sí se ejecuta.
+                $estadoDerecho = $this->contexto->alcances->capturar();
+                $this->contexto->alcances->fusionar([$marcoOpcional['base'], $estadoDerecho]);
+                array_pop($this->expresionesRhsOpcional);
+            }
+            unset($marcoOpcional);
+        }
         if ($this->ternarios !== []) {
             $indiceTernario = array_key_last($this->ternarios);
             $marcoTernario = &$this->ternarios[$indiceTernario];
             if ($marcoTernario['nodo']->cond === $nodo) {
-                // La condición se evalúa en todos los caminos.
+                // La condición se evalúa en todos los caminos. En el ternario abreviado,
+                // su propio valor también representa la rama verdadera sin más efectos.
                 $marcoTernario['base'] = $this->contexto->alcances->capturar();
+                if ($marcoTernario['nodo']->if === null) {
+                    $marcoTernario['ramas'][] = $marcoTernario['base'];
+                }
                 $this->contexto->alcances->restaurar($marcoTernario['base']);
             } elseif ($marcoTernario['nodo']->if !== null && $marcoTernario['nodo']->if === $nodo) {
                 $marcoTernario['ramas'][] = $this->contexto->alcances->capturar();
