@@ -24,7 +24,7 @@ final class IndiceMetodos
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
-    /** @var array<string,array<string,string>> fully qualified class => property => resolved type name */
+    /** @var array<string,array<string,string>> short class name => property => short type name */
     private array $tiposPropiedades = [];
 
     public function __construct(Proyecto $proyecto, iterable $ficheros)
