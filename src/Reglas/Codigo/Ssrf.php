@@ -42,8 +42,8 @@ final class Ssrf extends ReglaBase
                     if ($item instanceof Node\ArrayItem
                         && $item->key instanceof Expr\ConstFetch
                         && strcasecmp($item->key->name->toString(), 'CURLOPT_URL') === 0) {
+                        // En arrays PHP prevalece la última aparición de una clave repetida.
                         $url = $item->value;
-                        break;
                     }
                 }
             }
