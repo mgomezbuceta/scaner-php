@@ -72,6 +72,29 @@ class ServicioIndice extends ServicioBase implements ServicioContrato
     }
 }
 
+namespace App\Services;
+
+class ServicioAlternativo implements \App\Contracts\ServicioContrato
+{
+    public function reenviar($entrada)
+    {
+        return 'respuesta fija';
+    }
+}
+
+namespace App\Providers;
+
+use App\Contracts\ServicioContrato;
+use App\Services\ServicioIndice;
+
+class AppServiceProvider
+{
+    public function register()
+    {
+        $this->app->bind(ServicioContrato::class, ServicioIndice::class);
+    }
+}
+
 namespace App\Http\Controllers;
 
 use App\Contracts\ServicioContrato as Servicio;
