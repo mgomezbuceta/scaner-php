@@ -1,14 +1,14 @@
 <?php
 declare(strict_types=1);
 
-namespace ScanerPhp\\Analisis;
+namespace ScanerPhp\Analisis;
 
-use PhpParser\\Node;
-use PhpParser\\NodeFinder;
-use PhpParser\\Node\\Expr;
-use PhpParser\\Node\\Stmt;
-use PhpParser\\ParserFactory;
-use ScanerPhp\\Nucleo\\Proyecto;
+use PhpParser\Node;
+use PhpParser\NodeFinder;
+use PhpParser\Node\Expr;
+use PhpParser\Node\Stmt;
+use PhpParser\ParserFactory;
+use ScanerPhp\Nucleo\Proyecto;
 
 /**
  * Índice conservador de dependencias parámetro-retorno por clase y método.
@@ -35,14 +35,14 @@ final class IndiceMetodos
             }
             try {
                 $ast = $parser->parse($codigo);
-            } catch (\\PhpParser\\Error) {
+            } catch (\PhpParser\Error) {
                 continue;
             }
             if ($ast === null) {
                 continue;
             }
-            foreach ($finder->findInstanceOf($ast, Stmt\\ClassLike::class) as $clase) {
-                if (!$clase instanceof Stmt\\Class_ || $clase->name === null) {
+            foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
+                if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
                     continue;
                 }
                 $nombreClase = strtolower($clase->name->toString());
@@ -68,21 +68,21 @@ final class IndiceMetodos
     }
 
     /** @return array{parametros:list<int>,fuente:bool} */
-    private function resumir(Stmt\\ClassMethod $metodo, NodeFinder $finder): array
+    private function resumir(Stmt\ClassMethod $metodo, NodeFinder $finder): array
     {
         $parametros = [];
         foreach ($metodo->params as $indice => $parametro) {
-            if ($parametro->var instanceof Expr\\Variable && is_string($parametro->var->name)) {
+            if ($parametro->var instanceof Expr\Variable && is_string($parametro->var->name)) {
                 $parametros[$parametro->var->name] = $indice;
             }
         }
         $dependencias = [];
         $fuente = false;
-        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Stmt\\Return_::class) as $retorno) {
+        foreach ($finder->findInstanceOf($metodo->stmts ?? [], Stmt\Return_::class) as $retorno) {
             if ($retorno->expr === null) {
                 continue;
             }
-            foreach ($finder->findInstanceOf($retorno->expr, Expr\\Variable::class) as $variable) {
+            foreach ($finder->findInstanceOf($retorno->expr, Expr\Variable::class) as $variable) {
                 if (is_string($variable->name) && array_key_exists($variable->name, $parametros)) {
                     $dependencias[$parametros[$variable->name]] = true;
                 }
@@ -90,14 +90,14 @@ final class IndiceMetodos
                     $fuente = true;
                 }
             }
-            foreach ($finder->findInstanceOf($retorno->expr, Expr\\MethodCall::class) as $llamada) {
-                if ($llamada->name instanceof Node\\Identifier
+            foreach ($finder->findInstanceOf($retorno->expr, Expr\MethodCall::class) as $llamada) {
+                if ($llamada->name instanceof Node\Identifier
                     && in_array($llamada->name->toLowerString(), ['input', 'getquery', 'getdata', 'getparam', 'all', 'getcontent'], true)) {
                     $fuente = true;
                 }
             }
-            foreach ($finder->findInstanceOf($retorno->expr, Expr\\FuncCall::class) as $llamada) {
-                if ($llamada->name instanceof Node\\Name
+            foreach ($finder->findInstanceOf($retorno->expr, Expr\FuncCall::class) as $llamada) {
+                if ($llamada->name instanceof Node\Name
                     && in_array(strtolower($llamada->name->getLast()), ['request', 'old', 'filter_input'], true)) {
                     $fuente = true;
                 }
