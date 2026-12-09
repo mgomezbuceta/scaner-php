@@ -106,10 +106,30 @@ final class Clasificador
             case $nodo instanceof Expr\BinaryOp\Coalesce:
                 return Nivel::max($r($nodo->left), $r($nodo->right));
 
+            // Las comparaciones y operaciones lógicas producen escalares booleanos.
+            case $nodo instanceof Expr\BinaryOp\BooleanAnd:
+            case $nodo instanceof Expr\BinaryOp\BooleanOr:
+            case $nodo instanceof Expr\BinaryOp\LogicalAnd:
+            case $nodo instanceof Expr\BinaryOp\LogicalOr:
+            case $nodo instanceof Expr\BinaryOp\LogicalXor:
+            case $nodo instanceof Expr\BinaryOp\Equal:
+            case $nodo instanceof Expr\BinaryOp\Identical:
+            case $nodo instanceof Expr\BinaryOp\NotEqual:
+            case $nodo instanceof Expr\BinaryOp\NotIdentical:
+            case $nodo instanceof Expr\BinaryOp\Smaller:
+            case $nodo instanceof Expr\BinaryOp\SmallerOrEqual:
+            case $nodo instanceof Expr\BinaryOp\Greater:
+            case $nodo instanceof Expr\BinaryOp\GreaterOrEqual:
+            case $nodo instanceof Expr\BinaryOp\Spaceship:
+                return Nivel::SEGURO;
+
+            // La aritmética y las operaciones bit a bit no neutralizan la entrada.
             case $nodo instanceof Expr\BinaryOp:
+                return Nivel::max($r($nodo->left), $r($nodo->right));
+
             case $nodo instanceof Expr\UnaryMinus:
             case $nodo instanceof Expr\UnaryPlus:
-                return Nivel::SEGURO; // aritmética, comparaciones y lógica devuelven escalares
+                return $r($nodo->expr);
 
             case $nodo instanceof Expr\Ternary:
                 return Nivel::max($r($nodo->if ?? $nodo->cond), $r($nodo->else));
