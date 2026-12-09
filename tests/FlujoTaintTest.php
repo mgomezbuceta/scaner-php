@@ -81,8 +81,8 @@ function nivelArgumentoEnSink(string $codigo): ?Nivel
 
             public function enterNode(Node $nodo)
             {
-                if ($nodo instanceof Expr\\FuncCall
-                    && $nodo->name instanceof Node\\Name
+                if ($nodo instanceof Expr\FuncCall
+                    && $nodo->name instanceof Node\Name
                     && $nodo->name->toString() === 'sink') {
                     $this->nivel = $this->contexto->nivel($nodo->args[0]->value ?? null);
                 }
