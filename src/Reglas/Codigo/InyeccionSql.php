@@ -174,6 +174,7 @@ final class InyeccionSql extends ReglaBase
                     $this->evaluarCondicionCake($ctx, $nodo, $item->value, $donde);
                 } else {
                     // La clave ('campo LIKE', 'campo >') se inserta tal cual en el SQL; el valor se enlaza.
+                    // También se analiza si la clave es una expresión dinámica, no solo un literal.
                     $this->evaluarSql($ctx, $nodo, $item->key, $donde . ' (clave de condición)');
                 }
             }
