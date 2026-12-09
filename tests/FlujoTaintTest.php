@@ -103,7 +103,7 @@ function nivelArgumentoEnSink(string $codigo): ?Nivel
 }
 
 /** Regresión de unión de ramas y reasignaciones posteriores. */
-function comprobarFlujoCondicionalTaint(): bool
+function comprobarFlujoCondicionalTaint(): array
 {
     $conElse = <<<'PHP'
 <?php
@@ -387,11 +387,5 @@ PHP) === Nivel::CONTAMINADO,
         'closureReferencia' => nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO,
     ];
 
-    foreach ($comprobaciones as $nombre => $correcta) {
-        if (!$correcta) {
-            fwrite(STDOUT, "  ✘ flujo taint: {$nombre}\n");
-        }
-    }
-
-    return !in_array(false, $comprobaciones, true);
+    return $comprobaciones;
 }
