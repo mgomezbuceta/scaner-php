@@ -15,6 +15,15 @@ final class Visitante extends NodeVisitorAbstract
     /** Tipos escalares que no permiten inyección. */
     private const TIPOS_SEGUROS = ['int', 'float', 'bool', 'true', 'false'];
 
+    /**
+     * @var list<array{
+     *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>},
+     *   ramas:list<array{variables:array<string,Nivel>,claves:array<string,Nivel>}>,
+     *   tieneElse:bool
+     * }>
+     */
+    private array $ramasIf = [];
+
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
     {
@@ -23,6 +32,16 @@ final class Visitante extends NodeVisitorAbstract
     public function enterNode(Node $nodo)
     {
         $alcances = $this->contexto->alcances;
+
+        if ($nodo instanceof Stmt\If_) {
+            $this->ramasIf[] = [
+                'inicial' => $alcances->capturar(),
+                'ramas' => [],
+                'tieneElse' => false,
+            ];
+        } elseif ($nodo instanceof Stmt\ElseIf_ || $nodo instanceof Stmt\Else_) {
+            $this->iniciarRamaAlternativa($nodo instanceof Stmt\Else_);
+        }
 
         if ($nodo instanceof Stmt\ClassLike) {
             $nombreResuelto = $nodo->namespacedName;
@@ -69,6 +88,18 @@ final class Visitante extends NodeVisitorAbstract
 
     public function leaveNode(Node $nodo)
     {
+        if ($nodo instanceof Stmt\If_ && $this->ramasIf !== []) {
+            $indice = array_key_last($this->ramasIf);
+            $marco = $this->ramasIf[$indice];
+            $marco['ramas'][] = $this->contexto->alcances->capturar();
+            if (!$marco['tieneElse']) {
+                // La condición puede ser falsa: también existe el camino sin ejecutar ninguna rama.
+                $marco['ramas'][] = $marco['inicial'];
+            }
+            $this->contexto->alcances->fusionar($marco['ramas']);
+            array_pop($this->ramasIf);
+        }
+
         if ($nodo instanceof Node\FunctionLike) {
             $this->contexto->alcances->cerrar();
         }
@@ -76,6 +107,21 @@ final class Visitante extends NodeVisitorAbstract
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    private function iniciarRamaAlternativa(bool $esElse): void
+    {
+        if ($this->ramasIf === []) {
+            return;
+        }
+
+        $indice = array_key_last($this->ramasIf);
+        $this->ramasIf[$indice]['ramas'][] = $this->contexto->alcances->capturar();
+        if ($esElse) {
+            $this->ramasIf[$indice]['tieneElse'] = true;
+        }
+        // Cada rama parte del estado previo al if, no de la rama anterior.
+        $this->contexto->alcances->restaurar($this->ramasIf[$indice]['inicial']);
     }
 
     private function abrirAmbito(Node\FunctionLike $funcion): void
