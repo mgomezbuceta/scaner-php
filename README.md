@@ -115,9 +115,12 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
   (`while`, `do-while`, `for`, `foreach`). En bucles usa una aproximación conservadora de una
   iteración más el estado de entrada; todavía no calcula un punto fijo ni modela con precisión
   `break`, `continue`, `return` y todos los efectos laterales de las condiciones.
-- Se combinan los efectos de asignaciones en ramas ternarias, incluidas las anidadas. Las propiedades
-  dinámicas y referencias complejas siguen teniendo cobertura limitada; no se debe asumir que esos
-  casos están resueltos.
+- Se combinan los efectos de asignaciones en ramas ternarias, incluidas las anidadas. El estado taint
+  de propiedades estáticas de instancia `$this->propiedad` se conserva entre métodos de la misma clase
+  durante el recorrido del fichero, incluidas escrituras en offsets de arrays. No se modelan alias de
+  objetos, identidad de instancias ni efectos de propiedades a través de llamadas dinámicas; el orden
+  de declaración de métodos puede influir en la propagación. Las propiedades dinámicas y referencias
+  complejas siguen teniendo cobertura limitada.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
