@@ -85,7 +85,7 @@ final class AsignacionMasiva extends ReglaBase
                 if ($this->esPeticionCompleta($ctx, $arg)) {
                     $ctx->reportar($this, $forzado ? Severidad::ALTA : Severidad::MEDIA, $nodo,
                         $forzado
-                            ? "->{$metodo}() recibe la petición completa e ignora \\$fillable/\\$guarded."
+                            ? "->{$metodo}() recibe la petición completa e ignora \$fillable/\$guarded."
                             : "->{$metodo}() recibe la petición completa; no se ha podido resolver la protección efectiva del modelo.",
                         'Pasa solo los campos validados: $request->validated() o $request->only([...]); revisa la allowlist del modelo.');
                     return;
