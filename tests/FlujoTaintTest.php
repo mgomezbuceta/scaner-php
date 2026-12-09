@@ -566,6 +566,28 @@ function prueba() {
     sink($a);
 }
 PHP) === Nivel::CONTAMINADO,
+        'referenciaSeDesenlaza' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $a = 'fijo';
+    $b =& $a;
+    $c = 'seguro';
+    $a =& $c;
+    $b = $_GET['q'];
+    sink($a);
+}
+PHP) === Nivel::SEGURO,
+        'referenciaGrupoAnteriorSeConserva' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $a = 'fijo';
+    $b =& $a;
+    $c = 'seguro';
+    $a =& $c;
+    $b = $_GET['q'];
+    sink($b);
+}
+PHP) === Nivel::CONTAMINADO,
     ];
 
     return $comprobaciones;
