@@ -2,10 +2,12 @@
 
 Detector de vulnerabilidades por análisis estático para proyectos **Laravel 11–13** y **CakePHP 4–5**.
 
-Analiza el código PHP con un AST (`nikic/php-parser`) y sigue la entrada del usuario dentro de cada
-función: `$request->input()`, `$this->request->getQuery()`, `$_GET`, los parámetros de las acciones
-de los controladores, etc. Además revisa la configuración, los ficheros expuestos en el directorio
-público y las dependencias con vulnerabilidades conocidas (API de avisos de Packagist, la misma que usa
+Analiza el código PHP con un AST (`nikic/php-parser`) y sigue la entrada del usuario desde
+`$request->input()`, `$this->request->getQuery()`, `$_GET`, los parámetros de las acciones de los
+controladores, etc. Incluye un índice conservador de resúmenes parámetro-retorno para seguir datos
+entre métodos de una misma clase, llamadas estáticas resolubles y métodos con nombre único en el
+proyecto. Además revisa la configuración, los ficheros expuestos en el directorio público y las
+dependencias con vulnerabilidades conocidas (API de avisos de Packagist, la misma que usa
 `composer audit`).
 
 ## Requisitos
@@ -99,10 +101,15 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 
 ## Limitaciones
 
-- El seguimiento de la entrada del usuario se limita a cada función o método: no sigue los datos entre
-  métodos ni entre clases. Un dato que pasa a un servicio se pierde de vista.
-- No hace análisis dinámico. Está previsto para una segunda fase.
-- Es una ayuda para la revisión: no sustituye una auditoría manual ni un pentest.
+- El análisis interprocedimental actual usa resúmenes sintácticos de retornos. Sigue dependencias de
+  parámetros a través de variables locales, llamadas a métodos de la misma clase, llamadas estáticas
+  resolubles y llamadas de instancia cuyo nombre de método es único en el proyecto.
+- No resuelve todavía tipos de propiedades, inyección de dependencias, interfaces, traits, herencia,
+  contenedores del framework ni despacho dinámico. Tampoco modela de forma precisa el flujo de control
+  ni los efectos laterales sobre propiedades y referencias; esos caminos pueden quedar como desconocidos.
+- Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
+  cuando existen ramas de ejecución distintas.
+- No hace análisis dinámico. Es una ayuda para la revisión y no sustituye una auditoría manual ni un pentest.
 
 ## Desarrollo
 
