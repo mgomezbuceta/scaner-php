@@ -219,3 +219,34 @@ function comprobarInclusionConBasename(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarSsrfCurlSetoptArray(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-ssrf-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\Ssrf();
+        $parser = new ParserFactory();
+        $casos = [
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => $_GET["url"]]);' => true,
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => "https://example.test"]);' => false,
+            '<?php curl_setopt($ch, CURLOPT_URL, $_GET["url"]);' => true,
+        ];
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->createForNewestSupportedVersion()->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'http.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
