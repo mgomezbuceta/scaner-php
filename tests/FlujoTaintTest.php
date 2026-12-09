@@ -684,6 +684,39 @@ function prueba($condicion, $opcion) {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'breakDosSaleDelBucleExterior' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = 'fijo';
+    while (true) {
+        switch ($opcion) {
+            case 1:
+                $valor = $_GET['q'];
+                break 2;
+            default:
+                $valor = 'seguro';
+        }
+    }
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'breakSwitchNoContaminaTrasElSwitch' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba($opcion) {
+    $valor = 'fijo';
+    while (true) {
+        switch ($opcion) {
+            case 1:
+                break;
+            default:
+                break;
+        }
+        $valor = 'seguro';
+        break;
+    }
+    sink($valor);
+}
+PHP) === Nivel::SEGURO,
         'finallyConservaTaintDeTry' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function prueba() {
