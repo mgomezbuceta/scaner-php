@@ -504,7 +504,9 @@ final class Visitante extends NodeVisitorAbstract
     private function sentenciasTerminan(array $sentencias): bool
     {
         foreach ($sentencias as $sentencia) {
-            if ($sentencia instanceof Stmt\Return_ || $sentencia instanceof Stmt\Throw_) {
+            if ($sentencia instanceof Stmt\Return_ || $sentencia instanceof Stmt\Throw_
+                || ($sentencia instanceof Stmt\Expression
+                    && ($sentencia->expr instanceof Expr\Throw_ || $sentencia->expr instanceof Expr\Exit_))) {
                 return true;
             }
 
