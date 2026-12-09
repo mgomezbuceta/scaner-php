@@ -48,6 +48,8 @@ final class Visitante extends NodeVisitorAbstract
     private array $ramasMatch = [];
     /** @var list<array{nodo:Node\MatchArm,indiceMatch:int}> */
     private array $brazosMatch = [];
+    /** @var list<array{inicial:array,ramas:list<array>,tieneCatch:bool,finalizado:bool}> */
+    private array $ramasTryCatch = [];
 
     /** @param list<ReglaCodigo> $reglas */
     public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
@@ -57,6 +59,36 @@ final class Visitante extends NodeVisitorAbstract
     public function enterNode(Node $nodo)
     {
         $alcances = $this->contexto->alcances;
+
+        if ($nodo instanceof Stmt\TryCatch) {
+            $this->ramasTryCatch[] = [
+                'inicial' => $alcances->capturar(),
+                'ramas' => [],
+                'tieneCatch' => false,
+                'finalizado' => false,
+            ];
+        } elseif ($nodo instanceof Stmt\Catch_ && $this->ramasTryCatch !== []) {
+            $indiceTry = array_key_last($this->ramasTryCatch);
+            $marcoTry = &$this->ramasTryCatch[$indiceTry];
+            if (!$marcoTry['tieneCatch']) {
+                // El try puede terminar normalmente antes de cualquier catch.
+                $marcoTry['ramas'][] = $alcances->capturar();
+                $marcoTry['tieneCatch'] = true;
+            }
+            $alcances->restaurar($marcoTry['inicial']);
+            unset($marcoTry);
+        } elseif ($nodo instanceof Stmt\Finally_ && $this->ramasTryCatch !== []) {
+            $indiceTry = array_key_last($this->ramasTryCatch);
+            $marcoTry = &$this->ramasTryCatch[$indiceTry];
+            if (!$marcoTry['tieneCatch']) {
+                $marcoTry['ramas'][] = $alcances->capturar();
+            }
+            if ($marcoTry['ramas'] !== []) {
+                $alcances->fusionar($marcoTry['ramas']);
+            }
+            $marcoTry['finalizado'] = true;
+            unset($marcoTry);
+        }
 
         if ($nodo instanceof Stmt\While_ || $nodo instanceof Stmt\Do_ || $nodo instanceof Stmt\For_ || $nodo instanceof Stmt\Foreach_) {
             $this->bucles[] = ['nodo' => $nodo, 'inicial' => $alcances->capturar()];
@@ -209,6 +241,19 @@ final class Visitante extends NodeVisitorAbstract
                 $this->ramasMatch[$indiceMatch]['condiciones'] = $this->contexto->alcances->capturar();
             }
         }
+        if ($nodo instanceof Stmt\Catch_ && $this->ramasTryCatch !== []) {
+            $indiceTry = array_key_last($this->ramasTryCatch);
+            $this->ramasTryCatch[$indiceTry]['ramas'][] = $this->contexto->alcances->capturar();
+        }
+        if ($nodo instanceof Stmt\TryCatch && $this->ramasTryCatch !== []) {
+            $indiceTry = array_key_last($this->ramasTryCatch);
+            $marcoTry = $this->ramasTryCatch[$indiceTry];
+            if (!$marcoTry['finalizado'] && $marcoTry['ramas'] !== []) {
+                $this->contexto->alcances->fusionar($marcoTry['ramas']);
+            }
+            array_pop($this->ramasTryCatch);
+        }
+
         if ($nodo instanceof Node\MatchArm && $this->brazosMatch !== []) {
             $indiceBrazo = array_key_last($this->brazosMatch);
             $brazo = $this->brazosMatch[$indiceBrazo];
