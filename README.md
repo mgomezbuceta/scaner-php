@@ -103,9 +103,10 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 
 - El análisis interprocedimental actual usa resúmenes sintácticos de retornos. Sigue dependencias de
   parámetros a través de variables locales, llamadas a métodos de la misma clase, llamadas estáticas
-  resolubles y llamadas de instancia cuyo nombre de método es único en el proyecto.
-- No resuelve todavía tipos de propiedades, inyección de dependencias, interfaces, traits, herencia,
-  contenedores del framework ni despacho dinámico. Tampoco modela de forma precisa el flujo de control
+  resolubles y llamadas de instancia cuyo nombre de método es único en el proyecto. También resuelve
+  servicios declarados mediante propiedades tipadas o promoción de propiedades en el constructor.
+- No resuelve todavía aliases/imports de tipos, interfaces, traits, herencia, bindings de los contenedores
+  Laravel/CakePHP ni despacho dinámico. Tampoco modela de forma precisa el flujo de control
   ni los efectos laterales sobre propiedades y referencias; esos caminos pueden quedar como desconocidos.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
