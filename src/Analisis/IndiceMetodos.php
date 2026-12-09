@@ -15,8 +15,8 @@ use ScanerPhp\Nucleo\Proyecto;
 /**
  * Índice conservador de dependencias parámetro-retorno por clase y método.
  *
- * Solo registra dependencias sintácticas demostrables. No infiere tipos de propiedades
- * ni intenta resolver dispatch dinámico.
+ * Resuelve nombres cualificados, herencia simple, traits y contratos con una única
+ * implementación local. No intenta resolver despacho dinámico ni contenedores DI.
  */
 final class IndiceMetodos
 {
@@ -26,18 +26,32 @@ final class IndiceMetodos
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
 
-    /** @var array<string,array<string,string>> short class name => property => short type name */
+    /** @var array<string,array<string,string>> class/interface/trait => property => FQCN */
     private array $tiposPropiedades = [];
+
+    /** @var array<string,string> */
+    private array $padres = [];
+
+    /** @var array<string,list<string>> */
+    private array $traits = [];
+
+    /** @var array<string,list<string>> interface => concrete classes */
+    private array $implementacionesInterfaces = [];
+
+    /** @var array<string,true> */
+    private array $clasesConcretas = [];
 
     public function __construct(Proyecto $proyecto, iterable $ficheros)
     {
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $finder = new NodeFinder();
+
         foreach ($ficheros as $relativa) {
             $codigo = $proyecto->leer($relativa);
             if ($codigo === null) {
                 continue;
             }
+
             try {
                 $ast = $parser->parse($codigo);
             } catch (\PhpParser\Error) {
@@ -46,53 +60,170 @@ final class IndiceMetodos
             if ($ast === null) {
                 continue;
             }
+
             $resolutor = new NodeTraverser();
             $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
             $ast = $resolutor->traverse($ast);
+
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
-                if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
+                if ($clase->name === null || $clase->namespacedName === null) {
                     continue;
                 }
-                $nombreResuelto = $clase->namespacedName;
-                $nombreClase = strtolower($nombreResuelto instanceof Node\Name
-                    ? $nombreResuelto->toString()
-                    : $clase->name->toString());
-                if (isset($this->metodos[$nombreClase])) {
+
+                $nombreClase = strtolower($clase->namespacedName->toString());
+                if (isset($this->metodos[$nombreClase]) || isset($this->clasesAmbiguas[$nombreClase])) {
                     $this->clasesAmbiguas[$nombreClase] = true;
                     continue;
                 }
+
                 $this->indexarPropiedades($clase, $nombreClase);
                 foreach ($clase->getMethods() as $metodo) {
+                    // Los métodos abstractos no aportan un resumen ejecutable.
+                    if ($metodo->stmts === null) {
+                        continue;
+                    }
                     $this->metodos[$nombreClase][strtolower($metodo->name->toString())] =
                         $this->resumir($metodo, $finder);
                 }
+
+                if ($clase instanceof Stmt\Class_) {
+                    $this->clasesConcretas[$nombreClase] = true;
+                    if ($clase->extends !== null) {
+                        $this->padres[$nombreClase] = strtolower($this->nombreResuelto($clase->extends));
+                    }
+                    foreach ($clase->implements as $interfaz) {
+                        $nombreInterfaz = strtolower($this->nombreResuelto($interfaz));
+                        $this->implementacionesInterfaces[$nombreInterfaz][] = $nombreClase;
+                    }
+                }
+
+                foreach ($clase->getTraitUses() as $usoTraits) {
+                    foreach ($usoTraits->traits as $trait) {
+                        $this->traits[$nombreClase][] = strtolower($this->nombreResuelto($trait));
+                    }
+                }
             }
         }
+
         foreach (array_keys($this->clasesAmbiguas) as $clase) {
-            unset($this->metodos[$clase]);
+            unset(
+                $this->metodos[$clase],
+                $this->tiposPropiedades[$clase],
+                $this->padres[$clase],
+                $this->traits[$clase],
+                $this->clasesConcretas[$clase],
+            );
         }
+
+        foreach ($this->implementacionesInterfaces as $interfaz => $implementaciones) {
+            $this->implementacionesInterfaces[$interfaz] = array_values(array_unique(array_filter(
+                $implementaciones,
+                fn (string $clase): bool => isset($this->clasesConcretas[$clase])
+                    && !isset($this->clasesAmbiguas[$clase])
+            )));
+        }
+    }
+
+    private function nombreResuelto(Node\Name $nombre): string
+    {
+        $resuelto = $nombre->getAttribute('resolvedName');
+        return $resuelto instanceof Node\Name ? $resuelto->toString() : $nombre->toString();
     }
 
     public function tipoPropiedad(string $clase, string $propiedad): ?string
     {
-        return $this->tiposPropiedades[strtolower($clase)][strtolower($propiedad)] ?? null;
+        return $this->tipoPropiedadInterno(strtolower($clase), strtolower($propiedad), []);
+    }
+
+    private function tipoPropiedadInterno(string $clase, string $propiedad, array $visitadas): ?string
+    {
+        if (isset($visitadas[$clase])) {
+            return null;
+        }
+        $visitadas[$clase] = true;
+
+        if (isset($this->tiposPropiedades[$clase][$propiedad])) {
+            return $this->tiposPropiedades[$clase][$propiedad];
+        }
+
+        foreach ($this->traits[$clase] ?? [] as $trait) {
+            $tipo = $this->tipoPropiedadInterno($trait, $propiedad, $visitadas);
+            if ($tipo !== null) {
+                return $tipo;
+            }
+        }
+
+        if (isset($this->padres[$clase])) {
+            return $this->tipoPropiedadInterno($this->padres[$clase], $propiedad, $visitadas);
+        }
+
+        return null;
     }
 
     /** @return array{parametros:list<int>,fuente:bool}|null */
     public function obtener(string $clase, string $metodo): ?array
     {
-        return $this->metodos[strtolower($clase)][strtolower($metodo)] ?? null;
+        return $this->obtenerInterno(strtolower($clase), strtolower($metodo), []);
+    }
+
+    private function obtenerInterno(string $clase, string $metodo, array $visitadas): ?array
+    {
+        if (isset($visitadas[$clase])) {
+            return null;
+        }
+        $visitadas[$clase] = true;
+
+        if (isset($this->metodos[$clase][$metodo])) {
+            return $this->metodos[$clase][$metodo];
+        }
+
+        $candidatos = [];
+        foreach ($this->traits[$clase] ?? [] as $trait) {
+            $resumen = $this->obtenerInterno($trait, $metodo, $visitadas);
+            if ($resumen !== null) {
+                $candidatos[] = $resumen;
+            }
+        }
+        if (count($candidatos) === 1) {
+            return $candidatos[0];
+        }
+        if (count($candidatos) > 1) {
+            return null;
+        }
+
+        if (isset($this->padres[$clase])) {
+            $heredado = $this->obtenerInterno($this->padres[$clase], $metodo, $visitadas);
+            if ($heredado !== null) {
+                return $heredado;
+            }
+        }
+
+        // Una interfaz solo se resuelve si existe una implementación local inequívoca
+        // o si todas las implementaciones conocidas tienen exactamente el mismo resumen.
+        $implementaciones = $this->implementacionesInterfaces[$clase] ?? [];
+        $resumenComun = null;
+        foreach ($implementaciones as $implementacion) {
+            $resumen = $this->obtenerInterno($implementacion, $metodo, $visitadas);
+            if ($resumen === null) {
+                return null;
+            }
+            if ($resumenComun !== null && $resumenComun !== $resumen) {
+                return null;
+            }
+            $resumenComun = $resumen;
+        }
+
+        return $resumenComun;
     }
 
     /**
-     * Resuelve una llamada sobre un receptor de tipo desconocido solo si el nombre del
-     * método identifica una única implementación en todo el proyecto.
+     * Resuelve un receptor de tipo desconocido solo si el nombre identifica una única
+     * implementación concreta en todo el proyecto.
      *
      * @return array{parametros:list<int>,fuente:bool}|null
      */
     public function obtenerUnicoPorMetodo(string $metodo): ?array
     {
-        // Evita asociar métodos genéricos de librerías/frameworks a una implementación local.
         if (in_array(strtolower($metodo), [
             'get', 'set', 'has', 'all', 'find', 'first', 'save', 'create', 'update',
             'delete', 'remove', 'query', 'where', 'order', 'count', 'map', 'filter',
@@ -100,33 +231,34 @@ final class IndiceMetodos
         ], true)) {
             return null;
         }
+
         $encontrado = null;
-        foreach ($this->metodos as $metodos) {
-            if (!isset($metodos[strtolower($metodo)])) {
+        foreach (array_keys($this->clasesConcretas) as $clase) {
+            $resumen = $this->obtenerInterno($clase, strtolower($metodo), []);
+            if ($resumen === null) {
                 continue;
             }
-            if ($encontrado !== null) {
+            if ($encontrado !== null && $encontrado !== $resumen) {
                 return null;
             }
-            $encontrado = $metodos[strtolower($metodo)];
+            $encontrado = $resumen;
         }
+
         return $encontrado;
     }
 
-    private function indexarPropiedades(Stmt\Class_ $clase, string $nombreClase): void
+    private function indexarPropiedades(Stmt\ClassLike $clase, string $nombreClase): void
     {
         foreach ($clase->stmts as $sentencia) {
             if (!$sentencia instanceof Stmt\Property || !$sentencia->type instanceof Node\Name) {
                 continue;
             }
-            $tipoResuelto = $sentencia->type->getAttribute('resolvedName');
-            $tipo = $tipoResuelto instanceof Node\Name ? $tipoResuelto->toString() : $sentencia->type->toString();
+            $tipo = $this->nombreResuelto($sentencia->type);
             foreach ($sentencia->props as $propiedad) {
                 $this->tiposPropiedades[$nombreClase][strtolower($propiedad->name->toString())] = $tipo;
             }
         }
 
-        // Las propiedades promovidas del constructor también declaran su tipo.
         foreach ($clase->getMethods() as $metodo) {
             if (strtolower($metodo->name->toString()) !== '__construct') {
                 continue;
@@ -134,8 +266,7 @@ final class IndiceMetodos
             foreach ($metodo->params as $parametro) {
                 if ($parametro->flags !== 0 && $parametro->type instanceof Node\Name
                     && $parametro->var instanceof Expr\Variable && is_string($parametro->var->name)) {
-                    $tipoResuelto = $parametro->type->getAttribute('resolvedName');
-                    $tipo = $tipoResuelto instanceof Node\Name ? $tipoResuelto->toString() : $parametro->type->toString();
+                    $tipo = $this->nombreResuelto($parametro->type);
                     $this->tiposPropiedades[$nombreClase][strtolower($parametro->var->name)] = $tipo;
                 }
             }
@@ -152,7 +283,6 @@ final class IndiceMetodos
             }
         }
 
-        // Propaga dependencias por asignaciones locales: $local = $param; return $local.
         $dependenciasVariables = [];
         $fuentesVariables = [];
         $asignaciones = $finder->findInstanceOf($metodo->stmts ?? [], Expr\Assign::class);
