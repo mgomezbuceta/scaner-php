@@ -80,6 +80,7 @@ function verificar(string $proyecto, array $esperados): void
 verificar('laravel', [
     ['ASIGNACION_MASIVA', 'app/Models/Usuario.php', 6],
     ['SECRETO_EN_CODIGO', 'app/Http/Controllers/InformeController.php'],
+    ['SSRF', 'app/Http/Controllers/HttpClientController.php'],
     ['CONFIG_LARAVEL', '.env', 2],
     ['CONFIG_LARAVEL', '.env', 3],
     ['CONFIG_LARAVEL', '.gitignore'],
@@ -102,6 +103,7 @@ verificar('cakephp', [
     ['XSS_SALIDA', 'templates/Users/index.php', 2],
     ['XSS_SALIDA', 'templates/Users/index.php', 4],
     ['XSS_SALIDA', 'templates/Users/index.php', 7],
+    ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
 
 // Plantilla: estas líneas no deben dar hallazgos
