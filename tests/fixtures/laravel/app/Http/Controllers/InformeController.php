@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Http;
 
 class InformeController extends Controller
 {
-    private $apiKey = 'sk_live_51HabcdefXYZ';
+    private $apiKey = 'FALSO_clave_api_de_prueba_0000';
 
     public function buscar(Request $request)
     {
