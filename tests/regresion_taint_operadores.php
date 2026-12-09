@@ -199,3 +199,23 @@ function comprobarAsignacionMasivaCake(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarInclusionConBasename(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-include-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
+        $codigo = '<?php include basename($_GET["fichero"]);';
+        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($codigo);
+        $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'include.php', $codigo);
+        (new ScanerPhp\\Reglas\\Codigo\\InclusionDinamica())->inspeccionar($ast[0]->expr, $contexto);
+        return $contexto->hallazgos() !== [];
+    } finally {
+        @rmdir($directorio);
+    }
+}
