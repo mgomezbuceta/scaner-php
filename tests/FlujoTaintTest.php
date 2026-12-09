@@ -154,6 +154,48 @@ function prueba() {
     sink($valor);
 }
 PHP;
+    $while = <<<'PHP'
+<?php
+function prueba($condicion) {
+    $valor = 'fijo';
+    while ($condicion) {
+        $valor = $_GET['q'];
+        $condicion = false;
+    }
+    sink($valor);
+}
+PHP;
+    $for = <<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    for ($i = 0; $i < 1; $i++) {
+        $valor = $_GET['q'];
+    }
+    sink($valor);
+}
+PHP;
+    $foreach = <<<'PHP'
+<?php
+function prueba($datos) {
+    $valor = 'fijo';
+    foreach ($datos as $dato) {
+        $valor = $_GET['q'];
+    }
+    sink($valor);
+}
+PHP;
+    $doWhile = <<<'PHP'
+<?php
+function prueba() {
+    $valor = 'fijo';
+    do {
+        $valor = $_GET['q'];
+    } while (false);
+    sink($valor);
+}
+PHP;
+
     $closureReferencia = <<<'PHP'
 <?php
 function prueba() {
@@ -174,5 +216,9 @@ PHP;
         && nivelVariableEnSink($efectoCondicion) === Nivel::CONTAMINADO
         && nivelVariableEnSink($switch) === Nivel::CONTAMINADO
         && nivelVariableEnSink($asignacionCompuesta) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($while) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($for) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($foreach) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO
         && nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO;
 }
