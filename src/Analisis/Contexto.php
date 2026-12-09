@@ -63,6 +63,12 @@ final class Contexto
         return $this->clases === [] ? null : $this->clases[array_key_last($this->clases)]['padre'];
     }
 
+    public function clavePropiedad(string $propiedad): ?string
+    {
+        $clase = $this->claseActual();
+        return $clase === null ? null : strtolower($clase . '::$this->' . $propiedad);
+    }
+
     public function enControlador(): bool
     {
         $clase = $this->claseActual();
