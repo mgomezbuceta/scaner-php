@@ -75,6 +75,14 @@ final class IndiceMetodos
      */
     public function obtenerUnicoPorMetodo(string $metodo): ?array
     {
+        // Evita asociar métodos genéricos de librerías/frameworks a una implementación local.
+        if (in_array(strtolower($metodo), [
+            'get', 'set', 'has', 'all', 'find', 'first', 'save', 'create', 'update',
+            'delete', 'remove', 'query', 'where', 'order', 'count', 'map', 'filter',
+            'handle', 'render', 'format', 'toarray', 'jsonserialize', '__invoke',
+        ], true)) {
+            return null;
+        }
         $encontrado = null;
         foreach ($this->metodos as $metodos) {
             if (!isset($metodos[strtolower($metodo)])) {
