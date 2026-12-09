@@ -179,3 +179,46 @@ function comprobarExploradorArchivos(): array
 
     return $resultados;
 }
+
+
+function comprobarExposicionPublicaTruncada(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-publico-' . bin2hex(random_bytes(6));
+    $actual = $directorio . '/public';
+    if (!mkdir($actual, 0700, true)) {
+        return false;
+    }
+
+    try {
+        for ($i = 0; $i < 34; $i++) {
+            $actual .= '/nivel' . $i;
+            if (!mkdir($actual, 0700)) {
+                return false;
+            }
+        }
+        file_put_contents($actual . '/secreto.php', '<?php');
+
+        $proyecto = new Proyecto($directorio, TipoFramework::LARAVEL, null);
+        $regla = new ScanerPhp\Reglas\Proyecto\ExposicionPublica();
+        foreach ($regla->analizar($proyecto) as $hallazgo) {
+            if ($hallazgo->regla === 'EXPOSICION_PUBLICA' && str_contains($hallazgo->descripcion, 'truncado')) {
+                return true;
+            }
+        }
+        return false;
+    } finally {
+        if (is_dir($directorio . '/public')) {
+            $iterador = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($directorio . '/public', FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($iterador as $elemento) {
+                $elemento->isDir() && !$elemento->isLink()
+                    ? @rmdir($elemento->getPathname())
+                    : @unlink($elemento->getPathname());
+            }
+            @rmdir($directorio . '/public');
+        }
+        @rmdir($directorio);
+    }
+}
