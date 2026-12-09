@@ -133,7 +133,7 @@ function comprobarExploradorArchivos(): array
         }
         file_put_contents($profundo . '/profundo.php', '<?php');
 
-        $explorador = new ScanerPhp\\Nucleo\\ExploradorArchivos($raiz, true);
+        $explorador = new ScanerPhp\Nucleo\\ExploradorArchivos($raiz, true);
         $ficheros = iterator_to_array($explorador->ficheros(), false);
         $avisos = implode(' ', $explorador->avisos());
         $resultados['incluye PHP normal'] = in_array('src/ok.php', $ficheros, true);
