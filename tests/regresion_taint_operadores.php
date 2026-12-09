@@ -252,3 +252,40 @@ function comprobarSsrfCurlSetoptArray(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarSsrfClientesTipados(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-ssrf-clientes-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\\Reglas\\Codigo\\Ssrf();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php (new \\GuzzleHttp\\Client())->get($_GET["url"]);' => true,
+            '<?php (new \\GuzzleHttp\\Client())->request("GET", $_GET["url"]);' => true,
+            '<?php \\Symfony\\Component\\HttpClient\\HttpClient::create()->request("GET", $_GET["url"]);' => true,
+            '<?php (new \\Cake\\Http\\Client())->get($_GET["url"]);' => true,
+            '<?php \\Illuminate\\Support\\Facades\\Http::withOptions([])->get($_GET["url"]);' => true,
+            '<?php $client->get($_GET["url"]);' => false,
+            '<?php $http->request("GET", $_GET["url"]);' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'http.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO SSRF cliente: {$codigo}\\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
