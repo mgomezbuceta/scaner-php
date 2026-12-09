@@ -53,7 +53,7 @@ final class IndiceMetodos
                 if (!$clase instanceof Stmt\Class_ || $clase->name === null) {
                     continue;
                 }
-                $nombreResuelto = $clase->getAttribute('namespacedName');
+                $nombreResuelto = $clase->name->getAttribute('namespacedName');
                 $nombreClase = strtolower($nombreResuelto instanceof Node\Name ? $nombreResuelto->toString() : $clase->name->toString());
                 if (isset($this->metodos[$nombreClase])) {
                     $this->clasesAmbiguas[$nombreClase] = true;
