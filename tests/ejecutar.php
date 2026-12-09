@@ -121,6 +121,7 @@ comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
 comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields literales como restricción de asignación');
 comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
+comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
 }
