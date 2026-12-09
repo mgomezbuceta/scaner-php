@@ -34,6 +34,13 @@ class ServicioIndice
         return 'fijo';
     }
 }
+
+class ControladorIndice
+{
+    public function __construct(private ServicioIndice $servicio)
+    {
+    }
+}
 PHP;
         if (file_put_contents($directorio . '/Servicio.php', $codigo) === false) {
             return false;
@@ -44,10 +51,12 @@ PHP;
         $paso = $indice->obtener('ServicioIndice', 'reenviar');
         $fuente = $indice->obtener('ServicioIndice', 'leerEntrada');
         $constante = $indice->obtener('ServicioIndice', 'devolverConstante');
+        $tipoServicio = $indice->tipoPropiedad('ControladorIndice', 'servicio');
 
         return $paso === ['parametros' => [0], 'fuente' => false]
             && $fuente === ['parametros' => [], 'fuente' => true]
-            && $constante === ['parametros' => [], 'fuente' => false];
+            && $constante === ['parametros' => [], 'fuente' => false]
+            && $tipoServicio === 'ServicioIndice';
     } finally {
         @unlink($directorio . '/Servicio.php');
         @rmdir($directorio);
