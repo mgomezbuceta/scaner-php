@@ -114,13 +114,18 @@ Si cambia la línea afectada, sí vuelve a mostrarse.
 - El flujo de control combina estados en `if/elseif/else`, `switch` y bucles
   (`while`, `do-while`, `for`, `foreach`). En bucles aplica el cuerpo repetidamente hasta estabilizar el estado abstracto, con un máximo de 32 pasadas; si no converge, ensancha el estado a contaminado para priorizar falsos positivos frente a falsos negativos. Si detecta `break` o `continue` en el cuerpo, también ensancha conservadoramente el estado al salir: evita que una asignación posterior inalcanzable oculte taint, pero puede producir falsos positivos (incluso por transferencias de bucles anidados). `return`, excepciones y todas las rutas de salida todavía no se modelan como un grafo de flujo de control completo.
 - Se combinan los efectos de asignaciones en ramas ternarias (también abreviadas), expresiones `match`, coalescencia `??` y operadores lógicos de cortocircuito (`&&`, `||`, `and`, `or`), incluidas las expresiones anidadas. El estado taint
-  de propiedades estáticas de instancia `$this->propiedad` se conserva entre métodos de la misma clase
-  durante el recorrido del fichero, incluidas escrituras en offsets de arrays. No se modelan alias de
-  objetos ni identidad de instancias: el estado se comparte de forma conservadora entre instancias
-  de la misma clase y puede generar falsos positivos. Se preindexan escrituras directas desde fuentes
-  conocidas para evitar depender del orden de declaración; las dependencias locales indirectas y los
-  efectos a través de llamadas dinámicas siguen limitados. Las propiedades dinámicas y referencias
-  complejas tampoco están cubiertas completamente.
+  de propiedades `$this->propiedad` se conserva entre métodos de la misma clase durante el recorrido
+  del fichero, incluidas escrituras en offsets de arrays. Para objetos locales creados con `new`, se
+  conserva una identidad abstracta por variable y se propaga en alias directos (`$b = $a`); así se
+  separan las propiedades de dos instancias distintas y se reconocen escrituras a través de un alias.
+  La identidad se descarta al reasignar la variable con una expresión no resoluble y solo se conserva
+  al unir ramas si todos los caminos mantienen la misma identidad. Los parámetros de objetos, los
+  retornos de métodos, las factories, los alias complejos y la identidad entre llamadas no se resuelven:
+  sus propiedades quedan como desconocidas. El estado de `$this` sigue compartiéndose conservadoramente
+  entre instancias de una misma clase y puede generar falsos positivos. Se preindexan escrituras directas
+  a `$this` desde fuentes conocidas para evitar depender del orden de declaración; las dependencias
+  locales indirectas y los efectos a través de llamadas dinámicas siguen limitados. Las propiedades
+  dinámicas y referencias complejas tampoco están cubiertas completamente.
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - El análisis de dependencias exige un `composer.lock` legible y con estructura válida; si está corrupto o contiene entradas mal formadas, se emite un aviso y no se presenta el análisis como completo. La consulta a Packagist solo acepta respuestas HTTP 200 y limita las redirecciones a HTTPS.
