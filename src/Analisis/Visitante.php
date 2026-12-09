@@ -269,6 +269,8 @@ final class Visitante extends NodeVisitorAbstract
         }
         if ($nodo instanceof Expr\MethodCall) {
             $this->aplicarEfectosMetodoSobreParametros($nodo);
+        } elseif ($nodo instanceof Expr\FuncCall) {
+            $this->aplicarEfectosFuncionSobreParametros($nodo);
         }
         if ($this->expresionesRhsOpcional !== []) {
             $indiceOpcional = array_key_last($this->expresionesRhsOpcional);
@@ -554,6 +556,60 @@ final class Visitante extends NodeVisitorAbstract
                         $nivel,
                         $this->contexto->nivel($llamada->args[$indiceDependencia]->value)
                     );
+                }
+            }
+            $this->registrarAsignacion($llamada->args[$indice]->value, $nivel, true);
+        }
+    }
+
+    /** Aplica efectos resumidos de funciones locales sobre argumentos y referencias. */
+    private function aplicarEfectosFuncionSobreParametros(Expr\FuncCall $llamada): void
+    {
+        if (!$llamada->name instanceof Node\Name || $this->contexto->indiceMetodos === null) {
+            return;
+        }
+        $nombre = $llamada->name->getAttribute('resolvedName');
+        $nombreFuncion = $nombre instanceof Node\Name ? $nombre->toString() : $llamada->name->toString();
+
+        $efectos = $this->contexto->indiceMetodos->efectosPropiedadesFuncion($nombreFuncion);
+        foreach ($efectos as $indice => $propiedades) {
+            if (!isset($llamada->args[$indice])) {
+                continue;
+            }
+            $argumento = $llamada->args[$indice]->value;
+            $identidad = null;
+            $esThis = $this->contexto->clasificador->esThis($argumento);
+            if ($argumento instanceof Expr\Variable && is_string($argumento->name)) {
+                $identidad = $this->contexto->alcances->identidadObjeto($argumento->name);
+            }
+            if (!$esThis && $identidad === null) {
+                continue;
+            }
+            foreach ($propiedades as $propiedad => $efecto) {
+                $nivel = ($efecto['fuente'] ?? false) ? Nivel::CONTAMINADO : Nivel::SEGURO;
+                foreach ($efecto['parametros'] ?? [] as $indiceDependencia) {
+                    if (isset($llamada->args[$indiceDependencia])) {
+                        $nivel = Nivel::max($nivel, $this->contexto->nivel($llamada->args[$indiceDependencia]->value));
+                    }
+                }
+                $clave = $esThis
+                    ? $this->contexto->clavePropiedad($propiedad)
+                    : strtolower($identidad . '::$objeto->' . $propiedad);
+                if ($clave !== null) {
+                    $this->contexto->alcances->elevarPropiedad($clave, $nivel);
+                }
+            }
+        }
+
+        $efectosReferencia = $this->contexto->indiceMetodos->efectosReferenciasFuncion($nombreFuncion);
+        foreach ($efectosReferencia as $indice => $efecto) {
+            if (!isset($llamada->args[$indice])) {
+                continue;
+            }
+            $nivel = ($efecto['fuente'] ?? false) ? Nivel::CONTAMINADO : Nivel::SEGURO;
+            foreach ($efecto['parametros'] ?? [] as $indiceDependencia) {
+                if (isset($llamada->args[$indiceDependencia])) {
+                    $nivel = Nivel::max($nivel, $this->contexto->nivel($llamada->args[$indiceDependencia]->value));
                 }
             }
             $this->registrarAsignacion($llamada->args[$indice]->value, $nivel, true);
