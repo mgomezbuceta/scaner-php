@@ -465,6 +465,16 @@ function prueba() {
     sink($b->valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'aliasObjetoArray' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class Caja {}
+function prueba() {
+    $a = new Caja();
+    $b = $a;
+    $a->datos['q'] = $_GET['q'];
+    sink($b->datos);
+}
+PHP) === Nivel::CONTAMINADO,
         'aliasPerdidoTrasReasignacion' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Caja {}
