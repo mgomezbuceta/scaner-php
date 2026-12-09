@@ -538,6 +538,19 @@ function prueba() {
 }
 PHP) === Nivel::SEGURO,
         'closureReferencia' => nivelVariableEnSink($closureReferencia) === Nivel::CONTAMINADO,
+        'aliasReferenciaSobreviveClosure' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function prueba() {
+    $a = 'fijo';
+    $b = 'fijo';
+    $cierre = function () use (&$a, &$b) {
+        $b =& $a;
+    };
+    $cierre();
+    $a = $_GET['q'];
+    sink($b);
+}
+PHP) === Nivel::CONTAMINADO,
         'referenciaContaminaAlias' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function prueba() {
