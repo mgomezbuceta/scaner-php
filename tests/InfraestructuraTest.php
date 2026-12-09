@@ -102,3 +102,67 @@ function comprobarInfraestructura(): array
 
     return $resultados;
 }
+
+
+function comprobarExploradorArchivos(): array
+{
+    $resultados = [];
+    $base = sys_get_temp_dir() . '/scaner-explorador-' . bin2hex(random_bytes(6));
+    $raiz = $base . '/proyecto';
+    $externo = $base . '/externo';
+    if (!mkdir($raiz . '/src', 0700, true) || !mkdir($externo, 0700, true)) {
+        return ['crear temporales explorador' => false];
+    }
+
+    try {
+        file_put_contents($raiz . '/src/ok.php', '<?php echo "ok";');
+        file_put_contents($externo . '/fuera.php', '<?php echo "fuera";');
+        $enlace = @symlink($externo . '/fuera.php', $raiz . '/enlace.php');
+        $grande = fopen($raiz . '/grande.php', 'wb');
+        if ($grande !== false) {
+            ftruncate($grande, 2097153);
+            fclose($grande);
+        }
+
+        $profundo = $raiz;
+        for ($i = 0; $i < 34; $i++) {
+            $profundo .= '/d' . $i;
+            if (!mkdir($profundo, 0700)) {
+                return ['crear árbol profundo' => false];
+            }
+        }
+        file_put_contents($profundo . '/profundo.php', '<?php');
+
+        $explorador = new ScanerPhp\\Nucleo\\ExploradorArchivos($raiz, true);
+        $ficheros = iterator_to_array($explorador->ficheros(), false);
+        $avisos = implode(' ', $explorador->avisos());
+        $resultados['incluye PHP normal'] = in_array('src/ok.php', $ficheros, true);
+        $resultados['omite symlinks'] = $enlace === true && !in_array('enlace.php', $ficheros, true)
+            && str_contains($avisos, 'enlaces simbólicos');
+        $resultados['omite ficheros grandes con aviso'] = !in_array('grande.php', $ficheros, true)
+            && str_contains($avisos, '2 MiB');
+        $resultados['avisa de recorrido truncado por profundidad'] = !in_array(
+            substr($profundo, strlen($raiz) + 1) . '/profundo.php',
+            $ficheros,
+            true
+        ) && str_contains($avisos, 'Análisis truncado');
+    } finally {
+        foreach ([$raiz, $externo] as $directorio) {
+            if (is_dir($directorio)) {
+                $iterador = new RecursiveIteratorIterator(
+                    new RecursiveDirectoryIterator($directorio, FilesystemIterator::SKIP_DOTS),
+                    RecursiveIteratorIterator::CHILD_FIRST
+                );
+                foreach ($iterador as $elemento) {
+                    $elemento->isDir() && !$elemento->isLink()
+                        ? @rmdir($elemento->getPathname())
+                        : @unlink($elemento->getPathname());
+                }
+                @rmdir($directorio);
+            }
+        }
+        @rmdir($base);
+    }
+
+    return $resultados;
+}
