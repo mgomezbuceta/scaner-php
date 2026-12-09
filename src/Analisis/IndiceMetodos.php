@@ -157,7 +157,39 @@ final class IndiceMetodos
     /** @return array{fillableDeclarado:bool,fillable:?list<string>,guardedDeclarado:bool,guarded:?list<string>}|null */
     public function proteccionMassAssignment(string $clase): ?array
     {
-        return $this->massAssignment[strtolower(ltrim($clase, chr(92)))] ?? null;
+        return $this->proteccionMassAssignmentInterna(strtolower(ltrim($clase, chr(92))), []);
+    }
+
+    private function proteccionMassAssignmentInterna(string $clase, array $visitadas): ?array
+    {
+        if (isset($visitadas[$clase])) {
+            return null;
+        }
+        $visitadas[$clase] = true;
+
+        if (isset($this->massAssignment[$clase])) {
+            return $this->massAssignment[$clase];
+        }
+
+        $candidatos = [];
+        foreach ($this->traits[$clase] ?? [] as $trait) {
+            $proteccion = $this->proteccionMassAssignmentInterna($trait, $visitadas);
+            if ($proteccion !== null) {
+                $candidatos[] = $proteccion;
+            }
+        }
+        $candidatos = array_values(array_unique($candidatos, SORT_REGULAR));
+        if (count($candidatos) === 1) {
+            return $candidatos[0];
+        }
+        if (count($candidatos) > 1) {
+            return null;
+        }
+
+        if (isset($this->padres[$clase])) {
+            return $this->proteccionMassAssignmentInterna($this->padres[$clase], $visitadas);
+        }
+        return null;
     }
 
     /** Comprueba herencia local hasta Illuminate\Database\Eloquent\Model. */
