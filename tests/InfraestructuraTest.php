@@ -86,6 +86,10 @@ function comprobarInfraestructura(): array
             'scaner', 'analizar', __DIR__ . '/fixtures/cakephp', __DIR__ . '/fixtures/laravel',
         ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
     } finally {
+        if (is_file($directorio . '/proyecto-lock/composer.lock')) {
+            @unlink($directorio . '/proyecto-lock/composer.lock');
+        }
+        @rmdir($directorio . '/proyecto-lock');
         foreach (glob($directorio . '/*') ?: [] as $fichero) {
             if (is_file($fichero)) {
                 @unlink($fichero);
