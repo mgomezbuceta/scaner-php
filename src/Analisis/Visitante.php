@@ -456,9 +456,11 @@ final class Visitante extends NodeVisitorAbstract
         $alcances = $this->contexto->alcances;
         $heredadas = [];
         $clavesHeredadas = [];
+        $objetosHeredados = [];
         if ($funcion instanceof Expr\ArrowFunction) {
             $heredadas = $alcances->actual();
             $clavesHeredadas = $alcances->clavesActuales();
+            $objetosHeredados = $alcances->capturar()['objetos'];
         } elseif ($funcion instanceof Expr\Closure) {
             foreach ($funcion->uses as $uso) {
                 if (is_string($uso->var->name) && ($nivel = $alcances->nivelDe($uso->var->name)) !== null) {
@@ -598,6 +600,13 @@ final class Visitante extends NodeVisitorAbstract
             if ($base instanceof Expr\Variable && is_string($base->name)) {
                 $alcances->elevar($base->name, $nivel);
             } elseif ($base instanceof Expr\PropertyFetch
+                && $base->var instanceof Expr\Variable
+                && is_string($base->var->name)
+                && $base->name instanceof Node\Identifier
+                && ($identidad = $alcances->identidadObjeto($base->var->name)) !== null) {
+                $clave = strtolower($identidad . '::$objeto->' . $base->name->toString());
+                $acumular ? $alcances->elevarPropiedad($clave, $nivel) : $alcances->asignarPropiedad($clave, $nivel);
+} elseif ($base instanceof Expr\PropertyFetch
                 && $this->contexto->clasificador->esThis($base->var)
                 && $base->name instanceof Node\Identifier
                 && ($clave = $this->contexto->clavePropiedad($base->name->toString())) !== null) {
