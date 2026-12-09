@@ -71,19 +71,15 @@ final class Alcances
      */
     public function contaminarTodo(): void
     {
-        foreach ($this->pila as &$ambito) {
-            foreach ($ambito as $nombre => $nivel) {
-                $ambito[$nombre] = Nivel::CONTAMINADO;
-            }
+        $indice = array_key_last($this->pila);
+        foreach ($this->pila[$indice] as $nombre => $nivel) {
+            $this->pila[$indice][$nombre] = Nivel::CONTAMINADO;
         }
-        unset($ambito);
 
-        foreach ($this->claves as &$ambitoClaves) {
-            foreach ($ambitoClaves as $nombre => $nivel) {
-                $ambitoClaves[$nombre] = Nivel::CONTAMINADO;
-            }
+        $indiceClaves = array_key_last($this->claves);
+        foreach ($this->claves[$indiceClaves] as $nombre => $nivel) {
+            $this->claves[$indiceClaves][$nombre] = Nivel::CONTAMINADO;
         }
-        unset($ambitoClaves);
 
         foreach ($this->propiedades as $nombre => $nivel) {
             $this->propiedades[$nombre] = Nivel::CONTAMINADO;
