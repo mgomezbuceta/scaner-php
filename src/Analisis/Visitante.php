@@ -48,7 +48,7 @@ final class Visitante extends NodeVisitorAbstract
     private array $ramasMatch = [];
     /** @var list<array{nodo:Node\MatchArm,indiceMatch:int}> */
     private array $brazosMatch = [];
-    /** @var list<array{inicial:array,ramas:list<array>,tieneCatch:bool,finalizado:bool}> */
+    /** @var list<array{inicial:array,baseCatch:?array,ramas:list<array>,tieneCatch:bool,finalizado:bool}> */
     private array $ramasTryCatch = [];
 
     /** @param list<ReglaCodigo> $reglas */
@@ -63,6 +63,7 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodo instanceof Stmt\TryCatch) {
             $this->ramasTryCatch[] = [
                 'inicial' => $alcances->capturar(),
+                'baseCatch' => null,
                 'ramas' => [],
                 'tieneCatch' => false,
                 'finalizado' => false,
@@ -71,11 +72,16 @@ final class Visitante extends NodeVisitorAbstract
             $indiceTry = array_key_last($this->ramasTryCatch);
             $marcoTry = &$this->ramasTryCatch[$indiceTry];
             if (!$marcoTry['tieneCatch']) {
-                // El try puede terminar normalmente antes de cualquier catch.
-                $marcoTry['ramas'][] = $alcances->capturar();
+                // El try puede terminar normalmente o lanzar después de cualquiera
+                // de sus escrituras: el catch debe recibir ambos estados posibles.
+                $estadoTry = $alcances->capturar();
+                $marcoTry['ramas'][] = $estadoTry;
+                $alcances->fusionar([$marcoTry['inicial'], $estadoTry]);
+                $marcoTry['baseCatch'] = $alcances->capturar();
                 $marcoTry['tieneCatch'] = true;
+            } else {
+                $alcances->restaurar($marcoTry['baseCatch'] ?? $marcoTry['inicial']);
             }
-            $alcances->restaurar($marcoTry['inicial']);
             unset($marcoTry);
         } elseif ($nodo instanceof Stmt\Finally_ && $this->ramasTryCatch !== []) {
             $indiceTry = array_key_last($this->ramasTryCatch);
