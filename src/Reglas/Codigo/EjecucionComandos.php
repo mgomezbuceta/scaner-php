@@ -47,6 +47,16 @@ final class EjecucionComandos extends ReglaBase
             return;
         }
 
+        if ($comando instanceof Expr\\Array_) {
+            $ejecutable = $comando->items[0]->value ?? null;
+            if ($ejecutable !== null && $ctx->nivel($ejecutable) === Nivel::CONTAMINADO) {
+                $ctx->reportar($this, Severidad::CRITICA, $nodo,
+                    "Se ejecuta un binario cuyo nombre procede de la petición del usuario mediante {$donde}.",
+                    'Fija el ejecutable en código y valida por separado cada argumento; usar argv evita la shell, pero no impide elegir un binario arbitrario.');
+            }
+            return;
+        }
+
         $nivel = $ctx->nivel($comando, self::SANEADORES);
         if ($nivel === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::CRITICA, $nodo,
