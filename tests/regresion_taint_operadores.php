@@ -397,3 +397,59 @@ PHP,
         @rmdir($directorio);
     }
 }
+
+
+function comprobarSsrfTiposLocales(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-ssrf-tipos-' . bin2hex(random_bytes(6));
+    $controladores = $directorio . '/app/Http/Controllers';
+    if (!mkdir($controladores, 0700, true)) {
+        return false;
+    }
+
+    $fuente = <<<'PHP'
+<?php
+namespace App\Http\Controllers;
+class HttpController
+{
+    private \GuzzleHttp\Client $http;
+    public function buscar()
+    {
+        $client = new \GuzzleHttp\Client();
+        $client->get($_GET['url']);
+        $this->http->get($_GET['url']);
+    }
+}
+PHP;
+    file_put_contents($controladores . '/HttpController.php', $fuente);
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $indice = new ScanerPhp\Analisis\IndiceMetodos($proyecto, ['app/Http/Controllers/HttpController.php']);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\Ssrf();
+        $codigo = '<?php $client->get($_GET["url"]);';
+        $ast = $parser->parse($codigo);
+        $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/HttpController.php', $codigo, $indice);
+        $contexto->entrarClase('App\Http\Controllers\HttpController', null);
+        $contexto->entrarMetodo('buscar');
+        $regla->inspeccionar($ast[0]->expr, $contexto);
+        if ($contexto->hallazgos() === []) {
+            return false;
+        }
+
+        $codigoPropiedad = '<?php $this->http->get($_GET["url"]);';
+        $astPropiedad = $parser->parse($codigoPropiedad);
+        $contextoPropiedad = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/HttpController.php', $codigoPropiedad, $indice);
+        $contextoPropiedad->entrarClase('App\Http\Controllers\HttpController', null);
+        $contextoPropiedad->entrarMetodo('buscar');
+        $regla->inspeccionar($astPropiedad[0]->expr, $contextoPropiedad);
+        return $contextoPropiedad->hallazgos() !== [];
+    } finally {
+        @unlink($controladores . '/HttpController.php');
+        @rmdir($controladores);
+        @rmdir($directorio . '/app/Http');
+        @rmdir($directorio . '/app');
+        @rmdir($directorio);
+    }
+}
