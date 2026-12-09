@@ -236,6 +236,8 @@ function comprobarSsrfCurlSetoptArray(): bool
             '<?php curl_setopt_array($ch, [CURLOPT_URL => $_GET["url"]]);' => true,
             '<?php curl_setopt_array($ch, [CURLOPT_URL => "https://example.test"]);' => false,
             '<?php curl_setopt($ch, CURLOPT_URL, $_GET["url"]);' => true,
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => "https://safe.test", CURLOPT_URL => $_GET["url"]]);' => true,
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => $_GET["url"], CURLOPT_URL => "https://safe.test"]);' => false,
         ];
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->createForNewestSupportedVersion()->parse($codigo);
