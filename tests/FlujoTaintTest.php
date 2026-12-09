@@ -290,6 +290,31 @@ function prueba() {
     sink($valor);
 }
 PHP;
+    $whileIteraciones = <<<'PHP'
+<?php
+function prueba($condicion) {
+    $a = 'fijo';
+    $b = 'fijo';
+    while ($condicion) {
+        $a = $b;
+        $b = $_GET['q'];
+        $condicion = false;
+    }
+    sink($a);
+}
+PHP;
+    $forIteraciones = <<<'PHP'
+<?php
+function prueba() {
+    $a = 'fijo';
+    $b = 'fijo';
+    for ($i = 0; $i < 2; $i++) {
+        $a = $b;
+        $b = $_GET['q'];
+    }
+    sink($a);
+}
+PHP;
 
     $closureReferencia = <<<'PHP'
 <?php
@@ -321,6 +346,8 @@ PHP;
         && nivelVariableEnSink($for) === Nivel::CONTAMINADO
         && nivelVariableEnSink($foreach) === Nivel::CONTAMINADO
         && nivelVariableEnSink($doWhile) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($whileIteraciones) === Nivel::CONTAMINADO
+        && nivelVariableEnSink($forIteraciones) === Nivel::CONTAMINADO
         && nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {
