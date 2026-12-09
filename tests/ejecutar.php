@@ -126,6 +126,9 @@ comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su cl
 comprobar(comprobarSsrfTiposLocales(), 'SSRF resuelve clientes Guzzle en variables locales y propiedades tipadas');
 comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue argumentos tainted de ejecutables controlados');
 comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded estáticos, defaults y forceFill');
+foreach (comprobarExploradorArchivos() as $nombre => $correcta) {
+    comprobar($correcta, "explorador: {$nombre}");
+}
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
 }
