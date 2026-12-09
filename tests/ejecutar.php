@@ -115,6 +115,7 @@ foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
     comprobar($correcta, "flujo taint: {$nombre}");
 }
 comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
+comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
 
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
