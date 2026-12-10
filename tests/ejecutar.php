@@ -106,6 +106,15 @@ verificar('cakephp', [
     ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
 
+verificar('cakephp-control', [
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/UsersController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/AppController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UtilitiesController.php'],
+]);
+$hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
+$controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
+comprobar($controlSetActive === [], 'una acción allowlist con comprobación explícita de rol no debe generar aviso');
+
 // Un callback CSRF vacío no omite la protección, aunque el comentario mencione return true.
 $hallazgosCake = analizar(__DIR__ . '/fixtures/cakephp');
 $avisosCsrf = array_filter($hallazgosCake, fn ($h) => str_contains($h['descripcion'], 'skipCheckCallback'));
