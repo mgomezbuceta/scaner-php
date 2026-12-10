@@ -213,17 +213,32 @@ final class ControlAccesoCake extends ReglaProyectoBase
      */
     private function revisarGestionRolesSinAutorizacion(): void
     {
+        $rutas = $this->proyecto->leer('config/routes.php') ?? '';
+        if (!preg_match('/->\s*fallbacks?\s*\(/i', $rutas)
+            && !preg_match('/RolesController|controller\s*=>\s*[\'"]Roles[\'"]/i', $rutas)) {
+            return;
+        }
+
         $appController = $this->proyecto->leer('src/Controller/AppController.php') ?? '';
         if (!preg_match('/loadComponent\s*\(\s*[\'"]Auth[\'"]\s*,/i', $appController)) {
             return;
         }
-        if (preg_match('/[\'"]authorize[\'"]\s*=>|->\s*setConfig\s*\(\s*[\'"]authorize[\'"]/i', $appController)) {
+        if (preg_match('/[\'"]authorize[\'"]\s*=>|->\s*setConfig\s*\(\s*[\'"]authorize[\'"]/i', $appController)
+            || preg_match('/->\s*isAuthorized\s*\(/i', $appController)) {
+            return;
+        }
+        $filtroBase = $this->buscarMetodo($appController, 'beforeFilter');
+        if ($filtroBase !== null && $this->tieneControlExplicito($filtroBase)) {
             return;
         }
 
         $relativa = 'src/Controller/Admin/RolesController.php';
         $contenido = $this->proyecto->leer($relativa);
         if ($contenido === null || !preg_match('/class\s+RolesController\s+extends\s+AppController\b/', $contenido)) {
+            return;
+        }
+        $filtroRoles = $this->buscarMetodo($contenido, 'beforeFilter');
+        if ($filtroRoles !== null && $this->tieneControlExplicito($filtroRoles)) {
             return;
         }
 
