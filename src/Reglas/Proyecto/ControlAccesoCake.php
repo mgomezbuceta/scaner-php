@@ -232,7 +232,7 @@ final class ControlAccesoCake extends ReglaProyectoBase
         $asignaEntidad = preg_match('/patchEntity\s*\(\s*\$user\s*,\s*\$user_data\s*\)/i', $cuerpo);
         $permiteAutoedicion = preg_match('/\$loggedIn\s*=\s*\$this->Auth->user\s*\(\s*\)/i', $cuerpo)
             && preg_match('/\$loggedIn\s*\[\s*[\'"]role_id[\'"]\s*\]\s*!=\s*1/i', $cuerpo)
-            && preg_match('/\$id\s*!=\s*\$loggedIn\s*\[\s*[\'"]id[\'"]\s*\]/i', $cuerpo);
+            && preg_match('/(?:\$id|\$user->id)\s*!=\s*\$loggedIn\s*\[\s*[\'"]id[\'"]\s*\]/i', $cuerpo);
         $filtraRol = preg_match('/unset\s*\(\s*\$user_data\s*\[\s*[\'"]role_id[\'"]\s*\]\s*\)/i', $cuerpo)
             || preg_match('/patchEntity\s*\([^;]*[\'"]fields[\'"]\s*=>/is', $cuerpo);
 
