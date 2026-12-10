@@ -46,9 +46,13 @@ final class AnalizadorCodigo
         }
         $this->analizados++;
         $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
+        // Resolver todo el AST antes del análisis: Visitante calcula expresiones
+        // en enterNode(), antes de que NodeTraverser visite sus hijos.
+        $resolutor = new NodeTraverser();
+        $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
+        $ast = $resolutor->traverse($ast);
+
         $recorredor = new NodeTraverser();
-        // Añade FQCN y nombres resueltos respetando namespaces e imports antes del análisis.
-        $recorredor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
         $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
         $recorredor->traverse($ast);
         return $contexto->hallazgos();
