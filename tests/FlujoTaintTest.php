@@ -904,6 +904,20 @@ function prueba($opcion) {
     sink($valor);
 }
 PHP) === Nivel::SEGURO,
+        'efectoFuncionAliasReferencia' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace Aplicacion\\Servicios {
+    function enlazar(&$destino, &$origen) {
+        $destino =& $origen;
+    }
+    function probar() {
+        $origen = $_GET['q'];
+        $valor = 'fijo';
+        enlazar($valor, $origen);
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoFuncionNamespaceImportada' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 namespace Aplicacion\Servicios {
