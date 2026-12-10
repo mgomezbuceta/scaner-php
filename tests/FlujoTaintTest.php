@@ -906,7 +906,7 @@ function prueba($opcion) {
 PHP) === Nivel::SEGURO,
         'efectoFuncionAliasReferencia' => nivelArgumentoEnSink(<<<'PHP'
 <?php
-namespace Aplicacion\\Servicios {
+namespace Aplicacion\Servicios {
     function enlazar(&$destino, &$origen) {
         $destino =& $origen;
     }
