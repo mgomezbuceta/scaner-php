@@ -111,6 +111,7 @@ verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/AppController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UtilitiesController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/RolesController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
 ]);
