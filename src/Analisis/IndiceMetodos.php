@@ -718,7 +718,7 @@ final class IndiceMetodos
     }
 
     /** @return array{parametros:list<int>,fuente:bool} */
-    /** @return array{resumen:array{parametros:list<int>,fuente:bool},efectos:array{propiedades:array<int,array<string,array{fuente:bool,parametros:list<int>}>>,referencias:array<int,array{fuente:bool,parametros:list<int>}>}} */
+    /** @return array{resumen:array{parametros:list<int>,fuente:bool},efectos:array{propiedades:array<int,array<string,array{fuente:bool,parametros:list<int>}>>,referencias:array<int,array{fuente:bool,parametros:list<int>}>},referenciaRetorno:?int} */
     private function resumir(Node\FunctionLike $metodo, NodeFinder $finder): array
     {
         $parametros = [];
@@ -819,9 +819,28 @@ final class IndiceMetodos
             }
         }
 
+        $referenciaRetorno = null;
+        if ($metodo->returnsByRef()) {
+            $indicesRetornados = [];
+            $retornoValido = true;
+            foreach ($finder->findInstanceOf($metodo->stmts ?? [], Stmt\Return_::class) as $retorno) {
+                if (!$retorno->expr instanceof Expr\Variable || !is_string($retorno->expr->name)
+                    || !isset($parametros[$retorno->expr->name])) {
+                    $retornoValido = false;
+                    break;
+                }
+                $indicesRetornados[] = $parametros[$retorno->expr->name];
+            }
+            $indicesRetornados = array_values(array_unique($indicesRetornados));
+            if ($retornoValido && count($indicesRetornados) === 1) {
+                $referenciaRetorno = $indicesRetornados[0];
+            }
+        }
+
         return [
             'resumen' => ['parametros' => $indices, 'fuente' => $fuente],
             'efectos' => ['propiedades' => $propiedadesParametros, 'referencias' => $referenciasParametros],
+            'referenciaRetorno' => $referenciaRetorno,
         ];
     }
 
