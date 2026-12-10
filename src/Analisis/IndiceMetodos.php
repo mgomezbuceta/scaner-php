@@ -829,7 +829,12 @@ final class IndiceMetodos
                     $retornoValido = false;
                     break;
                 }
-                $indicesRetornados[] = $parametros[$retorno->expr->name];
+                $indiceParametro = $parametros[$retorno->expr->name];
+                if (!$metodo->params[$indiceParametro]->byRef) {
+                    $retornoValido = false;
+                    break;
+                }
+                $indicesRetornados[] = $indiceParametro;
             }
             $indicesRetornados = array_values(array_unique($indicesRetornados));
             if ($retornoValido && count($indicesRetornados) === 1) {
