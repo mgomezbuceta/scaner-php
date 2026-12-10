@@ -215,19 +215,23 @@ final class Visitante extends NodeVisitorAbstract
         // Propagación de contaminación tras evaluar las reglas.
         if ($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignRef) {
             if ($nodo instanceof Expr\AssignRef && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)) {
-                if ($nodo->expr instanceof Expr\Variable && is_string($nodo->expr->name)) {
-                    $this->contexto->alcances->enlazarReferencia($nodo->var->name, $nodo->expr->name);
-                } elseif ($nodo->expr instanceof Expr\PropertyFetch
-                    && ($clavePropiedad = $this->clavePropiedadReferencia($nodo->expr)) !== null) {
+                $origenReferencia = $nodo->expr;
+                if ($origenReferencia instanceof Expr\FuncCall || $origenReferencia instanceof Expr\MethodCall) {
+                    $origenReferencia = $this->argumentoReferenciaRetorno($origenReferencia);
+                }
+                if ($origenReferencia instanceof Expr\Variable && is_string($origenReferencia->name)) {
+                    $this->contexto->alcances->enlazarReferencia($nodo->var->name, $origenReferencia->name);
+                } elseif ($origenReferencia instanceof Expr\PropertyFetch
+                    && ($clavePropiedad = $this->clavePropiedadReferencia($origenReferencia)) !== null) {
                     $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $clavePropiedad);
-                } elseif ($nodo->expr instanceof Expr\ArrayDimFetch) {
-                    $claveArray = $this->claveArrayReferencia($nodo->expr);
+                } elseif ($origenReferencia instanceof Expr\ArrayDimFetch) {
+                    $claveArray = $this->claveArrayReferencia($origenReferencia);
                     if ($claveArray !== null) {
                         $this->contexto->alcances->enlazarReferencia($nodo->var->name, '@propiedad:' . $claveArray);
                     } else {
                         // Índice dinámico: asociamos la referencia al contenedor completo.
                         // Es una sobreaproximación deliberada para no perder escrituras por alias.
-                        $contenedor = $nodo->expr;
+                        $contenedor = $origenReferencia;
                         while ($contenedor instanceof Expr\ArrayDimFetch) {
                             $contenedor = $contenedor->var;
                         }
@@ -627,6 +631,43 @@ final class Visitante extends NodeVisitorAbstract
             }
             $this->registrarAsignacion($llamada->args[$indice]->value, $nivel, true);
         }
+    }
+
+    /**
+     * Resuelve el argumento real al que apunta una función/método que devuelve
+     * una referencia directa a uno de sus parámetros.
+     */
+    private function argumentoReferenciaRetorno(Expr\FuncCall|Expr\MethodCall $llamada): ?Expr
+    {
+        $indice = $this->contexto->indiceMetodos;
+        if ($indice === null) {
+            return null;
+        }
+
+        $indiceParametro = null;
+        if ($llamada instanceof Expr\FuncCall && $llamada->name instanceof Node\Name) {
+            $resuelto = $llamada->name->getAttribute('resolvedName');
+            if ($resuelto instanceof Node\Name) {
+                $nombre = $resuelto->toString();
+            } else {
+                $candidato = $llamada->name->getAttribute('namespacedName');
+                $nombre = $candidato instanceof Node\Name ? $candidato->toString() : $llamada->name->toString();
+                if ($candidato instanceof Node\Name && !$indice->funcionIndexada($nombre)) {
+                    $nombre = $llamada->name->toString();
+                }
+            }
+            $indiceParametro = $indice->parametroReferenciaRetornoFuncion($nombre);
+        } elseif ($llamada instanceof Expr\MethodCall
+            && $llamada->name instanceof Node\Identifier
+            && ($clase = $this->claseReceptorMetodo($llamada->var)) !== null) {
+            $indiceParametro = $indice->parametroReferenciaRetornoMetodo($clase, $llamada->name->toString());
+        }
+
+        if ($indiceParametro === null || !isset($llamada->args[$indiceParametro])) {
+            return null;
+        }
+        $argumento = $llamada->args[$indiceParametro]->value;
+        return $argumento instanceof Expr ? $argumento : null;
     }
 
     /** Resuelve el tipo del receptor solo con información local inequívoca. */
