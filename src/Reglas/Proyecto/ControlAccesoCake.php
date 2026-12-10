@@ -34,6 +34,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
         $this->revisarAccionesHeredadasDeArchivo();
         $this->revisarIdentidadSobrescritaCake();
         $this->revisarGestionRolesSinAutorizacion();
+        $this->revisarCorreccionFichajesConPropietarioAlterable();
+        $this->revisarFichajePublicoConMetadatosAsignables();
     }
 
     private function revisarAllowlist(): void
@@ -205,6 +207,102 @@ final class ControlAccesoCake extends ReglaProyectoBase
                 );
             }
         }
+    }
+
+    /**
+     * Comprueba que la validación de propiedad no quede anulada por el payload.
+     * El usuario carga un fichaje propio, pero después aplica todos los campos POST
+     * a una entidad cuya allowlist permite cualquier atributo.
+     */
+    private function revisarCorreccionFichajesConPropietarioAlterable(): void
+    {
+        $relativa = 'src/Controller/Admin/ActividadController.php';
+        $contenido = $this->proyecto->leer($relativa);
+        $entidad = $this->proyecto->leer('src/Model/Entity/ActividadConsulta.php') ?? '';
+        if ($contenido === null || !preg_match('/[\'"]\*[\'"]\s*=>\s*true/', $entidad)) {
+            return;
+        }
+
+        $metodo = $this->buscarMetodo($contenido, 'correct');
+        if ($metodo === null || $metodo->stmts === null) {
+            return;
+        }
+        $cuerpo = $this->textoNodo($contenido, $metodo);
+        $compruebaPropiedad = preg_match('/->\s*user_id\s*!=\s*\$this->Auth->user\s*\(\s*[\'"]id[\'"]\s*\)/i', $cuerpo);
+        $recibeDatos = preg_match('/\$correcciones\s*=\s*\$this->request->getData\s*\(\s*\)/i', $cuerpo);
+        $aplicaDatos = preg_match('/newEntity\s*\(\s*\$correcciones\s*\)/i', $cuerpo)
+            && preg_match('/\$cambios\s*=\s*\$correcciones/i', $cuerpo)
+            && preg_match('/aplicarCambio\s*\(\s*\$actividad_erronea\s*,\s*\$cambios\s*\)/i', $cuerpo);
+        $protegePropietario = preg_match('/unset\s*\(\s*\$correcciones\s*\[\s*[\'"]user_id[\'"]\s*\]\s*\)/i', $cuerpo)
+            || preg_match('/\$correcciones\s*\[\s*[\'"]user_id[\'"]\s*\]\s*=\s*(?:\$this->Auth->user\s*\(\s*[\'"]id[\'"]\s*\)|\$actividad_erronea->user_id)/i', $cuerpo);
+
+        if (!$compruebaPropiedad || !$recibeDatos || !$aplicaDatos || $protegePropietario) {
+            return;
+        }
+
+        $this->reportar(
+            Severidad::ALTA,
+            $relativa,
+            $metodo->getStartLine(),
+            'La acción correct() comprueba que el fichaje inicial pertenece al usuario autenticado, pero después aplica correcciones POST sin filtrar user_id a una entidad ActividadConsulta con $_accessible = [\'*\' => true]. El cliente puede cambiar el propietario del registro o crear una corrección para otro usuario.',
+            'No aceptes user_id ni metadatos de auditoría desde el cliente. Fija user_id al propietario autenticado y construye una allowlist explícita antes de llamar a newEntity()/aplicarCambio().',
+            'correct(): newEntity($correcciones) / aplicarCambio(..., $cambios)'
+        );
+    }
+
+    /**
+     * El punto de fichaje público copia el POST completo a ActividadConsulta.
+     * Los campos de auditoría no sobrescritos permiten ocultar o falsear registros.
+     */
+    private function revisarFichajePublicoConMetadatosAsignables(): void
+    {
+        $relativa = 'src/Controller/WebController.php';
+        $contenido = $this->proyecto->leer($relativa);
+        $entidad = $this->proyecto->leer('src/Model/Entity/ActividadConsulta.php') ?? '';
+        $tabla = $this->proyecto->leer('src/Model/Table/ActividadConsultaTable.php') ?? '';
+        if ($contenido === null || !preg_match('/[\'"]\*[\'"]\s*=>\s*true/', $entidad)) {
+            return;
+        }
+
+        $filtro = $this->buscarMetodo($contenido, 'beforeFilter');
+        $metodo = $this->buscarMetodo($contenido, 'index');
+        if ($filtro === null || $metodo === null || $metodo->stmts === null) {
+            return;
+        }
+        $cuerpoFiltro = $this->textoNodo($contenido, $filtro);
+        $cuerpo = $this->textoNodo($contenido, $metodo);
+        if (!preg_match('/\$actions\s*=\s*\[(.*?)\]/s', $cuerpoFiltro, $acciones)
+            || !preg_match('/[\'"]index[\'"]/', $acciones[1])
+            || !preg_match('/->\s*allow\s*\(\s*\$actions\s*\)/i', $cuerpoFiltro)
+            || !preg_match('/\$actividad_data\s*=\s*\$this->request->getData\s*\(\s*\)/i', $cuerpo)
+            || !preg_match('/patchEntity\s*\(\s*\$actividadConsulta\s*,\s*\$actividad_data\s*\)/i', $cuerpo)
+            || !preg_match('/\$actividad_data\s*\[\s*[\'"]user_id[\'"]\s*\]\s*=\s*\$user->id/i', $cuerpo)) {
+            return;
+        }
+
+        $camposAuditoria = ['borrado', 'vigente', 'corregido', 'id_usuario_modificador', 'borrado_por'];
+        $camposUsados = array_values(array_filter($camposAuditoria, static fn ($campo) => preg_match('/\b' . preg_quote($campo, '/') . '\b/', $tabla)));
+        if ($camposUsados === []) {
+            return;
+        }
+        foreach ($camposUsados as $campo) {
+            if (preg_match('/unset\s*\(\s*\$actividad_data\s*\[\s*[\'"]' . preg_quote($campo, '/') . '[\'"]\s*\]\s*\)/i', $cuerpo)
+                || preg_match('/\$actividad_data\s*\[\s*[\'"]' . preg_quote($campo, '/') . '[\'"]\s*\]\s*=\s*(?:0|1|null|false|true)\s*;/i', $cuerpo)) {
+                unset($camposUsados[array_search($campo, $camposUsados, true)]);
+            }
+        }
+        if ($camposUsados === []) {
+            return;
+        }
+
+        $this->reportar(
+            Severidad::ALTA,
+            $relativa,
+            $metodo->getStartLine(),
+            'El punto de fichaje público pasa el POST completo a ActividadConsulta, cuya entidad permite asignar cualquier campo. Aunque fija user_id y varios datos operativos, deja campos de auditoría como ' . implode(', ', $camposUsados) . ' bajo control del cliente; pueden ocultarse registros o falsearse su historial.',
+            'No pases el POST completo a patchEntity(). Construye un array nuevo solo con los campos operativos permitidos y asigna los metadatos de auditoría exclusivamente en servidor.',
+            'patchEntity($actividadConsulta, $actividad_data)'
+        );
     }
 
     /**
