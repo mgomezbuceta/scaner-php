@@ -116,6 +116,17 @@ verificar('cakephp-control', [
 $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 $controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
 comprobar($controlSetActive === [], 'una acción allowlist con comprobación explícita de rol no debe generar aviso');
+$avisoRolesSinAutorizacion = array_values(array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'RolesController.php')
+        && str_contains($h['descripcion'], 'adaptador')
+));
+comprobar(
+    $avisoRolesSinAutorizacion !== []
+        && in_array('alta', array_column($avisoRolesSinAutorizacion, 'severidad'), true),
+    'el CRUD de roles sin authorize configurado debe generar un aviso ALTO aunque exista isAuthorized()'
+);
 foreach (['getDataFichaje', 'getFichajesContiguos'] as $accionPublica) {
     $aviso = array_filter(
         $hallazgosControlCake,
