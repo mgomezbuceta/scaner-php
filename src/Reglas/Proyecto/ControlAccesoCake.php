@@ -175,13 +175,13 @@ final class ControlAccesoCake extends ReglaProyectoBase
             foreach ($this->metodos($contenido) as $metodo) {
                 if ($metodo->stmts === null) continue;
                 $cuerpo = $this->textoNodo($contenido, $metodo);
-                $identidad = preg_match('/\\$this\\s*->\\s*Auth\\s*->\\s*user\\s*\\(\\s*[\\'\\"]id[\\'\\"]/', $cuerpo)
+                $identidad = preg_match('/\\$this\\s*->\\s*Auth\\s*->\\s*user\\s*\\(\\s*[\'\\"]id[\'\\"]/', $cuerpo)
                     || preg_match('/\\$(?:this\\s*->\\s*)?(?:loggedIn|user)\\s*->\\s*id/', $cuerpo)
-                    || preg_match('/\\$(?:loggedIn|user)\\s*\\[\\s*[\\'\\"]id[\\'\\"]\\s*\\]/', $cuerpo);
+                    || preg_match('/\\$(?:loggedIn|user)\\s*\\[\\s*[\'\\"]id[\'\\"]\\s*\\]/', $cuerpo);
                 $datosBrutos = preg_match('/\\$(?:filtrado|data)\\s*=\\s*\\$this\\s*->\\s*request\\s*->\\s*getData\\s*\\(\\s*\\)/', $cuerpo)
-                    && preg_match('/\\$(?:filtrado|data)\\s*\\[\\s*[\\'\\"]user_id[\\'\\"]\\s*\\]/', $cuerpo)
-                    && preg_match('/\\$conditions\\s*\\[[^\\]]*user_id[^\\]]*\\]\\s*=\\s*\\$(?:filtrado|data)\\s*\\[\\s*[\\'\\"]user_id[\\'\\"]/', $cuerpo);
-                $entradaDirecta = preg_match('/(?:\\$userId|\\$conditions\\s*\\[[^\\]]*user_id[^\\]]*\\])\\s*=\\s*[^;]*(?:getData\\s*\\(\\s*[\\'\\"]user_id[\\'\\"]|\\$data\\s*\\[\\s*[\\'\\"]user_id[\\'\\"])/', $cuerpo);
+                    && preg_match('/\\$(?:filtrado|data)\\s*\\[\\s*[\'\\"]user_id[\'\\"]\\s*\\]/', $cuerpo)
+                    && preg_match('/\\$conditions\\s*\\[[^\\]]*user_id[^\\]]*\\]\\s*=\\s*\\$(?:filtrado|data)\\s*\\[\\s*[\'\\"]user_id[\'\\"]/', $cuerpo);
+                $entradaDirecta = preg_match('/(?:\\$userId|\\$conditions\\s*\\[[^\\]]*user_id[^\\]]*\\])\\s*=\\s*[^;]*(?:getData\\s*\\(\\s*[\'\\"]user_id[\'\\"]|\\$data\\s*\\[\\s*[\'\\"]user_id[\'\\"])/', $cuerpo);
                 if (!$identidad || (!$datosBrutos && !$entradaDirecta)) continue;
                 $parametrosMetodo = array_map(static fn ($parametro) => $parametro->var->name ?? null, $metodo->getParams());
                 $esFiltroPrivilegiadoSinIdRuta = !in_array('userId', $parametrosMetodo, true)
@@ -190,7 +190,7 @@ final class ControlAccesoCake extends ReglaProyectoBase
                 $posAuth = strpos($cuerpo, 'Auth->user');
                 if ($posAuth === false) $posAuth = strpos($cuerpo, 'loggedIn->id');
                 if ($posAuth === false) $posAuth = strpos($cuerpo, 'user->id');
-                $posEntrada = preg_match('/(?:getData\\s*\\(\\s*\\)|getData\\s*\\(\\s*[\\'\\"]user_id[\\'\\"])/i', $cuerpo, $m, PREG_OFFSET_CAPTURE)
+                $posEntrada = preg_match('/(?:getData\\s*\\(\\s*\\)|getData\\s*\\(\\s*[\'\\"]user_id[\'\\"])/i', $cuerpo, $m, PREG_OFFSET_CAPTURE)
                     ? $m[0][1] : false;
                 if ($posAuth === false || $posEntrada === false || $posEntrada < $posAuth) continue;
                 $this->reportar(
