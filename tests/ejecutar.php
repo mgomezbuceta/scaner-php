@@ -158,6 +158,13 @@ verificar('laravel-control', [
     ['CONTROL_ACCESO_LARAVEL', 'app/Http/Controllers/Admin/UsersController.php'],
     ['CONTROL_ACCESO_LARAVEL', 'database/seeders/DatabaseSeeder.php'],
 ]);
+$hallazgosPinRutaRota = analizar(__DIR__ . '/fixtures/laravel-pin-route-missing');
+$avisosPinRutaRota = array_filter(
+    $hallazgosPinRutaRota,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+);
+comprobar($avisosPinRutaRota === [], 'una ruta PIN que apunta a un método inexistente no debe generar una vulnerabilidad de fuerza bruta');
+
 
 // Un callback CSRF vacío no omite la protección, aunque el comentario mencione return true.
 $hallazgosCake = analizar(__DIR__ . '/fixtures/cakephp');
