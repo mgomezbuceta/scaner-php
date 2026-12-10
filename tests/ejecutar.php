@@ -111,6 +111,7 @@ verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/AppController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UtilitiesController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/RolesController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UsersController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
@@ -128,6 +129,17 @@ comprobar(
     $avisoRolesSinAutorizacion !== []
         && in_array('alta', array_column($avisoRolesSinAutorizacion, 'severidad'), true),
     'el CRUD de roles sin authorize configurado debe generar un aviso ALTO aunque exista isAuthorized()'
+);
+$avisoAutoedicionRol = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'Admin/UsersController.php')
+        && str_contains($h['descripcion'], 'role_id')
+);
+comprobar(
+    $avisoAutoedicionRol !== []
+        && in_array('alta', array_column($avisoAutoedicionRol, 'severidad'), true),
+    'la autoedición con patchEntity y $_accessible abierto debe detectar escalada de role_id'
 );
 $avisoCorreccionIdor = array_filter(
     $hallazgosControlCake,
