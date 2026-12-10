@@ -302,6 +302,13 @@ final class IndiceMetodos
         return isset($this->funcionesAmbiguas[$nombre]) ? null : ($this->funciones[$nombre] ?? null);
     }
 
+    /** Indica si una función local está indexada, incluso si su nombre es ambiguo. */
+    public function funcionIndexada(string $nombre): bool
+    {
+        $nombre = strtolower(ltrim($nombre, chr(92)));
+        return isset($this->funciones[$nombre]) || isset($this->funcionesAmbiguas[$nombre]);
+    }
+
     /** @return array<int,array<string,array{fuente:bool,parametros:list<int>}>> */
     public function efectosPropiedadesFuncion(string $nombre): array
     {
