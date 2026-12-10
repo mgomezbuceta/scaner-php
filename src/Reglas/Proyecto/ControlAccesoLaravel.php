@@ -147,7 +147,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $limitadores = str_contains($this->proyecto->leer('bootstrap/app.php') ?? '', 'throttle');
         $raizProveedores = $this->proyecto->rutaAbsoluta('app/Providers');
         if (!$limitadores && is_dir($raizProveedores)) {
-            $iterador = new \\RecursiveIteratorIterator(new \\RecursiveDirectoryIterator($raizProveedores, \\FilesystemIterator::SKIP_DOTS));
+            $iterador = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($raizProveedores, \FilesystemIterator::SKIP_DOTS));
             foreach ($iterador as $fichero) {
                 if ($fichero->isFile() && str_ends_with($fichero->getFilename(), '.php')) {
                     $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
