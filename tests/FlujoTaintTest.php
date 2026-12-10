@@ -919,6 +919,32 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'referenciaRetornadaPorFuncion' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function &referencia(&$valor) {
+    return $valor;
+}
+function probar() {
+    $origen = 'fijo';
+    $alias =& referencia($origen);
+    $alias = $_GET['q'];
+    sink($origen);
+}
+PHP) === Nivel::CONTAMINADO,
+        'referenciaRetornadaPorMetodo' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class ServicioReferencia {
+    public function &referencia(&$valor) {
+        return $valor;
+    }
+    public function probar() {
+        $origen = 'fijo';
+        $alias =& $this->referencia($origen);
+        $alias = $_GET['q'];
+        sink($origen);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'retornoFuncionGlobalContaminado' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function leerEntrada() {
