@@ -35,6 +35,7 @@ final class Registro
             new Proyecto\ConfiguracionLaravel(),
             new Proyecto\ConfiguracionCake(),
             new Proyecto\ControlAccesoCake(),
+            new Proyecto\ControlAccesoLaravel(),
             new Proyecto\ExposicionPublica(),
             new Proyecto\XssBlade(),
             new Proyecto\Dependencias($conRed),
