@@ -940,6 +940,20 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'retornoFuncionGlobalFallbackNamespace' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace {
+    function leerEntradaGlobal() {
+        return $_GET['q'];
+    }
+}
+namespace Aplicacion\Servicios {
+    function probar() {
+        $valor = leerEntradaGlobal();
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoFuncionNamespaceLocal' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 namespace Aplicacion\Servicios;
