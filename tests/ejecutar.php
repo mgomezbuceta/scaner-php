@@ -115,6 +115,13 @@ $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 $controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
 comprobar($controlSetActive === [], 'una acción allowlist con comprobación explícita de rol no debe generar aviso');
 
+verificar('laravel-control', [
+    ['CONTROL_ACCESO_LARAVEL', 'app/Services/LdapAuthService.php'],
+    ['CONTROL_ACCESO_LARAVEL', 'routes/web.php'],
+    ['CONTROL_ACCESO_LARAVEL', 'app/Http/Controllers/Admin/UsersController.php'],
+    ['CONTROL_ACCESO_LARAVEL', 'database/seeders/DatabaseSeeder.php'],
+]);
+
 // Un callback CSRF vacío no omite la protección, aunque el comentario mencione return true.
 $hallazgosCake = analizar(__DIR__ . '/fixtures/cakephp');
 $avisosCsrf = array_filter($hallazgosCake, fn ($h) => str_contains($h['descripcion'], 'skipCheckCallback'));
