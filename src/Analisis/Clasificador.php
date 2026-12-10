@@ -412,6 +412,40 @@ final class Clasificador
         if (!$llamada->name instanceof Node\Name) {
             return Nivel::DESCONOCIDO;
         }
+        $indice = $this->indiceMetodos;
+        if ($indice !== null) {
+            $resuelto = $llamada->name->getAttribute('resolvedName');
+            if ($resuelto instanceof Node\Name) {
+                $nombreFuncion = $resuelto->toString();
+            } else {
+                $candidatoNamespace = $llamada->name->getAttribute('namespacedName');
+                $nombreFuncion = $candidatoNamespace instanceof Node\Name
+                    ? $candidatoNamespace->toString()
+                    : $llamada->name->toString();
+                if ($candidatoNamespace instanceof Node\Name
+                    && !$indice->funcionIndexada($nombreFuncion)) {
+                    $nombreFuncion = $llamada->name->toString();
+                }
+            }
+
+            if ($indice->funcionIndexada($nombreFuncion)) {
+                $resumen = $indice->obtenerFuncion($nombreFuncion);
+                if ($resumen === null) {
+                    return Nivel::DESCONOCIDO;
+                }
+                if ($resumen['fuente']) {
+                    return Nivel::CONTAMINADO;
+                }
+                $niveles = [];
+                foreach ($resumen['parametros'] as $indiceParametro) {
+                    if (isset($llamada->args[$indiceParametro])) {
+                        $niveles[] = $this->nivel($llamada->args[$indiceParametro]->value, $saneadores, $metodosThisSeguros);
+                    }
+                }
+                return $niveles === [] ? Nivel::DESCONOCIDO : Nivel::max(...$niveles);
+            }
+        }
+
         $funcion = strtolower($llamada->name->getLast());
         if (in_array($funcion, self::FUNCIONES_ENTRADA, true)) {
             // request() sin argumentos devuelve el objeto; con argumento devuelve el valor.
