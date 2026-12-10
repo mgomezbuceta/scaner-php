@@ -919,6 +919,26 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'llamadaFuncionDinamicaContaminaArgumentos' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function probar() {
+    $valor = 'fijo';
+    $callable = 'mutar';
+    $callable($valor);
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'llamadaMetodoDinamicaContaminaArgumentos' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class ServicioDinamico {
+    public function probar() {
+        $valor = 'fijo';
+        $metodo = 'mutar';
+        $this->$metodo($valor);
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoPropiedadMetodoHeredado' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class BaseMutador {
