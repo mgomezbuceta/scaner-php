@@ -115,6 +115,14 @@ verificar('cakephp-control', [
 $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 $controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
 comprobar($controlSetActive === [], 'una acción allowlist con comprobación explícita de rol no debe generar aviso');
+foreach (['getDataFichaje', 'getFichajesContiguos'] as $accionPublica) {
+    $aviso = array_filter(
+        $hallazgosControlCake,
+        fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+            && str_contains($h['descripcion'], "'{$accionPublica}'")
+    );
+    comprobar($aviso !== [], "la acción pública {$accionPublica} debe generar aviso si no comprueba rol o propiedad");
+}
 
 verificar('laravel-control', [
     ['CONTROL_ACCESO_LARAVEL', 'app/Services/LdapAuthService.php'],
