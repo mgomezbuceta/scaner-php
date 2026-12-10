@@ -34,6 +34,7 @@ final class ControlAccesoCake extends ReglaProyectoBase
         $this->revisarAccionesHeredadasDeArchivo();
         $this->revisarIdentidadSobrescritaCake();
         $this->revisarGestionRolesSinAutorizacion();
+        $this->revisarEscaladaRolPorAutoedicion();
         $this->revisarCorreccionFichajesConPropietarioAlterable();
         $this->revisarFichajePublicoConMetadatosAsignables();
     }
@@ -207,6 +208,46 @@ final class ControlAccesoCake extends ReglaProyectoBase
                 );
             }
         }
+    }
+
+    /**
+     * Un usuario puede editar su propio registro; si User admite todos los campos,
+     * el patchEntity del POST puede permitirle cambiar su role_id.
+     */
+    private function revisarEscaladaRolPorAutoedicion(): void
+    {
+        $relativa = 'src/Controller/Admin/UsersController.php';
+        $contenido = $this->proyecto->leer($relativa);
+        $entidad = $this->proyecto->leer('src/Model/Entity/User.php') ?? '';
+        if ($contenido === null || !preg_match('/[\'"]\*[\'"]\s*=>\s*true/', $entidad)) {
+            return;
+        }
+
+        $metodo = $this->buscarMetodo($contenido, 'edit');
+        if ($metodo === null || $metodo->stmts === null) {
+            return;
+        }
+        $cuerpo = $this->textoNodo($contenido, $metodo);
+        $leeDatos = preg_match('/\$user_data\s*=\s*\$this->request->getData\s*\(\s*\)/i', $cuerpo);
+        $asignaEntidad = preg_match('/patchEntity\s*\(\s*\$user\s*,\s*\$user_data\s*\)/i', $cuerpo);
+        $permiteAutoedicion = preg_match('/\$loggedIn\s*=\s*\$this->Auth->user\s*\(\s*\)/i', $cuerpo)
+            && preg_match('/\$loggedIn\s*\[\s*[\'"]role_id[\'"]\s*\]\s*!=\s*1/i', $cuerpo)
+            && preg_match('/\$id\s*!=\s*\$loggedIn\s*\[\s*[\'"]id[\'"]\s*\]/i', $cuerpo);
+        $filtraRol = preg_match('/unset\s*\(\s*\$user_data\s*\[\s*[\'"]role_id[\'"]\s*\]\s*\)/i', $cuerpo)
+            || preg_match('/patchEntity\s*\([^;]*[\'"]fields[\'"]\s*=>/is', $cuerpo);
+
+        if (!$leeDatos || !$asignaEntidad || !$permiteAutoedicion || $filtraRol) {
+            return;
+        }
+
+        $this->reportar(
+            Severidad::ALTA,
+            $relativa,
+            $metodo->getStartLine(),
+            'La acción edit() permite que un usuario modifique su propio registro y pasa el POST completo a patchEntity(). Como User declara $_accessible = [\'*\' => true], el usuario puede incluir role_id y elevar sus privilegios.',
+            'No permitas editar role_id desde el formulario de perfil. Usa una allowlist explícita y reserva los cambios de rol para una acción exclusiva de administradores.',
+            'edit(): patchEntity($user, $user_data)'
+        );
     }
 
     /**
