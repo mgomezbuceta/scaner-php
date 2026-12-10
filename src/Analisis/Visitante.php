@@ -569,7 +569,20 @@ final class Visitante extends NodeVisitorAbstract
             return;
         }
         $nombre = $llamada->name->getAttribute('resolvedName');
-        $nombreFuncion = $nombre instanceof Node\Name ? $nombre->toString() : $llamada->name->toString();
+        if ($nombre instanceof Node\Name) {
+            $nombreFuncion = $nombre->toString();
+        } else {
+            // NameResolver deja namespacedName cuando una función no cualificada
+            // puede resolverse primero en el namespace y después en el global.
+            $candidatoNamespace = $llamada->name->getAttribute('namespacedName');
+            $nombreFuncion = $candidatoNamespace instanceof Node\Name
+                ? $candidatoNamespace->toString()
+                : $llamada->name->toString();
+            if ($candidatoNamespace instanceof Node\Name
+                && !$this->contexto->indiceMetodos->funcionIndexada($nombreFuncion)) {
+                $nombreFuncion = $llamada->name->toString();
+            }
+        }
 
         $efectos = $this->contexto->indiceMetodos->efectosPropiedadesFuncion($nombreFuncion);
         foreach ($efectos as $indice => $propiedades) {
