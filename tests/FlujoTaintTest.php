@@ -928,6 +928,15 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'llamadaEstaticoDinamicaContaminaArgumentos' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function probar() {
+    $valor = 'fijo';
+    $clase = 'Servicio';
+    $clase::ejecutar($valor);
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'llamadaMetodoDinamicaContaminaPropiedades' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class ServicioDinamico {
