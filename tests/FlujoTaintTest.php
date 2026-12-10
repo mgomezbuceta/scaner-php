@@ -96,8 +96,11 @@ function nivelArgumentoEnSink(string $codigo): ?Nivel
             }
         };
 
+        $resolutor = new NodeTraverser();
+        $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
+        $ast = $resolutor->traverse($ast);
+
         $traverser = new NodeTraverser();
-        $traverser->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
         $traverser->addVisitor(new Visitante($contexto, []));
         $traverser->addVisitor($observador);
         $traverser->traverse($ast);
