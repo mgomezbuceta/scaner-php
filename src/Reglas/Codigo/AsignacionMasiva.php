@@ -192,17 +192,17 @@ final class AsignacionMasiva extends ReglaBase
         foreach ($propiedad->props as $prop) {
             $nombre = $prop->name->toString();
             if ($nombre === 'guarded' && $prop->default instanceof Expr\Array_ && $prop->default->items === []) {
-                $ctx->reportar($this, Severidad::ALTA, $propiedad,
-                    'El modelo declara $guarded = []: todos sus atributos son asignables en masa.',
-                    'Define $fillable con los campos permitidos o, al menos, protege los sensibles en $guarded.');
+                $ctx->reportar($this, Severidad::MEDIA, $propiedad,
+                    'El modelo declara $guarded = []: cualquier atributo puede asignarse mediante operaciones de asignación masiva. Por sí solo no confirma una ruta explotable; hay que revisar los datos que llegan a create()/fill()/update().',
+                    'Define $fillable con los campos permitidos o protege los sensibles en $guarded; pasa solo datos validados.');
             }
             if ($nombre === '_accessible' && $prop->default instanceof Expr\Array_) {
                 foreach ($prop->default->items as $item) {
                     if ($item?->key instanceof Node\Scalar\String_ && $item->key->value === '*'
                         && $item->value instanceof Expr\ConstFetch && strtolower($item->value->name->toString()) === 'true') {
-                        $ctx->reportar($this, Severidad::ALTA, $propiedad,
-                            "La entidad declara \$_accessible = ['*' => true]: cualquier campo es asignable desde la petición.",
-                            "Pon '*' => false y habilita solo los campos editables.");
+                        $ctx->reportar($this, Severidad::MEDIA, $propiedad,
+                            "La entidad declara \$_accessible = ['*' => true]: permite asignar cualquier campo. Es un riesgo de configuración, no una vulnerabilidad confirmada sin una llamada que mezcle datos no confiables.",
+                            "Pon '*' => false y habilita solo los campos editables; revisa los usos de newEntity()/patchEntity() que reciben datos de la petición.");
                     }
                 }
             }
