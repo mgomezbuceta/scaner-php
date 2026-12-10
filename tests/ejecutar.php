@@ -112,6 +112,7 @@ verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UtilitiesController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/RolesController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/ActividadController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
 ]);
 $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 $controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
@@ -127,6 +128,20 @@ comprobar(
         && in_array('alta', array_column($avisoRolesSinAutorizacion, 'severidad'), true),
     'el CRUD de roles sin authorize configurado debe generar un aviso ALTO aunque exista isAuthorized()'
 );
+$avisoCorreccionIdor = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'ActividadController.php')
+        && str_contains($h['descripcion'], 'cambiar el propietario')
+);
+comprobar($avisoCorreccionIdor !== [], 'correct() debe detectar que el payload puede cambiar el propietario tras comprobar la propiedad inicial');
+$avisoFichajePublico = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'WebController.php')
+        && str_contains($h['descripcion'], 'campos de auditoría')
+);
+comprobar($avisoFichajePublico !== [], 'el fichaje público no debe asignar metadatos de auditoría desde el POST');
 foreach (['getDataFichaje', 'getFichajesContiguos'] as $accionPublica) {
     $aviso = array_filter(
         $hallazgosControlCake,
