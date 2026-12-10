@@ -671,6 +671,7 @@ final class IndiceMetodos
         $fuentesVariables = [];
         $asignaciones = array_merge(
             $finder->findInstanceOf($metodo->stmts ?? [], Expr\Assign::class),
+            $finder->findInstanceOf($metodo->stmts ?? [], Expr\AssignRef::class),
             $finder->findInstanceOf($metodo->stmts ?? [], Expr\AssignOp::class)
         );
         $cambio = true;
