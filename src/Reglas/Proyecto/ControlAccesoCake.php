@@ -33,6 +33,7 @@ final class ControlAccesoCake extends ReglaProyectoBase
         $this->revisarAllowlist();
         $this->revisarAccionesHeredadasDeArchivo();
         $this->revisarIdentidadSobrescritaCake();
+        $this->revisarGestionRolesSinAutorizacion();
     }
 
     private function revisarAllowlist(): void
@@ -203,6 +204,42 @@ final class ControlAccesoCake extends ReglaProyectoBase
                     $metodo->name->toString() . '()'
                 );
             }
+        }
+    }
+
+    /**
+     * AuthComponent no ejecuta isAuthorized() por el mero hecho de que exista:
+     * necesita un adaptador en la opción authorize. Detecta CRUD de roles sin guardas.
+     */
+    private function revisarGestionRolesSinAutorizacion(): void
+    {
+        $appController = $this->proyecto->leer('src/Controller/AppController.php') ?? '';
+        if (!preg_match('/loadComponent\\s*\\(\\s*[\\'\\"]Auth[\\'\\"]\\s*,/i', $appController)) {
+            return;
+        }
+        if (preg_match('/[\\'\\"]authorize[\\'\\"]\\s*=>|->\\s*setConfig\\s*\\(\\s*[\\'\\"]authorize[\\'\\"]/i', $appController)) {
+            return;
+        }
+
+        $relativa = 'src/Controller/Admin/RolesController.php';
+        $contenido = $this->proyecto->leer($relativa);
+        if ($contenido === null || !preg_match('/class\\s+RolesController\\s+extends\\s+AppController\\b/', $contenido)) {
+            return;
+        }
+
+        foreach (['add', 'edit', 'delete'] as $accion) {
+            $metodo = $this->buscarMetodo($contenido, $accion);
+            if ($metodo === null || !$metodo->isPublic() || $this->tieneControlExplicito($metodo)) {
+                continue;
+            }
+            $this->reportar(
+                Severidad::MEDIA,
+                $relativa,
+                $metodo->getStartLine(),
+                "La acción '{$accion}' de RolesController no comprueba el rol del usuario. AppController define isAuthorized(), pero AuthComponent no configura ningún adaptador 'authorize', por lo que ese método no se ejecuta automáticamente; cualquier usuario autenticado puede alcanzar el CRUD de roles.",
+                'Configura un adaptador de autorización compatible o comprueba explícitamente el rol administrador en cada acción de gestión de roles.'
+            );
+            return;
         }
     }
 
