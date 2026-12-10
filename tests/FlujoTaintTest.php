@@ -916,6 +916,27 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'retornoFuncionGlobalContaminado' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+function leerEntrada() {
+    return $_GET['q'];
+}
+function probar() {
+    $valor = leerEntrada();
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
+        'retornoFuncionNamespaceContaminado' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace Aplicacion\Servicios;
+function leerEntrada() {
+    return $_GET['q'];
+}
+function probar() {
+    $valor = leerEntrada();
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoFuncionNamespaceLocal' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 namespace Aplicacion\Servicios;
