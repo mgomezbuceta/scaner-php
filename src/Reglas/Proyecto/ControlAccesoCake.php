@@ -214,16 +214,16 @@ final class ControlAccesoCake extends ReglaProyectoBase
     private function revisarGestionRolesSinAutorizacion(): void
     {
         $appController = $this->proyecto->leer('src/Controller/AppController.php') ?? '';
-        if (!preg_match('/loadComponent\\s*\\(\\s*[\\'\\"]Auth[\\'\\"]\\s*,/i', $appController)) {
+        if (!preg_match('/loadComponent\s*\(\s*[\'"]Auth[\'"]\s*,/i', $appController)) {
             return;
         }
-        if (preg_match('/[\\'\\"]authorize[\\'\\"]\\s*=>|->\\s*setConfig\\s*\\(\\s*[\\'\\"]authorize[\\'\\"]/i', $appController)) {
+        if (preg_match('/[\'"]authorize[\'"]\s*=>|->\s*setConfig\s*\(\s*[\'"]authorize[\'"]/i', $appController)) {
             return;
         }
 
         $relativa = 'src/Controller/Admin/RolesController.php';
         $contenido = $this->proyecto->leer($relativa);
-        if ($contenido === null || !preg_match('/class\\s+RolesController\\s+extends\\s+AppController\\b/', $contenido)) {
+        if ($contenido === null || !preg_match('/class\s+RolesController\s+extends\s+AppController\b/', $contenido)) {
             return;
         }
 
