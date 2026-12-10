@@ -144,11 +144,18 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
     {
         if (!preg_match('/Route::post\s*\(\s*[\'\"]\/admin\/login[\'\"][^;]*\);/i', $rutas, $m, PREG_OFFSET_CAPTURE)
             || str_contains(strtolower($m[0][0]), 'throttle')) return;
-        $limitadores = false;
-        foreach (['app/Providers/RouteServiceProvider.php', 'app/Providers/AppServiceProvider.php', 'bootstrap/app.php'] as $fichero) {
-            if (str_contains($this->proyecto->leer($fichero) ?? '', 'RateLimiter::for')) {
-                $limitadores = true;
-                break;
+        $limitadores = str_contains($this->proyecto->leer('bootstrap/app.php') ?? '', 'throttle');
+        $raizProveedores = $this->proyecto->rutaAbsoluta('app/Providers');
+        if (!$limitadores && is_dir($raizProveedores)) {
+            $iterador = new \\RecursiveIteratorIterator(new \\RecursiveDirectoryIterator($raizProveedores, \\FilesystemIterator::SKIP_DOTS));
+            foreach ($iterador as $fichero) {
+                if ($fichero->isFile() && str_ends_with($fichero->getFilename(), '.php')) {
+                    $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
+                    if (str_contains($this->proyecto->leer($relativa) ?? '', 'RateLimiter::for')) {
+                        $limitadores = true;
+                        break;
+                    }
+                }
             }
         }
         if (!$limitadores) {
