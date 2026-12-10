@@ -248,7 +248,7 @@ final class ControlAccesoCake extends ReglaProyectoBase
                 continue;
             }
             $this->reportar(
-                Severidad::MEDIA,
+                Severidad::ALTA,
                 $relativa,
                 $metodo->getStartLine(),
                 "La acción '{$accion}' de RolesController no comprueba el rol del usuario. AppController define isAuthorized(), pero AuthComponent no configura ningún adaptador 'authorize', por lo que ese método no se ejecuta automáticamente; cualquier usuario autenticado puede alcanzar el CRUD de roles.",
