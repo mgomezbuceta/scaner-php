@@ -17,8 +17,9 @@ use ScanerPhp\Nucleo\Severidad;
 final class ControlAccesoCake extends ReglaProyectoBase
 {
     private const ACCIONES_SENSIBLES = [
-        'delete', 'validarsolicitud', 'getfichajesusuario', 'worked',
-        'approve', 'reject', 'resetpin', 'setactiveuser', 'removedirectory',
+        'delete', 'validarsolicitud', 'getfichajesusuario', 'getdatafichaje',
+        'getfichajescontiguos', 'worked', 'approve', 'reject', 'resetpin',
+        'setactiveuser', 'removedirectory',
     ];
 
     public function id(): string { return 'CONTROL_ACCESO_CAKE'; }
