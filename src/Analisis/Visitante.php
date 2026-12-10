@@ -272,9 +272,17 @@ final class Visitante extends NodeVisitorAbstract
             $this->registrarSalidaControl($nodo);
         }
         if ($nodo instanceof Expr\MethodCall) {
-            $this->aplicarEfectosMetodoSobreParametros($nodo);
+            if ($nodo->name instanceof Node\Identifier) {
+                $this->aplicarEfectosMetodoSobreParametros($nodo);
+            } else {
+                $this->contaminarLlamadaDinamica($nodo);
+            }
         } elseif ($nodo instanceof Expr\FuncCall) {
-            $this->aplicarEfectosFuncionSobreParametros($nodo);
+            if ($nodo->name instanceof Node\Name) {
+                $this->aplicarEfectosFuncionSobreParametros($nodo);
+            } else {
+                $this->contaminarLlamadaDinamica($nodo);
+            }
         }
         if ($this->expresionesRhsOpcional !== []) {
             $indiceOpcional = array_key_last($this->expresionesRhsOpcional);
@@ -567,6 +575,31 @@ final class Visitante extends NodeVisitorAbstract
     }
 
     /** Aplica efectos resumidos de funciones locales sobre argumentos y referencias. */
+    /**
+     * Una llamada dinámica puede apuntar a cualquier callable y aceptar parámetros
+     * por referencia. Contaminamos argumentos y propiedades de objetos alcanzables.
+     */
+    private function contaminarLlamadaDinamica(Expr\FuncCall|Expr\MethodCall $llamada): void
+    {
+        foreach ($llamada->args as $argumento) {
+            $valor = $argumento->value;
+            $this->registrarAsignacion($valor, Nivel::CONTAMINADO, true);
+            if ($valor instanceof Expr\Variable && is_string($valor->name)
+                && ($identidad = $this->contexto->alcances->identidadObjeto($valor->name)) !== null) {
+                $this->contexto->alcances->contaminarPropiedadesObjeto($identidad);
+            }
+        }
+
+        if ($llamada instanceof Expr\MethodCall) {
+            if ($this->contexto->clasificador->esThis($llamada->var)) {
+                $this->contexto->alcances->contaminarPropiedades();
+            } elseif ($llamada->var instanceof Expr\Variable && is_string($llamada->var->name)
+                && ($identidad = $this->contexto->alcances->identidadObjeto($llamada->var->name)) !== null) {
+                $this->contexto->alcances->contaminarPropiedadesObjeto($identidad);
+            }
+        }
+    }
+
     private function aplicarEfectosFuncionSobreParametros(Expr\FuncCall $llamada): void
     {
         if (!$llamada->name instanceof Node\Name || $this->contexto->indiceMetodos === null) {
