@@ -31,6 +31,7 @@ final class ControlAccesoCake extends ReglaProyectoBase
         }
         $this->revisarAllowlist();
         $this->revisarAccionesHeredadasDeArchivo();
+        $this->revisarIdentidadSobrescritaCake();
     }
 
     private function revisarAllowlist(): void
@@ -157,6 +158,50 @@ final class ControlAccesoCake extends ReglaProyectoBase
                 'Llama a parent::initialize() y parent::beforeFilter() cuando corresponda, o elimina la acción heredada peligrosa y define controles explícitos en este controlador.',
                 'initialize() / beforeFilter() sin llamada al padre'
             );
+        }
+    }
+
+    private function revisarIdentidadSobrescritaCake(): void
+    {
+        $raiz = $this->proyecto->rutaAbsoluta('src/Controller');
+        if (!is_dir($raiz)) return;
+        $iterador = new \\RecursiveIteratorIterator(
+            new \\RecursiveDirectoryIterator($raiz, \\FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterador as $fichero) {
+            if (!$fichero->isFile() || !str_ends_with($fichero->getFilename(), '.php')) continue;
+            $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
+            $contenido = $this->proyecto->leer($relativa) ?? '';
+            foreach ($this->metodos($contenido) as $metodo) {
+                if ($metodo->stmts === null) continue;
+                $cuerpo = $this->textoNodo($contenido, $metodo);
+                $identidad = preg_match('/\\$this\\s*->\\s*Auth\\s*->\\s*user\\s*\\(\\s*[\\'\\"]id[\\'\\"]/', $cuerpo)
+                    || preg_match('/\\$(?:this\\s*->\\s*)?(?:loggedIn|user)\\s*->\\s*id/', $cuerpo)
+                    || preg_match('/\\$(?:loggedIn|user)\\s*\\[\\s*[\\'\\"]id[\\'\\"]\\s*\\]/', $cuerpo);
+                $datosBrutos = preg_match('/\\$(?:filtrado|data)\\s*=\\s*\\$this\\s*->\\s*request\\s*->\\s*getData\\s*\\(\\s*\\)/', $cuerpo)
+                    && preg_match('/\\$(?:filtrado|data)\\s*\\[\\s*[\\'\\"]user_id[\\'\\"]\\s*\\]/', $cuerpo)
+                    && preg_match('/\\$conditions\\s*\\[[^\\]]*user_id[^\\]]*\\]\\s*=\\s*\\$(?:filtrado|data)\\s*\\[\\s*[\\'\\"]user_id[\\'\\"]/', $cuerpo);
+                $entradaDirecta = preg_match('/(?:\\$userId|\\$conditions\\s*\\[[^\\]]*user_id[^\\]]*\\])\\s*=\\s*[^;]*(?:getData\\s*\\(\\s*[\\'\\"]user_id[\\'\\"]|\\$data\\s*\\[\\s*[\\'\\"]user_id[\\'\\"])/', $cuerpo);
+                if (!$identidad || (!$datosBrutos && !$entradaDirecta)) continue;
+                $parametrosMetodo = array_map(static fn ($parametro) => $parametro->var->name ?? null, $metodo->getParams());
+                $esFiltroPrivilegiadoSinIdRuta = !in_array('userId', $parametrosMetodo, true)
+                    && preg_match('/in_array\\s*\\([^;]*role_id[^;]*\\[\\s*1\\s*,\\s*3\\s*\\]/i', $cuerpo);
+                if ($esFiltroPrivilegiadoSinIdRuta) continue;
+                $posAuth = strpos($cuerpo, 'Auth->user');
+                if ($posAuth === false) $posAuth = strpos($cuerpo, 'loggedIn->id');
+                if ($posAuth === false) $posAuth = strpos($cuerpo, 'user->id');
+                $posEntrada = preg_match('/(?:getData\\s*\\(\\s*\\)|getData\\s*\\(\\s*[\\'\\"]user_id[\\'\\"])/i', $cuerpo, $m, PREG_OFFSET_CAPTURE)
+                    ? $m[0][1] : false;
+                if ($posAuth === false || $posEntrada === false || $posEntrada < $posAuth) continue;
+                $this->reportar(
+                    Severidad::ALTA,
+                    $relativa,
+                    $metodo->getStartLine(),
+                    'El método comprueba o utiliza la identidad autenticada y después permite que user_id recibido por POST sustituya el identificador empleado para filtrar o modificar datos. Posible IDOR por sobrescritura del usuario objetivo.',
+                    'No aceptes user_id del cliente para operaciones propias. Usa el ID de la sesión; si un rol gestor puede elegir usuario, exige autorización explícita antes de aplicar el filtro.',
+                    $metodo->name->toString() . '()'
+                );
+            }
         }
     }
 
