@@ -919,6 +919,39 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoPropiedadMetodoHeredado' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+class BaseMutador {
+    public function contaminar($objeto) {
+        $objeto->valor = $_GET['q'];
+    }
+}
+class ServicioHijo extends BaseMutador {
+    public function probar() {
+        $objeto = new stdClass();
+        $objeto->valor = 'fijo';
+        $this->contaminar($objeto);
+        sink($objeto->valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoPropiedadMetodoTrait' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+trait TraitMutador {
+    public function contaminar($objeto) {
+        $objeto->valor = $_GET['q'];
+    }
+}
+class ServicioConTrait {
+    use TraitMutador;
+    public function probar() {
+        $objeto = new stdClass();
+        $objeto->valor = 'fijo';
+        $this->contaminar($objeto);
+        sink($objeto->valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
         'referenciaRetornadaPorFuncion' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function &referencia(&$valor) {
