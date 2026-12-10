@@ -32,6 +32,9 @@ final class IndiceMetodos
     /** @var array<string,array<int,array{fuente:bool,parametros:list<int>}>> */
     private array $efectosReferenciasFunciones = [];
 
+    /** @var array<string,int> función => índice del parámetro retornado por referencia */
+    private array $referenciasRetornoFunciones = [];
+
     /** @var array<string,true> */
     private array $funcionesAmbiguas = [];
 
@@ -40,6 +43,9 @@ final class IndiceMetodos
 
     /** @var array<string,array<string,array<int,array{fuente:bool,parametros:list<int>}>>> */
     private array $efectosReferenciasParametros = [];
+
+    /** @var array<string,array<string,int>> clase => método => índice del parámetro retornado por referencia */
+    private array $referenciasRetornoMetodos = [];
 
     /** @var array<string,true> */
     private array $clasesAmbiguas = [];
@@ -109,7 +115,8 @@ final class IndiceMetodos
                     unset(
                         $this->funciones[$nombreFuncion],
                         $this->efectosPropiedadesFunciones[$nombreFuncion],
-                        $this->efectosReferenciasFunciones[$nombreFuncion]
+                        $this->efectosReferenciasFunciones[$nombreFuncion],
+                        $this->referenciasRetornoFunciones[$nombreFuncion]
                     );
                     $this->funcionesAmbiguas[$nombreFuncion] = true;
                     continue;
@@ -118,6 +125,9 @@ final class IndiceMetodos
                 $this->funciones[$nombreFuncion] = $resumenFuncion['resumen'];
                 $this->efectosPropiedadesFunciones[$nombreFuncion] = $resumenFuncion['efectos']['propiedades'];
                 $this->efectosReferenciasFunciones[$nombreFuncion] = $resumenFuncion['efectos']['referencias'];
+                if ($resumenFuncion['referenciaRetorno'] !== null) {
+                    $this->referenciasRetornoFunciones[$nombreFuncion] = $resumenFuncion['referenciaRetorno'];
+                }
             }
 
             foreach ($finder->findInstanceOf($ast, Stmt\ClassLike::class) as $clase) {
@@ -144,6 +154,9 @@ final class IndiceMetodos
                     $this->metodos[$nombreClase][$nombreMetodo] = $resumen['resumen'];
                     $this->efectosPropiedadesParametros[$nombreClase][$nombreMetodo] = $resumen['efectos']['propiedades'];
                     $this->efectosReferenciasParametros[$nombreClase][$nombreMetodo] = $resumen['efectos']['referencias'];
+                    if ($resumen['referenciaRetorno'] !== null) {
+                        $this->referenciasRetornoMetodos[$nombreClase][$nombreMetodo] = $resumen['referenciaRetorno'];
+                    }
                 }
 
                 if ($clase instanceof Stmt\Class_) {
@@ -309,6 +322,13 @@ final class IndiceMetodos
         return isset($this->funciones[$nombre]) || isset($this->funcionesAmbiguas[$nombre]);
     }
 
+    /** Devuelve el parámetro del que una función retorna una referencia inequívoca. */
+    public function parametroReferenciaRetornoFuncion(string $nombre): ?int
+    {
+        $nombre = strtolower(ltrim($nombre, chr(92)));
+        return $this->referenciasRetornoFunciones[$nombre] ?? null;
+    }
+
     /** @return array<int,array<string,array{fuente:bool,parametros:list<int>}>> */
     public function efectosPropiedadesFuncion(string $nombre): array
     {
@@ -325,6 +345,40 @@ final class IndiceMetodos
     public function obtener(string $clase, string $metodo): ?array
     {
         return $this->obtenerInterno(strtolower($clase), strtolower($metodo), []);
+    }
+
+    /** Devuelve el parámetro retornado por referencia por un método local inequívoco. */
+    public function parametroReferenciaRetornoMetodo(string $clase, string $metodo): ?int
+    {
+        return $this->referenciaRetornoMetodoInterna(strtolower($clase), strtolower($metodo), []);
+    }
+
+    private function referenciaRetornoMetodoInterna(string $clase, string $metodo, array $visitadas): ?int
+    {
+        if (isset($visitadas[$clase])) {
+            return null;
+        }
+        $visitadas[$clase] = true;
+        if (isset($this->metodos[$clase][$metodo])) {
+            return $this->referenciasRetornoMetodos[$clase][$metodo] ?? null;
+        }
+        $candidatos = [];
+        foreach ($this->traits[$clase] ?? [] as $trait) {
+            $indice = $this->referenciaRetornoMetodoInterna($trait, $metodo, $visitadas);
+            if ($indice !== null) {
+                $candidatos[] = $indice;
+            }
+        }
+        $candidatos = array_values(array_unique($candidatos));
+        if (count($candidatos) === 1) {
+            return $candidatos[0];
+        }
+        if (count($candidatos) > 1) {
+            return null;
+        }
+        return isset($this->padres[$clase])
+            ? $this->referenciaRetornoMetodoInterna($this->padres[$clase], $metodo, $visitadas)
+            : null;
     }
 
     /** @return array<int,array<string,array{fuente:bool,parametros:list<int>}>> */
