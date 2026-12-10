@@ -122,6 +122,25 @@ final class Alcances
      * Ensanchamiento de seguridad si un análisis iterativo alcanza su límite.
      * Evita que una propagación no convergida se interprete como segura.
      */
+    /** Eleva a contaminado el estado de las propiedades conocidas de una instancia. */
+    public function contaminarPropiedadesObjeto(string $identidad): void
+    {
+        $prefijo = strtolower($identidad . '::$objeto->');
+        foreach ($this->propiedades as $nombre => $_nivel) {
+            if (str_starts_with(strtolower($nombre), $prefijo)) {
+                $this->propiedades[$nombre] = Nivel::CONTAMINADO;
+            }
+        }
+    }
+
+    /** Eleva a contaminado todas las propiedades de instancia conocidas en el ámbito. */
+    public function contaminarPropiedades(): void
+    {
+        foreach ($this->propiedades as $nombre => $_nivel) {
+            $this->propiedades[$nombre] = Nivel::CONTAMINADO;
+        }
+    }
+
     public function contaminarTodo(): void
     {
         $indice = array_key_last($this->pila);
