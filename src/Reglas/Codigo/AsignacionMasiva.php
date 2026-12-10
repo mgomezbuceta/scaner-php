@@ -7,6 +7,7 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use ScanerPhp\Analisis\Contexto;
+use ScanerPhp\Analisis\Nivel;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
@@ -91,6 +92,12 @@ final class AsignacionMasiva extends ReglaBase
                     return;
                 }
             }
+            return;
+        }
+
+        if ($ctx->proyecto->esCake() && $metodo === 'set'
+            && ($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall)) {
+            $this->revisarSetCake($nodo, $ctx);
             return;
         }
 
@@ -222,7 +229,53 @@ final class AsignacionMasiva extends ReglaBase
         if ($expr instanceof Expr\StaticCall && $this->claseEstatica($expr) === 'request' && $this->metodo($expr) === 'all') {
             return true;
         }
-        return $expr instanceof Expr\Variable && in_array($expr->name, ['_POST', '_GET', '_REQUEST'], true);
+        if ($expr instanceof Expr\Variable && in_array($expr->name, ['_POST', '_GET', '_REQUEST'], true)) {
+            return true;
+        }
+        // Conserva la contaminación de las claves cuando getData()/getQuery() se asignan a una variable local.
+        return $ctx->proyecto->esCake() && $expr instanceof Expr\Variable
+            && $ctx->clasificador->nivelClaves($expr) === Nivel::CONTAMINADO;
+    }
+
+    private function revisarSetCake(Expr\MethodCall|Expr\NullsafeMethodCall $nodo, Contexto $ctx): void
+    {
+        $datos = $this->arg($nodo, 0);
+        if ($datos === null) {
+            return;
+        }
+        $opciones = $this->arg($nodo, 1);
+        if (!$this->tieneGuardFalse($opciones)) {
+            $opciones = $this->arg($nodo, 2);
+        }
+        if (!$this->tieneGuardFalse($opciones)) {
+            return;
+        }
+
+        $nivel = $ctx->clasificador->nivel($datos);
+        if ($datos instanceof Expr\Variable && $ctx->clasificador->nivelClaves($datos) === Nivel::CONTAMINADO) {
+            $nivel = Nivel::CONTAMINADO;
+        }
+        if ($nivel === Nivel::SEGURO) {
+            return;
+        }
+        $ctx->reportar($this, $nivel === Nivel::CONTAMINADO ? Severidad::ALTA : Severidad::MEDIA, $nodo,
+            'Entity::set() usa guard=false y permite asignar campos sin la protección de $_accessible.',
+            'No desactives guard en datos de petición; construye una allowlist de campos y valida los valores antes de asignarlos.');
+    }
+
+    private function tieneGuardFalse(?Expr $opciones): bool
+    {
+        if (!$opciones instanceof Expr\Array_) {
+            return false;
+        }
+        foreach ($opciones->items as $item) {
+            if ($item?->key instanceof Node\Scalar\String_ && $item->key->value === 'guard'
+                && $item->value instanceof Expr\ConstFetch
+                && strtolower($item->value->name->toString()) === 'false') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
