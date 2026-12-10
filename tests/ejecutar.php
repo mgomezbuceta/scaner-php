@@ -106,6 +106,19 @@ verificar('cakephp', [
     ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
 
+$hallazgosCakeBase = analizar(__DIR__ . '/fixtures/cakephp');
+$avisoEntidadAbierta = array_filter(
+    $hallazgosCakeBase,
+    fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
+        && $h['fichero'] === 'src/Model/Entity/User.php'
+        && str_contains($h['descripcion'], '$_accessible')
+);
+comprobar(
+    $avisoEntidadAbierta !== []
+        && in_array('media', array_column($avisoEntidadAbierta, 'severidad'), true),
+    '$_accessible = [* => true] aislado debe ser un riesgo de configuración, no una vulnerabilidad alta confirmada'
+);
+
 verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/UsersController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/AppController.php'],
