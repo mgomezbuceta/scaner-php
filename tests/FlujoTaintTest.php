@@ -916,6 +916,18 @@ function probar() {
     sink($valor);
 }
 PHP) === Nivel::CONTAMINADO,
+        'efectoFuncionNamespaceLocal' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace Aplicacion\Servicios;
+function mutar(&$valor) {
+    $valor = $_GET['q'];
+}
+function probar() {
+    $valor = 'fijo';
+    mutar($valor);
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'efectoFuncionNamespaceImportada' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 namespace Aplicacion\Servicios {
