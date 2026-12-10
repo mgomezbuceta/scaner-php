@@ -904,6 +904,49 @@ function prueba($opcion) {
     sink($valor);
 }
 PHP) === Nivel::SEGURO,
+        'efectoFuncionNamespaceImportada' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace Aplicacion\\Servicios {
+    function mutar(&$valor) {
+        $valor = $_GET['q'];
+    }
+}
+namespace Aplicacion\\Controladores {
+    use function Aplicacion\\Servicios\\mutar as contaminar;
+    function probar() {
+        $valor = 'fijo';
+        contaminar($valor);
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoFuncionNamespaceCalificada' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace Aplicacion\\Servicios {
+    function mutar(&$valor) {
+        $valor = $_GET['q'];
+    }
+}
+namespace Aplicacion\\Controladores {
+    function probar() {
+        $valor = 'fijo';
+        \\Aplicacion\\Servicios\\mutar($valor);
+        sink($valor);
+    }
+}
+PHP) === Nivel::CONTAMINADO,
+        'efectoFuncionNamespaceLocal' => nivelArgumentoEnSink(<<<'PHP'
+<?php
+namespace Aplicacion\\Servicios;
+function mutar(&$valor) {
+    $valor = $_GET['q'];
+}
+function probar() {
+    $valor = 'fijo';
+    mutar($valor);
+    sink($valor);
+}
+PHP) === Nivel::CONTAMINADO,
         'finallyConservaTaintDeTry' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 function prueba() {
