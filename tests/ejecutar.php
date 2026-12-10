@@ -106,6 +106,34 @@ verificar('cakephp', [
     ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
 
+// Un callback CSRF vacío no omite la protección, aunque el comentario mencione return true.
+$hallazgosCake = analizar(__DIR__ . '/fixtures/cakephp');
+$avisosCsrf = array_filter($hallazgosCake, fn ($h) => str_contains($h['descripcion'], 'skipCheckCallback'));
+comprobar($avisosCsrf === [], 'skipCheckCallback sin retorno verdadero no debe generar aviso');
+
+// Un callback que puede devolver true sí debe generar aviso.
+$proyectoCsrf = sys_get_temp_dir() . '/scaner-csrf-' . bin2hex(random_bytes(5));
+mkdir($proyectoCsrf . '/src/Controller', 0777, true);
+mkdir($proyectoCsrf . '/config', 0777, true);
+file_put_contents($proyectoCsrf . '/config/app.php', '<?php return [];');
+file_put_contents($proyectoCsrf . '/src/Application.php', <<<'PHP'
+<?php
+class Application {
+    public function middleware($queue) {
+        $csrf = new CsrfProtectionMiddleware();
+        $csrf->skipCheckCallback(function ($request) {
+            if ($request->getParam('controller') === 'Api') { return true; }
+        });
+    }
+}
+PHP);
+$hallazgosCsrf = analizar($proyectoCsrf);
+$avisoCsrfReal = array_filter($hallazgosCsrf, fn ($h) => str_contains($h['descripcion'], 'skipCheckCallback'));
+comprobar($avisoCsrfReal !== [], 'skipCheckCallback con return true debe generar aviso');
+$eliminar = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($proyectoCsrf, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+foreach ($eliminar as $elemento) { $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname()); }
+rmdir($proyectoCsrf);
+
 // Plantilla: estas líneas no deben dar hallazgos
 $hallazgos = analizar(__DIR__ . '/fixtures/cakephp');
 foreach ([1, 3, 5, 8, 9, 11] as $linea) {
