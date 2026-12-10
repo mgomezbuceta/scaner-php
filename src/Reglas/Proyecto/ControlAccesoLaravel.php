@@ -88,19 +88,30 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
     private function revisarPinesPublicos(string $rutas): void
     {
         $web = $this->proyecto->leer('app/Http/Controllers/WebController.php') ?? '';
-        if (!str_contains($web, 'size:4') || !preg_match('/where\s*\(\s*[\'\"]pin[\'\"]\s*,/i', $web)) return;
+        if ($web === '') return;
+
         foreach (['/get-last-registry', '/add-registry'] as $ruta) {
-            if (preg_match('/Route::post\s*\(\s*[\'\"]' . preg_quote($ruta, '/') . '[\'\"][^;]*\);/i', $rutas, $m, PREG_OFFSET_CAPTURE)) {
-                if (str_contains(strtolower($m[0][0]), 'throttle')) continue;
-                $this->reportar(
-                    Severidad::ALTA,
-                    'routes/web.php',
-                    $this->lineaDe($rutas, '/' . preg_quote($ruta, '/') . '/'),
-                    "La ruta pública '{$ruta}' autentica operaciones de fichaje con un PIN de cuatro cifras y no declara limitación de intentos en la ruta.",
-                    'Aplica throttle por IP y por identidad/PIN, añade retardos progresivos y monitoriza intentos fallidos. Valora aumentar la entropía del PIN si el modelo de uso lo permite.',
-                    trim($m[0][0])
-                );
+            $patron = '/Route::post\s*\(\s*[\'"]' . preg_quote($ruta, '/') . '[\'"]\s*,\s*\[\s*WebController::class\s*,\s*[\'"]([A-Za-z_]\w*)[\'"]\s*\]\s*\)\s*;/i';
+            if (!preg_match($patron, $rutas, $m, PREG_OFFSET_CAPTURE)) continue;
+            if (str_contains(strtolower($m[0][0]), 'throttle')) continue;
+
+            // No atribuir una vulnerabilidad a una ruta rota que apunta a un método inexistente.
+            $metodo = $this->buscarMetodo($web, $m[1][0]);
+            if ($metodo === null || $metodo->stmts === null) continue;
+            $cuerpo = $this->textoMetodo($web, $metodo);
+            if (!preg_match('/size\s*:\s*4/i', $cuerpo)
+                || !preg_match('/where\s*\(\s*[\'"]pin[\'"]\s*,/i', $cuerpo)) {
+                continue;
             }
+
+            $this->reportar(
+                Severidad::ALTA,
+                'routes/web.php',
+                $this->lineaDe($rutas, '/' . preg_quote($ruta, '/') . '/'),
+                "La ruta pública '{$ruta}' ejecuta una operación autenticada con un PIN de cuatro cifras y no declara limitación de intentos en la ruta.",
+                'Aplica throttle por IP y por identidad/PIN, añade retardos progresivos y monitoriza intentos fallidos. Valora aumentar la entropía del PIN si el modelo de uso lo permite.',
+                trim($m[0][0])
+            );
         }
     }
 
