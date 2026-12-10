@@ -1,0 +1,219 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Reglas\Proyecto;
+
+use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\If_;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
+use PhpParser\PrettyPrinter\Standard;
+use ScanerPhp\Nucleo\Severidad;
+
+/**
+ * Heurísticas conservadoras para fallos de control de acceso frecuentes en CakePHP.
+ * No sustituye una revisión de políticas/propiedad de cada recurso.
+ */
+final class ControlAccesoCake extends ReglaProyectoBase
+{
+    private const ACCIONES_SENSIBLES = [
+        'delete', 'validarsolicitud', 'getfichajesusuario', 'worked',
+        'approve', 'reject', 'resetpin', 'setactiveuser', 'removedirectory',
+    ];
+
+    public function id(): string { return 'CONTROL_ACCESO_CAKE'; }
+    public function titulo(): string { return 'Control de acceso CakePHP'; }
+
+    protected function revisar(): void
+    {
+        if (!$this->proyecto->esCake()) {
+            return;
+        }
+        $this->revisarAllowlist();
+        $this->revisarAccionesHeredadasDeArchivo();
+    }
+
+    private function revisarAllowlist(): void
+    {
+        $raiz = $this->proyecto->rutaAbsoluta('src/Controller');
+        if (!is_dir($raiz)) {
+            return;
+        }
+        $iterador = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterador as $fichero) {
+            if (!$fichero->isFile() || !str_ends_with($fichero->getFilename(), '.php')) {
+                continue;
+            }
+            $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
+            $contenido = $this->proyecto->leer($relativa);
+            if ($contenido === null) {
+                continue;
+            }
+            foreach ($this->metodos($contenido) as $metodo) {
+                if ($metodo->name->toString() !== 'beforeFilter' || $metodo->stmts === null) {
+                    continue;
+                }
+                $cuerpo = $this->textoNodo($contenido, $metodo);
+                if (!preg_match('/\$([A-Za-z_]\w*)\s*=\s*\[(.*?)\]\s*;/s', $cuerpo, $array)) {
+                    continue;
+                }
+                if (!preg_match('/->\s*allow\s*\(\s*\$' . preg_quote($array[1], '/') . '\s*\)/i', $cuerpo)) {
+                    continue;
+                }
+                preg_match_all('/[\'\"]([A-Za-z_]\w*)[\'\"]/', $array[2], $acciones, PREG_OFFSET_CAPTURE);
+                foreach ($acciones[1] as [$accion, $offset]) {
+                    if (!in_array(strtolower($accion), self::ACCIONES_SENSIBLES, true)) {
+                        continue;
+                    }
+                    $metodoAccion = $this->buscarMetodo($contenido, $accion);
+                    if ($metodoAccion !== null && $this->tieneControlExplicito($metodoAccion)) {
+                        continue;
+                    }
+                    $inicioLista = strpos($cuerpo, $array[2]);
+                    $linea = $metodo->getStartLine() + substr_count(substr($cuerpo, 0, ($inicioLista === false ? 0 : $inicioLista) + $offset), "\n");
+                    $this->reportar(
+                        Severidad::ALTA,
+                        $relativa,
+                        $linea,
+                        "La acción '{$accion}' aparece en Auth::allow() y no se aprecia una comprobación explícita de rol o propiedad en su método. Auth::allow permite acceso sin sesión.",
+                        'Retira la acción de la lista pública o añade una autorización servidor-side que compruebe rol y propiedad del recurso. Para acciones de escritura, limita también los métodos HTTP y conserva CSRF.',
+                        "Auth->allow(... {$accion} ...)"
+                    );
+                }
+            }
+        }
+    }
+
+    private function revisarAccionesHeredadasDeArchivo(): void
+    {
+        $rutas = $this->proyecto->leer('config/routes.php') ?? '';
+        if (!preg_match('/->\s*fallbacks?\s*\(/i', $rutas)) {
+            return;
+        }
+        $relativa = 'src/Controller/AppController.php';
+        $contenido = $this->proyecto->leer($relativa);
+        if ($contenido === null) {
+            return;
+        }
+        $metodo = $this->buscarMetodo($contenido, 'removeDirectory');
+        if ($metodo === null || !$metodo->isPublic() || $metodo->stmts === null) {
+            return;
+        }
+        $cuerpo = $this->textoNodo($contenido, $metodo);
+        $parametros = $metodo->getParams();
+        $parametro = isset($parametros[0]->var->name) && is_string($parametros[0]->var->name)
+            ? $parametros[0]->var->name
+            : null;
+        if (!preg_match('/\b(?:unlink|rmdir)\s*\(/i', $cuerpo)
+            || ($parametro !== null && !str_contains($cuerpo, '$' . $parametro))) {
+            return;
+        }
+        $this->reportar(
+            Severidad::ALTA,
+            $relativa,
+            $metodo->getStartLine(),
+            'AppController expone una acción pública heredable que elimina ficheros/directorios usando una ruta recibida; las rutas fallback pueden convertirla en una acción despachable.',
+            'Elimina esta funcionalidad del controlador base, hazla privada/protegida o exige una ruta canónica contenida en un directorio permitido y autorización explícita.',
+            'public function removeDirectory(...)'
+        );
+        $this->revisarControladoresSinPadre();
+    }
+
+    private function revisarControladoresSinPadre(): void
+    {
+        $raiz = $this->proyecto->rutaAbsoluta('src/Controller');
+        $iterador = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterador as $fichero) {
+            if (!$fichero->isFile() || !str_ends_with($fichero->getFilename(), '.php')
+                || $fichero->getFilename() === 'AppController.php') {
+                continue;
+            }
+            $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
+            $contenido = $this->proyecto->leer($relativa) ?? '';
+            if (!preg_match('/class\s+\w+\s+extends\s+AppController\b/', $contenido)) {
+                continue;
+            }
+            $metodos = $this->metodos($contenido);
+            $initialize = $this->metodoPorNombre($metodos, 'initialize');
+            $beforeFilter = $this->metodoPorNombre($metodos, 'beforeFilter');
+            if ($initialize === null || $beforeFilter === null) {
+                continue;
+            }
+            $initTexto = $this->textoNodo($contenido, $initialize);
+            $filterTexto = $this->textoNodo($contenido, $beforeFilter);
+            if (preg_match('/parent\s*::\s*initialize\s*\(/i', $initTexto)
+                || preg_match('/parent\s*::\s*beforeFilter\s*\(/i', $filterTexto)) {
+                continue;
+            }
+            $this->reportar(
+                Severidad::CRITICA,
+                $relativa,
+                $initialize->getStartLine(),
+                'El controlador sobrescribe initialize() y beforeFilter() sin llamar al padre. Al heredar removeDirectory() desde AppController y existir rutas fallback, la acción heredada puede quedar fuera de la autenticación y filtros comunes.',
+                'Llama a parent::initialize() y parent::beforeFilter() cuando corresponda, o elimina la acción heredada peligrosa y define controles explícitos en este controlador.',
+                'initialize() / beforeFilter() sin llamada al padre'
+            );
+        }
+    }
+
+    /** @return list<ClassMethod> */
+    private function metodos(string $contenido): array
+    {
+        try {
+            $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
+            return $ast === null ? [] : (new NodeFinder())->findInstanceOf($ast, ClassMethod::class);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    private function buscarMetodo(string $contenido, string $nombre): ?ClassMethod
+    {
+        return $this->metodoPorNombre($this->metodos($contenido), $nombre);
+    }
+
+    /** @param list<ClassMethod> $metodos */
+    private function metodoPorNombre(array $metodos, string $nombre): ?ClassMethod
+    {
+        foreach ($metodos as $metodo) {
+            if (strcasecmp($metodo->name->toString(), $nombre) === 0) {
+                return $metodo;
+            }
+        }
+        return null;
+    }
+
+    private function textoNodo(string $contenido, ClassMethod $metodo): string
+    {
+        $inicio = $metodo->getStartFilePos();
+        $fin = $metodo->getEndFilePos();
+        return $inicio >= 0 && $fin >= $inicio ? substr($contenido, $inicio, $fin - $inicio + 1) : '';
+    }
+
+    private function tieneControlExplicito(ClassMethod $metodo): bool
+    {
+        if ($metodo->stmts === null) {
+            return false;
+        }
+        $texto = (new Standard())->prettyPrint([$metodo]);
+        if (preg_match('/->\s*authorize\s*\(|Gate\s*::\s*authorize|isAuthorized\s*\(/i', $texto)) {
+            return true;
+        }
+        $impresora = new Standard();
+        foreach ((new NodeFinder())->findInstanceOf($metodo->stmts, If_::class) as $condicional) {
+            $condicion = $impresora->prettyPrintExpr($condicional->cond);
+            if (preg_match('/isAdmin|isAuthorized|authorize\s*\(|Gate\s*::|role_id/i', $condicion)) {
+                return true;
+            }
+            if (preg_match('/Auth\s*->\s*user|Auth\s*::\s*user/i', $condicion)
+                && preg_match('/user_id|userId|->\s*id|[\'\"]id[\'\"]|\$id/i', $condicion)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
