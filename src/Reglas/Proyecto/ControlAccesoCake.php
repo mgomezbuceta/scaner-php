@@ -165,8 +165,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
     {
         $raiz = $this->proyecto->rutaAbsoluta('src/Controller');
         if (!is_dir($raiz)) return;
-        $iterador = new \\RecursiveIteratorIterator(
-            new \\RecursiveDirectoryIterator($raiz, \\FilesystemIterator::SKIP_DOTS)
+        $iterador = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS)
         );
         foreach ($iterador as $fichero) {
             if (!$fichero->isFile() || !str_ends_with($fichero->getFilename(), '.php')) continue;
