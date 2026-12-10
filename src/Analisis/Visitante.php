@@ -283,6 +283,9 @@ final class Visitante extends NodeVisitorAbstract
             } else {
                 $this->contaminarLlamadaDinamica($nodo);
             }
+        } elseif ($nodo instanceof Expr\StaticCall
+            && (!$nodo->class instanceof Node\Name || !$nodo->name instanceof Node\Identifier)) {
+            $this->contaminarLlamadaDinamica($nodo);
         }
         if ($this->expresionesRhsOpcional !== []) {
             $indiceOpcional = array_key_last($this->expresionesRhsOpcional);
@@ -579,7 +582,7 @@ final class Visitante extends NodeVisitorAbstract
      * Una llamada dinámica puede apuntar a cualquier callable y aceptar parámetros
      * por referencia. Contaminamos argumentos y propiedades de objetos alcanzables.
      */
-    private function contaminarLlamadaDinamica(Expr\FuncCall|Expr\MethodCall $llamada): void
+    private function contaminarLlamadaDinamica(Expr\FuncCall|Expr\MethodCall|Expr\StaticCall $llamada): void
     {
         foreach ($llamada->args as $argumento) {
             $valor = $argumento->value;
