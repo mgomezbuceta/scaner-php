@@ -8,6 +8,7 @@ use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Reglas\ReglaCodigo;
 
 /** Estado del análisis de un fichero, compartido por todas las reglas de código. */
@@ -111,6 +112,7 @@ final class Contexto
         string $descripcion,
         string $recomendacion,
         Certeza $certeza = Certeza::POTENCIAL,
+        TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
     ): void {
         $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
         $this->hallazgos[] = new Hallazgo(
@@ -123,6 +125,7 @@ final class Contexto
             $recomendacion,
             $this->fragmento($linea),
             $certeza,
+            $tipo,
         );
     }
 
