@@ -14,6 +14,7 @@ final class Hallazgo
         public readonly string $descripcion,
         public readonly string $recomendacion,
         public readonly string $fragmento = '',
+        public readonly Certeza $certeza = Certeza::POTENCIAL,
     ) {
     }
 
@@ -30,6 +31,7 @@ final class Hallazgo
             'regla' => $this->regla,
             'titulo' => $this->titulo,
             'severidad' => strtolower($this->severidad->name),
+            'certeza' => $this->certeza->value,
             'fichero' => $this->fichero,
             'linea' => $this->linea,
             'descripcion' => $this->descripcion,
