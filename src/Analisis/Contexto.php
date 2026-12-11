@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\Severidad;
@@ -109,6 +110,7 @@ final class Contexto
         Node|int $ubicacion,
         string $descripcion,
         string $recomendacion,
+        Certeza $certeza = Certeza::POTENCIAL,
     ): void {
         $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
         $this->hallazgos[] = new Hallazgo(
@@ -120,6 +122,7 @@ final class Contexto
             $descripcion,
             $recomendacion,
             $this->fragmento($linea),
+            $certeza,
         );
     }
 
