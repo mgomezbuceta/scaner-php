@@ -8,6 +8,7 @@ Route::middleware('auth')->prefix('admin')->group(function () {
     Route::get('/actividad/pdf/user/{userId}', [ActividadController::class, 'exportUserPdf']);
     Route::middleware('role:admin,responsable')->group(function () {
         Route::get('/actividad/{id}/correct', [ActividadController::class, 'correct']);
+        Route::get('/actividad/{id}/correct-owned', [ActividadController::class, 'correctOwned']);
         Route::put('/users/{id}', [UsersController::class, 'update']);
     });
 });
