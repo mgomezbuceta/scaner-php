@@ -13,4 +13,10 @@ class LdapAuthService
         $ldap = ldap_connect('ldap.example.test', 389);
         return ldap_search($ldap, 'dc=example,dc=test', "(uid=$username)");
     }
+    public function generatePin(): string
+    {
+        $pin = '';
+        $pin .= mt_rand(0, 9);
+        return $pin;
+    }
 }
