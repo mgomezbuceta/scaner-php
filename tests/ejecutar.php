@@ -227,6 +227,39 @@ verificar('laravel-control', [
     ['CONTROL_ACCESO_LARAVEL', 'app/Http/Controllers/Admin/UsersController.php'],
     ['CONTROL_ACCESO_LARAVEL', 'database/seeders/DatabaseSeeder.php'],
 ]);
+
+$hallazgosControlLaravel = analizar(__DIR__ . '/fixtures/laravel-control');
+$ldapProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'lista fija de usuarios de prueba')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$escaladaProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'asignar el rol administrador')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$seederRiesgo = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'DatabaseSeeder')
+    && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+);
+$loginRecomendacion = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'endpoint de login')
+    && ($h['tipo'] ?? null) === 'recomendacion'
+);
+$pinProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'PIN de cuatro cifras')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+comprobar($ldapProbable !== [], 'bypass LDAP con login sin contraseña debe ser probable');
+comprobar($escaladaProbable !== [], 'asignación de rol administrador por responsable debe ser probable');
+comprobar($seederRiesgo !== [], 'credenciales de administrador en seeder deben ser riesgo de configuración');
+comprobar($loginRecomendacion !== [], 'falta de rate limit en login debe ser recomendación');
+comprobar($pinProbable !== [], 'PIN de cuatro cifras sin throttle debe ser probable');
+
 $hallazgosPinRutaRota = analizar(__DIR__ . '/fixtures/laravel-pin-route-missing');
 $avisosPinRutaRota = array_filter(
     $hallazgosPinRutaRota,
