@@ -9,6 +9,7 @@ use PhpParser\Node\Stmt;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
 use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
@@ -196,7 +197,7 @@ final class AsignacionMasiva extends ReglaBase
                 $ctx->reportar($this, Severidad::MEDIA, $propiedad,
                     'El modelo declara $guarded = []: cualquier atributo puede asignarse mediante operaciones de asignación masiva. Por sí solo no confirma una ruta explotable; hay que revisar los datos que llegan a create()/fill()/update().',
                     'Define $fillable con los campos permitidos o protege los sensibles en $guarded; pasa solo datos validados.',
-                    Certeza::ENDURECIMIENTO);
+                    Certeza::POTENCIAL, TipoHallazgo::RIESGO_CONFIGURACION);
             }
             if ($nombre === '_accessible' && $prop->default instanceof Expr\Array_) {
                 foreach ($prop->default->items as $item) {
@@ -205,7 +206,7 @@ final class AsignacionMasiva extends ReglaBase
                         $ctx->reportar($this, Severidad::MEDIA, $propiedad,
                             "La entidad declara \$_accessible = ['*' => true]: permite asignar cualquier campo. Es un riesgo de configuración, no una vulnerabilidad confirmada sin una llamada que mezcle datos no confiables.",
                             "Pon '*' => false y habilita solo los campos editables; revisa los usos de newEntity()/patchEntity() que reciben datos de la petición.",
-                            Certeza::ENDURECIMIENTO);
+                            Certeza::POTENCIAL, TipoHallazgo::RIESGO_CONFIGURACION);
                     }
                 }
             }
