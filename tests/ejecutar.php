@@ -107,6 +107,17 @@ verificar('cakephp', [
 ]);
 
 $hallazgosCakeBase = analizar(__DIR__ . '/fixtures/cakephp');
+
+$recomendacionesCake = array_filter(
+    $hallazgosCakeBase,
+    fn ($h) => $h['regla'] === 'CONFIG_CAKEPHP'
+        && in_array($h['tipo'] ?? null, ['recomendacion'], true)
+        && (str_contains($h['descripcion'], 'SecurityHeadersMiddleware')
+            || str_contains($h['descripcion'], 'HttpsEnforcerMiddleware'))
+);
+comprobar(count($recomendacionesCake) >= 2, 'ausencia de cabeceras y HTTPS debe ser recomendación, no vulnerabilidad');
+
+
 $avisoEntidadAbierta = array_filter(
     $hallazgosCakeBase,
     fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
