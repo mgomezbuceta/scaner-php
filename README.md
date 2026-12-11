@@ -85,7 +85,7 @@ Son tres dimensiones independientes:
 Por seguridad, los hallazgos del análisis estático se clasifican como `potencial` por defecto. El
 escáner no marca una vulnerabilidad como confirmada solo por encontrar una expresión o una ruta
 sospechosa. La certeza (`certeza`) y el tipo (`tipo`) se incluyen en cada hallazgo JSON; el resumen
-`resumen_certeza` agrupa por certeza. La consola muestra severidad, certeza y tipo por separado.
+`resumen_certeza` agrupa por certeza y `resumen_tipo` por categoría. La consola muestra severidad, certeza y tipo por separado.
 
 En las reglas actuales, los flujos directos de entrada no confiable a sinks SQL/XSS y las versiones
 de dependencias afectadas por avisos publicados se marcan como `probable`. Los avisos aislados de
