@@ -10,6 +10,7 @@ use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\TipoFramework;
+use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Nucleo\ExploradorArchivos;
 
 function comprobarInfraestructura(): array
@@ -33,7 +34,8 @@ function comprobarInfraestructura(): array
         );
 
         $resultados['hallazgo por defecto marcado como potencial'] = $hallazgo->certeza === Certeza::POTENCIAL
-            && $hallazgo->aArray()['certeza'] === 'potencial';
+            && $hallazgo->aArray()['certeza'] === 'potencial'
+            && $hallazgo->tipo === TipoHallazgo::VULNERABILIDAD;
 
         $confirmado = new Hallazgo(
             'SQL_INYECCION',
@@ -60,17 +62,31 @@ function comprobarInfraestructura(): array
         $resultados['cambiar certeza no altera la huella de baseline'] =
             $hallazgo->huella() === $mismaAlertaOtraCerteza->huella();
 
+        $riesgoConfig = new Hallazgo(
+            'ASIGNACION_MASIVA',
+            'Asignación masiva',
+            Severidad::MEDIA,
+            'src/Model/Entity/User.php',
+            8,
+            'La entidad permite asignar cualquier campo.',
+            'Define una allowlist.',
+            'protected $_accessible = [\'*\' => true];',
+            Certeza::POTENCIAL,
+            TipoHallazgo::RIESGO_CONFIGURACION,
+        );
         $proyectoInforme = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
-        $resultadoInforme = new Resultado($proyectoInforme, [$hallazgo, $confirmado], 1, 0, 0, [], 0.1);
+        $resultadoInforme = new Resultado($proyectoInforme, [$hallazgo, $confirmado, $riesgoConfig], 1, 0, 0, [], 0.1);
         $jsonInforme = json_decode((new InformeJson())->generar($resultadoInforme), true);
-        $resultados['JSON separa resumen de certeza'] = ($jsonInforme['resumen_certeza']['potencial'] ?? null) === 1
+        $resultados['JSON separa resumen de certeza'] = ($jsonInforme['resumen_certeza']['potencial'] ?? null) === 2
             && ($jsonInforme['resumen_certeza']['confirmada'] ?? null) === 1
             && ($jsonInforme['hallazgos'][0]['certeza'] ?? null) === 'potencial'
-            && ($jsonInforme['hallazgos'][1]['certeza'] ?? null) === 'confirmada';
+            && ($jsonInforme['hallazgos'][1]['certeza'] ?? null) === 'confirmada'
+            && ($jsonInforme['hallazgos'][2]['tipo'] ?? null) === 'riesgo_configuracion';
         $consola = (new InformeConsola(false))->generar($resultadoInforme);
         $resultados['consola muestra severidad y certeza por separado'] = str_contains($consola, 'Severidad: ALTA')
             && str_contains($consola, 'Certeza:   POTENCIAL (requiere validación)')
-            && str_contains($consola, 'Certeza:   CONFIRMADA (validada)');
+            && str_contains($consola, 'Certeza:   CONFIRMADA (validada)')
+            && str_contains($consola, 'Tipo:      riesgo_configuracion');
 
         $ruta = $directorio . '/baseline.json';
         $baseline = new Baseline($ruta);
