@@ -49,6 +49,7 @@ final class InformeConsola
                 }
                 $salida[] = '      Severidad: ' . $h->severidad->etiqueta();
                 $salida[] = '      Certeza:   ' . $h->certeza->etiqueta();
+                $salida[] = '      Tipo:      ' . $h->tipo->value;
                 $salida[] = '      ' . $h->descripcion;
                 $salida[] = '      ' . $this->estilo('→ ' . $h->recomendacion, '32');
             }
