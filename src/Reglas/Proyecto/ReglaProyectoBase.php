@@ -7,6 +7,7 @@ use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Reglas\ReglaProyecto;
 
 abstract class ReglaProyectoBase implements ReglaProyecto
@@ -33,6 +34,7 @@ abstract class ReglaProyectoBase implements ReglaProyecto
         string $recomendacion,
         ?string $fragmento = null,
         Certeza $certeza = Certeza::POTENCIAL,
+        TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
     ): void {
         if ($fragmento === null && $linea > 0) {
             $lineas = preg_split('/\R/', $this->proyecto->leer($fichero) ?? '') ?: [];
@@ -48,6 +50,7 @@ abstract class ReglaProyectoBase implements ReglaProyecto
             $recomendacion,
             (string) $fragmento,
             $certeza,
+            $tipo,
         );
     }
 
