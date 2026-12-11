@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Nucleo;
 
 /**
- * Grado de certeza del hallazgo, independiente de su severidad.
+ * Grado de certeza del hallazgo, independiente de su severidad y categoría.
  *
  * El análisis estático no demuestra por sí solo la explotabilidad en runtime.
  * Por eso POTENCIAL es el valor predeterminado; CONFIRMADA requiere validación
@@ -15,7 +15,6 @@ enum Certeza: string
     case CONFIRMADA = 'confirmada';
     case PROBABLE = 'probable';
     case POTENCIAL = 'potencial';
-    case ENDURECIMIENTO = 'endurecimiento';
 
     public function etiqueta(): string
     {
@@ -23,7 +22,6 @@ enum Certeza: string
             self::CONFIRMADA => 'CONFIRMADA (validada)',
             self::PROBABLE => 'PROBABLE (requiere contraste)',
             self::POTENCIAL => 'POTENCIAL (requiere validación)',
-            self::ENDURECIMIENTO => 'ENDURECIMIENTO (recomendación)',
         };
     }
 }
