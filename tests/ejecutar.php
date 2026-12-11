@@ -130,6 +130,38 @@ verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
 ]);
 $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
+
+$riesgoEntidadAbierta = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
+        && str_contains($h['descripcion'], '$_accessible')
+        && ($h['certeza'] ?? null) === 'endurecimiento'
+);
+comprobar($riesgoEntidadAbierta !== [], '$_accessible abierto sin flujo de datos debe clasificarse como endurecimiento');
+
+$proyectoTaintCerteza = sys_get_temp_dir() . '/scaner-certeza-' . bin2hex(random_bytes(5));
+mkdir($proyectoTaintCerteza, 0700, true);
+file_put_contents($proyectoTaintCerteza . '/Controller.php', <<<'PHP'
+<?php
+$sql = 'SELECT * FROM users WHERE id=' . $_GET['id'];
+DB::select($sql);
+echo $_GET['q'];
+PHP);
+$hallazgosTaintCerteza = analizar($proyectoTaintCerteza);
+$inyeccionProbable = array_filter(
+    $hallazgosTaintCerteza,
+    fn ($h) => $h['regla'] === 'SQL_INYECCION' && ($h['certeza'] ?? null) === 'probable'
+);
+$xssProbable = array_filter(
+    $hallazgosTaintCerteza,
+    fn ($h) => $h['regla'] === 'XSS_SALIDA' && ($h['certeza'] ?? null) === 'probable'
+);
+comprobar($inyeccionProbable !== [], 'flujo directo de entrada a SQL debe clasificarse como probable');
+comprobar($xssProbable !== [], 'flujo directo de entrada a salida HTML debe clasificarse como probable');
+unlink($proyectoTaintCerteza . '/Controller.php');
+rmdir($proyectoTaintCerteza);
+
+
 $controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
 comprobar($controlSetActive === [], 'una acción allowlist con comprobación explícita de rol no debe generar aviso');
 $avisoRolesSinAutorizacion = array_values(array_filter(
