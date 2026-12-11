@@ -54,7 +54,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
      */
     private function revisarFiltroLdap(string $fichero, string $contenido): void
     {
-        if (!preg_match_all('/\bldap_search\s*\(\s*[^,]+,\s*(?:'[^']*'|"[^"]*"|[^,]+),\s*(.*?)\)\s*;/is', $contenido, $llamadas, PREG_OFFSET_CAPTURE)) {
+        if (!preg_match_all('/\bldap_search\s*\(\s*[^,]+,\s*(?:\'[^\']*\'|"[^"]*"|[^,]+),\s*(.*?)\)\s*;/is', $contenido, $llamadas, PREG_OFFSET_CAPTURE)) {
             return;
         }
 
