@@ -10,8 +10,10 @@ class LdapAuthService
     }
     public function searchDirectory($username)
     {
-        $ldap = ldap_connect('ldap.example.test', 389);
-        return ldap_search($ldap, 'dc=example,dc=test', "(uid=$username)");
+        $this->ldapPort = config('services.ldap.port');
+        $ldap = ldap_connect('ldap.example.test', intval($this->ldapPort));
+        $searchFilter = "(&(objectClass=organizationalPerson)(uid={$username}))";
+        return ldap_search($ldap, 'dc=example,dc=test', $searchFilter);
     }
     public function generatePin(): string
     {
