@@ -77,8 +77,26 @@ final class SeguridadIdentidad extends ReglaProyectoBase
             $expresion = trim($argumentoFiltro);
             if (preg_match('/^\$([A-Za-z_][A-Za-z0-9_]*)$/', $expresion, $variableFiltro)) {
                 $nombreFiltro = $variableFiltro[1];
+                $patronAsignacion = '/\$' . preg_quote($nombreFiltro, '/') . '\s*=\s*(.*?);/is';
                 if (!preg_match_all(
-                    '/\
+                    $patronAsignacion,
+                    $contenido,
+                    $asignacionesFiltro,
+                    PREG_SET_ORDER | PREG_OFFSET_CAPTURE
+                )) {
+                    continue;
+                }
+                $expresionAsignada = null;
+                foreach ($asignacionesFiltro as $asignacionFiltro) {
+                    if ($asignacionFiltro[0][1] >= $offset) {
+                        break;
+                    }
+                    $expresionAsignada = $asignacionFiltro[1][0];
+                }
+                if ($expresionAsignada === null) {
+                    continue;
+                }
+                $expresion = trim($expresionAsignada);
             }
 
             // ldap_escape() aplicado directamente a todo el argumento sí protege el filtro.
