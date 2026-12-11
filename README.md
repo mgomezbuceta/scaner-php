@@ -62,29 +62,37 @@ corregirlo.
 
 Códigos de salida: `0` sin hallazgos ≥ umbral · `1` hay hallazgos ≥ umbral · `2` error.
 
-## Severidad y certeza
+## Severidad, certeza y tipo de hallazgo
 
-La **severidad** expresa el impacto potencial (baja, media, alta o crítica). La **certeza** expresa
-hasta qué punto la evidencia disponible permite sostener el hallazgo. Son dimensiones distintas:
-una alerta crítica puede seguir necesitando validación.
+Son tres dimensiones independientes:
+
+- **Severidad**: impacto potencial (baja, media, alta o crítica).
+- **Certeza**: solidez de la evidencia disponible.
+- **Tipo**: naturaleza de la alerta.
 
 | Certeza | Significado |
 |---|---|
 | `confirmada` | Validada mediante evidencia adicional, por ejemplo una prueba controlada o revisión manual reproducible. |
 | `probable` | El flujo y el contexto apuntan a una vulnerabilidad, pero falta comprobar alguna condición de ejecución. |
-| `potencial` | Patrón o flujo sospechoso detectado estáticamente; requiere revisión del contexto y de la alcanzabilidad. |
-| `endurecimiento` | Recomendación preventiva que no afirma que exista una vulnerabilidad explotable. |
+| `potencial` | Patrón o flujo sospechoso detectado estáticamente; requiere revisar el contexto y la alcanzabilidad. |
+
+| Tipo | Significado |
+|---|---|
+| `vulnerabilidad` | Hallazgo que apunta a un fallo de seguridad explotable. |
+| `riesgo_configuracion` | Configuración que puede debilitar la seguridad, sin demostrar por sí sola una explotación. |
+| `recomendacion` | Medida preventiva o de endurecimiento. |
 
 Por seguridad, los hallazgos del análisis estático se clasifican como `potencial` por defecto. El
 escáner no marca una vulnerabilidad como confirmada solo por encontrar una expresión o una ruta
-sospechosa. La certeza se incluye por hallazgo en el JSON (`certeza`) y se resume en
-`resumen_certeza`; la salida de consola muestra severidad y certeza por separado.
+sospechosa. La certeza (`certeza`) y el tipo (`tipo`) se incluyen en cada hallazgo JSON; el resumen
+`resumen_certeza` agrupa por certeza. La consola muestra severidad, certeza y tipo por separado.
 
 En las reglas actuales, los flujos directos de entrada no confiable a sinks SQL/XSS y las versiones
 de dependencias afectadas por avisos publicados se marcan como `probable`. Los avisos aislados de
 `$guarded = []` o `$_accessible['*' => true]`, sin un flujo de datos no confiables demostrado,
-se clasifican como `endurecimiento`. Las heurísticas de autorización y propiedad de recursos se
-mantienen como `potencial` hasta contrastarlas con el contexto de ejecución y las políticas reales.
+se clasifican como `riesgo_configuracion` con certeza `potencial`. Las heurísticas de autorización y
+propiedad de recursos se mantienen como `potencial` hasta contrastarlas con el contexto de ejecución
+y las políticas reales.
 
 ## Falsos positivos: baseline
 
