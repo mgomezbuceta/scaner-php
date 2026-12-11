@@ -12,9 +12,9 @@ namespace ScanerPhp\Nucleo;
  */
 enum Certeza: string
 {
-    case CONFIRMADA = 'confirmada';
-    case PROBABLE = 'probable';
     case POTENCIAL = 'potencial';
+    case PROBABLE = 'probable';
+    case CONFIRMADA = 'confirmada';
 
     public function etiqueta(): string
     {
