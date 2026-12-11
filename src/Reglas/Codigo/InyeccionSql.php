@@ -7,6 +7,7 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
@@ -149,7 +150,8 @@ final class InyeccionSql extends ReglaBase
                 Severidad::CRITICA,
                 $nodo,
                 "Se construye SQL en {$donde} con datos procedentes de la petición del usuario.",
-                'Usa consultas parametrizadas: placeholders (?) o bindings con nombre, o el query builder sin métodos *Raw.'
+                'Usa consultas parametrizadas: placeholders (?) o bindings con nombre, o el query builder sin métodos *Raw.',
+                Certeza::PROBABLE
             );
         } elseif ($nivel === Nivel::DINAMICO) {
             $ctx->reportar(
@@ -203,7 +205,8 @@ final class InyeccionSql extends ReglaBase
             if ($ctx->clasificador->nivelClaves($condicion) === Nivel::CONTAMINADO) {
                 $ctx->reportar($this, Severidad::CRITICA, $nodo,
                     "Las claves de la condición de {$donde} proceden de la petición del usuario: en CakePHP las claves se insertan tal cual en el SQL.",
-                    'Construye el array de condiciones con claves fijas y usa los datos solo como valores.');
+                    'Construye el array de condiciones con claves fijas y usa los datos solo como valores.',
+                    Certeza::PROBABLE);
             }
             return;
         }
