@@ -37,6 +37,20 @@ function comprobar(bool $condicion, string $mensaje): void
     }
 }
 
+
+$proyectoFragmentos = ScanerPhp\Nucleo\Proyecto::detectar(dirname(__DIR__));
+$contextoFragmentos = new ScanerPhp\Analisis\Contexto(
+    $proyectoFragmentos,
+    'fragmento.php',
+    str_repeat('ñ', 200)
+);
+$fragmentoUnicode = $contextoFragmentos->fragmento(1);
+preg_match_all('/./us', $fragmentoUnicode, $caracteresFragmento);
+comprobar(
+    count($caracteresFragmento[0]) === 180 && str_ends_with($fragmentoUnicode, '...'),
+    'el recorte de fragmentos debe funcionar en UTF-8 incluso sin mbstring'
+);
+
 /** @param list<array{0:string,1:string,2?:int}> $esperados  [regla, fichero, linea?] */
 function verificar(string $proyecto, array $esperados): void
 {
@@ -102,11 +116,28 @@ verificar('cakephp', [
     ['EXPOSICION_PUBLICA', 'webroot/.env'],
     ['XSS_SALIDA', 'templates/Users/index.php', 2],
     ['XSS_SALIDA', 'templates/Users/index.php', 4],
-    ['XSS_SALIDA', 'templates/Users/index.php', 7],
     ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
 
 $hallazgosCakeBase = analizar(__DIR__ . '/fixtures/cakephp');
+
+$avisoXssSoloConTaint = array_filter(
+    $hallazgosCakeBase,
+    fn ($h) => $h['regla'] === 'XSS_SALIDA'
+        && $h['fichero'] === 'templates/Users/index.php'
+        && $h['linea'] === 7
+);
+comprobar($avisoXssSoloConTaint === [], 'una propiedad de entidad sin origen contaminado no debe marcarse automáticamente como XSS');
+
+$massAssignmentCake = array_filter(
+    $hallazgosCakeBase,
+    fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
+        && $h['fichero'] === 'src/Controller/UsersController.php'
+        && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+        && ($h['certeza'] ?? null) === 'potencial'
+);
+comprobar($massAssignmentCake !== [], 'newEntity()/patchEntity() sin evidencia de campo sensible debe ser riesgo potencial, no vulnerabilidad');
+
 
 $recomendacionesCake = array_filter(
     $hallazgosCakeBase,
@@ -322,7 +353,7 @@ $sesionSinRegenerar = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], 'Auth::login')
     && ($h['certeza'] ?? null) === 'potencial'
 );
-comprobar($ldapInjection !== [], 'ldap_search con filtro interpolado debe advertir de posible LDAP injection');
+comprobar(count($ldapInjection) === 1, 'Laravel debe detectar el filtro indirecto y aceptar el filtro construido con ldap_escape');
 comprobar($ldapSinTls !== [], 'LDAP por puerto 389 sin StartTLS debe advertir como riesgo de configuración');
 comprobar($sesionSinRegenerar !== [], 'Auth::login sin regeneración visible debe advertir como riesgo potencial');
 
@@ -332,6 +363,20 @@ $bypassCake = array_filter($identidadCake, fn ($h) =>
     && str_contains($h['descripcion'], 'LDAP_BYPASS_USERS')
     && ($h['certeza'] ?? null) === 'probable'
 );
+
+$ldapInjectionCake = array_filter($identidadCake, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'ldap_search')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$ldapSinTlsCake = array_filter($identidadCake, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'puerto 389')
+    && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+);
+comprobar($ldapInjectionCake !== [], 'CakePHP debe detectar un filtro LDAP interpolado guardado antes de ldap_search()');
+comprobar($ldapSinTlsCake !== [], 'CakePHP debe resolver LDAP_PORT=389 cuando ldap_connect() recibe intval($LDAPPort)');
+
 $envCake = array_filter($identidadCake, fn ($h) =>
     $h['regla'] === 'SEGURIDAD_IDENTIDAD'
     && $h['fichero'] === 'config/.env'
