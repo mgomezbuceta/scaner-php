@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - audit-taint-fix
+      - finish-audit-tool
   pull_request:
     branches:
       - main
