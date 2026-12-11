@@ -1,0 +1,248 @@
+<?php
+declare(strict_types=1);
+
+namespace ScanerPhp\Reglas\Proyecto;
+
+use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\If_;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
+use PhpParser\PrettyPrinter\Standard;
+use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
+
+/** Heurísticas de autorización, IDOR y autenticación para aplicaciones Laravel. */
+final class ControlAccesoLaravel extends ReglaProyectoBase
+{
+    private array $bloquesRol = [];
+
+    public function id(): string { return 'CONTROL_ACCESO_LARAVEL'; }
+    public function titulo(): string { return 'Control de acceso Laravel'; }
+
+    protected function revisar(): void
+    {
+        if (!$this->proyecto->esLaravel()) return;
+        $rutas = $this->proyecto->leer('routes/web.php') ?? '';
+        $this->bloquesRol = $this->extraerBloquesRol($rutas);
+        $this->revisarBypassLdap();
+        $this->revisarRutasActividad($rutas);
+        $this->revisarPinesPublicos($rutas);
+        $this->revisarAsignacionRol($rutas);
+        $this->revisarSeeder();
+        $this->revisarRateLimitLogin($rutas);
+    }
+
+    private function revisarBypassLdap(): void
+    {
+        $ldap = $this->proyecto->leer('app/Services/LdapAuthService.php') ?? '';
+        $auth = $this->proyecto->leer('app/Http/Controllers/Auth/AuthController.php') ?? '';
+        if (!preg_match('/\$testUsers\s*=\s*\[/i', $ldap)
+            || !preg_match('/in_array\s*\(\s*\$username\s*,\s*\$testUsers/i', $ldap)
+            || !preg_match('/[\'\"]test_mode[\'\"]\s*=>\s*true/i', $ldap)
+            || preg_match('/app\(\)->environment|config\s*\(\s*[\'\"]app\.env|env\s*\(\s*[\'\"]APP_ENV/i', $ldap . "\n" . $auth)
+            || !str_contains($auth, 'test_mode') || !str_contains($auth, 'Auth::login($user)')) {
+            return;
+        }
+        $inicio = strpos($auth, 'test_mode');
+        $login = strpos($auth, 'Auth::login($user)', $inicio === false ? 0 : $inicio);
+        $tramo = $inicio !== false && $login !== false ? substr($auth, $inicio, $login - $inicio) : '';
+        if ($tramo !== '' && !str_contains($tramo, 'Hash::check') && !str_contains($tramo, 'Auth::validate')) {
+            $this->reportar(
+                Severidad::CRITICA,
+                'app/Services/LdapAuthService.php',
+                $this->lineaDe($ldap, '/\$testUsers\s*=/i'),
+                'Existe una lista fija de usuarios de prueba que obtiene SUCCESS sin validar contraseña ni limitarse al entorno local; AuthController usa test_mode para iniciar sesión en la cuenta encontrada.',
+                'Elimina el bypass o protégelo con una condición de entorno local no desplegable y exige siempre validar la contraseña antes de Auth::login().',
+                null,
+                Certeza::PROBABLE,
+            );
+        }
+    }
+
+    private function revisarRutasActividad(string $rutas): void
+    {
+        $controlador = $this->proyecto->leer('app/Http/Controllers/Admin/ActividadController.php') ?? '';
+        if ($controlador === '') return;
+        preg_match_all('/Route::get\s*\(\s*([\'\"])([^\'\"]+)\1\s*,\s*\[\s*ActividadController::class\s*,\s*([\'\"])([A-Za-z_]\w*)\3\s*\]\s*\)/', $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        foreach ($coincidencias as $coincidencia) {
+            $ruta = $coincidencia[2][0];
+            $accion = $coincidencia[4][0];
+            $lineaCompleta = $coincidencia[0][0];
+            if ($this->estaEnGrupoRol($lineaCompleta)) continue;
+            if (!in_array($accion, ['index', 'extended', 'worked', 'actived', 'exportDailyPdf', 'exportUserPdf', 'exportWorkedPdf', 'exportMonthlyPdf'], true)) continue;
+            $metodo = $this->buscarMetodo($controlador, $accion);
+            if ($metodo !== null && $this->tieneControlAcceso($metodo)) continue;
+            $tieneId = str_contains($ruta, '{userId}') || str_contains($ruta, '{id}');
+            $severidad = $tieneId ? Severidad::ALTA : Severidad::MEDIA;
+            $descripcion = $tieneId
+                ? "La ruta '{$ruta}' permite seleccionar un usuario mediante parámetro, pero la acción '{$accion}' no muestra una comprobación de propiedad o rol antes de consultar/exportar sus datos. Posible IDOR."
+                : "La ruta '{$ruta}' expone la acción '{$accion}' bajo autenticación general, sin middleware de rol; la acción consulta o exporta datos de actividad de múltiples usuarios. Revisar si el rol empleado debe tener acceso global.";
+            $this->reportar(
+                $severidad,
+                'routes/web.php',
+                $this->lineaDe($rutas, '/' . preg_quote(trim($ruta, '/'), '/') . '/'),
+                $descripcion,
+                'Añade middleware/política de rol para vistas globales y comprueba en servidor que el usuario autenticado puede consultar el user_id solicitado. No confíes en ocultar filtros en la interfaz.',
+                trim($lineaCompleta)
+            );
+        }
+    }
+
+    private function revisarPinesPublicos(string $rutas): void
+    {
+        $web = $this->proyecto->leer('app/Http/Controllers/WebController.php') ?? '';
+        if ($web === '') return;
+
+        foreach (['/get-last-registry', '/add-registry'] as $ruta) {
+            $patron = '/Route::post\s*\(\s*[\'"]' . preg_quote($ruta, '/') . '[\'"]\s*,\s*\[\s*WebController::class\s*,\s*[\'"]([A-Za-z_]\w*)[\'"]\s*\]\s*\)\s*;/i';
+            if (!preg_match($patron, $rutas, $m, PREG_OFFSET_CAPTURE)) continue;
+            if (str_contains(strtolower($m[0][0]), 'throttle')) continue;
+
+            // No atribuir una vulnerabilidad a una ruta rota que apunta a un método inexistente.
+            $metodo = $this->buscarMetodo($web, $m[1][0]);
+            if ($metodo === null || $metodo->stmts === null) continue;
+            $cuerpo = $this->textoMetodo($web, $metodo);
+            if (!preg_match('/size\s*:\s*4/i', $cuerpo)
+                || !preg_match('/where\s*\(\s*[\'"]pin[\'"]\s*,/i', $cuerpo)) {
+                continue;
+            }
+
+            $this->reportar(
+                Severidad::ALTA,
+                'routes/web.php',
+                $this->lineaDe($rutas, '/' . preg_quote($ruta, '/') . '/'),
+                "La ruta pública '{$ruta}' ejecuta una operación autenticada con un PIN de cuatro cifras y no declara limitación de intentos en la ruta.",
+                'Aplica throttle por IP y por identidad/PIN, añade retardos progresivos y monitoriza intentos fallidos. Valora aumentar la entropía del PIN si el modelo de uso lo permite.',
+                trim($m[0][0]),
+                Certeza::PROBABLE,
+            );
+        }
+    }
+
+    private function revisarAsignacionRol(string $rutas): void
+    {
+        $usuarios = $this->proyecto->leer('app/Http/Controllers/Admin/UsersController.php') ?? '';
+        if ($usuarios === '' || !preg_match('/Route::put\s*\(\s*[\'\"]\/users\/\{id\}[\'\"][^;]*UsersController::class[^;]*[\'\"]update[\'\"]/i', $rutas, $ruta)) return;
+        if (!$this->estaEnGrupoConResponsable($rutas, $ruta[0])) return;
+        $metodo = $this->buscarMetodo($usuarios, 'update');
+        if ($metodo === null) return;
+        $texto = $this->textoMetodo($usuarios, $metodo);
+        if (!preg_match('/role_id/', $texto) || !preg_match('/\$user\s*->\s*update\s*\(/', $texto)) return;
+        if (preg_match('/auth\(\)->user\(\)->role_id|isAdmin|Gate::authorize|authorize\s*\(/i', $texto)) return;
+        $this->reportar(
+            Severidad::ALTA,
+            'app/Http/Controllers/Admin/UsersController.php',
+            $metodo->getStartLine(),
+            'La acción update acepta role_id y está disponible para admin y responsable, pero no se aprecia una restricción adicional que impida a un responsable asignar el rol administrador.',
+            'Restringe los cambios de role_id al administrador en servidor; no basta con ocultar opciones en el formulario ni con validar que el rol exista.',
+            null,
+            Certeza::PROBABLE,
+        );
+    }
+
+    private function revisarSeeder(): void
+    {
+        $seeder = $this->proyecto->leer('database/seeders/DatabaseSeeder.php') ?? '';
+        if (preg_match('/bcrypt\s*\(\s*[\'\"][^\'\"]+[\'\"]\s*\)/i', $seeder)
+            && preg_match('/[\'\"]pin[\'\"]\s*=>\s*[\'\"]\d{4}[\'\"]/', $seeder)
+            && preg_match('/[\'\"]role_id[\'\"]\s*=>\s*1/', $seeder)
+            && !preg_match('/app\(\)->environment|config\s*\(\s*[\'\"]app\.env/i', $seeder)) {
+            $this->reportar(
+                Severidad::ALTA,
+                'database/seeders/DatabaseSeeder.php',
+                $this->lineaDe($seeder, '/bcrypt\s*\(/i'),
+                'DatabaseSeeder crea una cuenta administradora con contraseña y PIN literales. Si se ejecuta en producción, las credenciales conocidas permiten acceso privilegiado.',
+                'No siembres credenciales conocidas en producción. Genera credenciales aleatorias de un solo uso y obliga a cambiarlas en el primer acceso.',
+                null,
+                Certeza::POTENCIAL,
+                TipoHallazgo::RIESGO_CONFIGURACION,
+            );
+        }
+    }
+
+    private function revisarRateLimitLogin(string $rutas): void
+    {
+        if (!preg_match('/Route::post\s*\(\s*[\'\"]\/admin\/login[\'\"][^;]*\);/i', $rutas, $m, PREG_OFFSET_CAPTURE)
+            || str_contains(strtolower($m[0][0]), 'throttle')) return;
+        $limitadores = str_contains($this->proyecto->leer('bootstrap/app.php') ?? '', 'throttle');
+        $raizProveedores = $this->proyecto->rutaAbsoluta('app/Providers');
+        if (!$limitadores && is_dir($raizProveedores)) {
+            $iterador = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($raizProveedores, \FilesystemIterator::SKIP_DOTS));
+            foreach ($iterador as $fichero) {
+                if ($fichero->isFile() && str_ends_with($fichero->getFilename(), '.php')) {
+                    $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
+                    if (str_contains($this->proyecto->leer($relativa) ?? '', 'RateLimiter::for')) {
+                        $limitadores = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!$limitadores) {
+            $this->reportar(
+                Severidad::MEDIA,
+                'routes/web.php',
+                $this->lineaDe($rutas, '/\/admin\/login/'),
+                'El endpoint de login no declara throttle y no se encuentra una política RateLimiter::for en los proveedores revisados; facilita ataques de fuerza bruta contra cuentas locales o LDAP.',
+                'Aplica throttle al login con claves por IP y usuario, límites progresivos y registro/alertas de intentos fallidos.',
+                trim($m[0][0]),
+                Certeza::POTENCIAL,
+                TipoHallazgo::RECOMENDACION,
+            );
+        }
+    }
+
+    /** @return list<string> */
+    private function extraerBloquesRol(string $rutas): array
+    {
+        preg_match_all('/Route::middleware\s*\(\s*[\'\"]role:[^\'\"]+[\'\"]\s*\)->group\s*\(\s*function\s*\(\)\s*\{([\s\S]*?)^\s{4}\}\);/m', $rutas, $m);
+        return $m[1] ?? [];
+    }
+
+    private function estaEnGrupoRol(string $ruta): bool
+    {
+        foreach ($this->bloquesRol as $bloque) if (str_contains($bloque, $ruta)) return true;
+        return false;
+    }
+
+    private function estaEnGrupoConResponsable(string $rutas, string $ruta): bool
+    {
+        preg_match_all('/Route::middleware\s*\(\s*[\'\"]role:([^\'\"]+)[\'\"]\s*\)->group\s*\(\s*function\s*\(\)\s*\{([\s\S]*?)^\s{4}\}\);/m', $rutas, $grupos, PREG_SET_ORDER);
+        foreach ($grupos as $grupo) {
+            if (str_contains($grupo[2], $ruta) && preg_match('/\bresponsable\b/i', $grupo[1])) return true;
+        }
+        return false;
+    }
+
+    private function buscarMetodo(string $contenido, string $nombre): ?ClassMethod
+    {
+        try {
+            $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
+            if ($ast === null) return null;
+            foreach ((new NodeFinder())->findInstanceOf($ast, ClassMethod::class) as $metodo) {
+                if (strcasecmp($metodo->name->toString(), $nombre) === 0) return $metodo;
+            }
+        } catch (\Throwable) {
+        }
+        return null;
+    }
+
+    private function textoMetodo(string $contenido, ClassMethod $metodo): string
+    {
+        $inicio = $metodo->getStartFilePos();
+        $fin = $metodo->getEndFilePos();
+        return $inicio >= 0 && $fin >= $inicio ? substr($contenido, $inicio, $fin - $inicio + 1) : '';
+    }
+
+    private function tieneControlAcceso(ClassMethod $metodo): bool
+    {
+        if ($metodo->stmts === null) return false;
+        $impresora = new Standard();
+        foreach ((new NodeFinder())->findInstanceOf($metodo->stmts, If_::class) as $condicional) {
+            $condicion = $impresora->prettyPrintExpr($condicional->cond);
+            if (preg_match('/role_id|Gate::|authorize\s*\(|auth\(\)->id\s*\(\)|Auth::id\s*\(/i', $condicion)) return true;
+        }
+        return false;
+    }
+}

@@ -8,13 +8,14 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
 /** XSS por salida sin escapar: echo/print en código PHP y en plantillas de CakePHP. */
 final class XssSalida extends ReglaBase
 {
-    private const ESCAPADORES = ['h', 'e', 'htmlspecialchars', 'htmlentities', 'strip_tags', 'json_encode', 'urlencode', 'rawurlencode', 'date', 'nl2br_h', 'csrf_token'];
+    private const ESCAPADORES = ['h', 'e', 'csrf_token'];
 
     public function id(): string
     {
@@ -43,7 +44,8 @@ final class XssSalida extends ReglaBase
             if ($nivel === Nivel::CONTAMINADO) {
                 $ctx->reportar($this, Severidad::ALTA, $nodo,
                     'Se imprime sin escapar un dato que procede de la petición del usuario.',
-                    $plantilla ? 'Envuélvelo con h().' : 'Escápalo con htmlspecialchars()/e() o devuélvelo a través de una vista que escape.');
+                    $plantilla ? 'Envuélvelo con h().' : 'Escápalo con htmlspecialchars()/e() o devuélvelo a través de una vista que escape.',
+                    Certeza::PROBABLE);
             } elseif ($plantilla && $nivel !== Nivel::SEGURO) {
                 $ctx->reportar($this, Severidad::MEDIA, $nodo,
                     'La plantilla imprime una variable sin h(). CakePHP no escapa automáticamente.',

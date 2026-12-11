@@ -8,7 +8,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Scalar;
 
 /**
- * Análisis de contaminación (taint) ligero e intra-función: determina si una expresión
+ * Análisis de contaminación (taint) ligero con resúmenes interprocedimentales conservadores: determina si una expresión
  * contiene entrada del usuario, se construye dinámicamente o es literal.
  */
 final class Clasificador
@@ -48,8 +48,8 @@ final class Clasificador
         'intval', 'floatval', 'boolval', 'abs', 'round', 'floor', 'ceil', 'count', 'sizeof',
         'strlen', 'mb_strlen', 'is_numeric', 'is_int', 'is_string', 'is_array', 'is_null',
         'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'hash', 'crc32',
-        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time', 'max', 'min',
-        'number_format', 'filter_var_int',
+        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
+        'number_format',
     ];
 
     /** Funciones de la entrada del usuario (helpers globales). */
@@ -58,8 +58,35 @@ final class Clasificador
     /** Clases fachada cuyos métodos estáticos devuelven entrada del usuario. */
     private const FACHADAS_ENTRADA = ['request', 'input'];
 
-    public function __construct(private readonly Alcances $alcances)
+    private ?IndiceMetodos $indiceMetodos;
+    private ?string $claseActual = null;
+
+    public function __construct(private readonly Alcances $alcances, ?IndiceMetodos $indiceMetodos = null)
     {
+        $this->indiceMetodos = $indiceMetodos;
+    }
+
+    public function establecerClaseActual(?string $clase): void
+    {
+        $this->claseActual = $clase;
+    }
+
+    private function nivelResumenMetodo(string $clase, string $metodo, array $argumentos, array $saneadores, bool $metodosThisSeguros): ?Nivel
+    {
+        $resumen = $this->indiceMetodos?->obtener($clase, $metodo);
+        if ($resumen === null) {
+            return null;
+        }
+        if ($resumen['fuente']) {
+            return Nivel::CONTAMINADO;
+        }
+        $niveles = [];
+        foreach ($resumen['parametros'] as $indice) {
+            if (isset($argumentos[$indice])) {
+                $niveles[] = $this->nivel($argumentos[$indice]->value, $saneadores, $metodosThisSeguros);
+            }
+        }
+        return $niveles === [] ? Nivel::DESCONOCIDO : Nivel::max(...$niveles);
     }
 
     /**
@@ -106,10 +133,42 @@ final class Clasificador
             case $nodo instanceof Expr\BinaryOp\Coalesce:
                 return Nivel::max($r($nodo->left), $r($nodo->right));
 
-            case $nodo instanceof Expr\BinaryOp:
+            // Comparaciones y operaciones aritméticas fuerzan resultados escalares.
+            case $nodo instanceof Expr\BinaryOp\BooleanAnd:
+            case $nodo instanceof Expr\BinaryOp\BooleanOr:
+            case $nodo instanceof Expr\BinaryOp\LogicalAnd:
+            case $nodo instanceof Expr\BinaryOp\LogicalOr:
+            case $nodo instanceof Expr\BinaryOp\LogicalXor:
+            case $nodo instanceof Expr\BinaryOp\Equal:
+            case $nodo instanceof Expr\BinaryOp\Identical:
+            case $nodo instanceof Expr\BinaryOp\NotEqual:
+            case $nodo instanceof Expr\BinaryOp\NotIdentical:
+            case $nodo instanceof Expr\BinaryOp\Smaller:
+            case $nodo instanceof Expr\BinaryOp\SmallerOrEqual:
+            case $nodo instanceof Expr\BinaryOp\Greater:
+            case $nodo instanceof Expr\BinaryOp\GreaterOrEqual:
+            case $nodo instanceof Expr\BinaryOp\Spaceship:
+            case $nodo instanceof Expr\BinaryOp\Plus:
+            case $nodo instanceof Expr\BinaryOp\Minus:
+            case $nodo instanceof Expr\BinaryOp\Mul:
+            case $nodo instanceof Expr\BinaryOp\Div:
+            case $nodo instanceof Expr\BinaryOp\Mod:
+            case $nodo instanceof Expr\BinaryOp\Pow:
+            case $nodo instanceof Expr\BinaryOp\ShiftLeft:
+            case $nodo instanceof Expr\BinaryOp\ShiftRight:
             case $nodo instanceof Expr\UnaryMinus:
             case $nodo instanceof Expr\UnaryPlus:
-                return Nivel::SEGURO; // aritmética, comparaciones y lógica devuelven escalares
+                return Nivel::SEGURO;
+
+            // Las operaciones bit a bit entre strings pueden conservar caracteres arbitrarios.
+            case $nodo instanceof Expr\BinaryOp\BitwiseAnd:
+            case $nodo instanceof Expr\BinaryOp\BitwiseOr:
+            case $nodo instanceof Expr\BinaryOp\BitwiseXor:
+            case $nodo instanceof Expr\BinaryOp:
+                return Nivel::max($r($nodo->left), $r($nodo->right));
+
+            case $nodo instanceof Expr\BitwiseNot:
+                return $r($nodo->expr);
 
             case $nodo instanceof Expr\Ternary:
                 return Nivel::max($r($nodo->if ?? $nodo->cond), $r($nodo->else));
@@ -139,14 +198,34 @@ final class Clasificador
                 return $this->nivelVariable($nodo);
 
             case $nodo instanceof Expr\ArrayDimFetch:
+                if (($claveArray = $this->claveArrayReferencia($nodo)) !== null) {
+                    $nivelArray = $this->alcances->nivelPropiedad($claveArray);
+                    if ($nivelArray !== null) {
+                        return $nivelArray;
+                    }
+                }
                 return $r($nodo->var);
 
             case $nodo instanceof Expr\PropertyFetch:
             case $nodo instanceof Expr\NullsafePropertyFetch:
-                if ($this->esThis($nodo->var)) {
+                if (!$nodo->name instanceof Node\Identifier) {
                     return Nivel::DESCONOCIDO;
                 }
-                return Nivel::max($r($nodo->var), Nivel::DESCONOCIDO);
+                if ($this->esThis($nodo->var)) {
+                    if ($this->claseActual !== null) {
+                        $clave = strtolower($this->claseActual . '::$this->' . $nodo->name->toString());
+                        return $this->alcances->nivelPropiedad($clave) ?? Nivel::DESCONOCIDO;
+                    }
+                    return Nivel::DESCONOCIDO;
+                }
+                if ($nodo->var instanceof Expr\Variable && is_string($nodo->var->name)) {
+                    $identidad = $this->alcances->identidadObjeto($nodo->var->name);
+                    if ($identidad !== null) {
+                        $clave = strtolower($identidad . '::$objeto->' . $nodo->name->toString());
+                        return $this->alcances->nivelPropiedad($clave) ?? Nivel::DESCONOCIDO;
+                    }
+                }
+                return Nivel::DESCONOCIDO;
 
             case $nodo instanceof Expr\MethodCall:
             case $nodo instanceof Expr\NullsafeMethodCall:
@@ -154,12 +233,24 @@ final class Clasificador
 
             case $nodo instanceof Expr\StaticCall:
                 $clase = $nodo->class instanceof Node\Name ? strtolower($nodo->class->getLast()) : '';
+                $claseResuelta = $nodo->class instanceof Node\Name
+                    ? $nodo->class->getAttribute('resolvedName')
+                    : null;
+                $claseIndice = $claseResuelta instanceof Node\Name
+                    ? $claseResuelta->toString()
+                    : (in_array($clase, ['self', 'static'], true) ? ($this->claseActual ?? '') : $clase);
                 $metodo = $nodo->name instanceof Node\Identifier ? $nodo->name->toLowerString() : '';
                 if (in_array($clase, self::FACHADAS_ENTRADA, true) && in_array($metodo, self::METODOS_ENTRADA, true)) {
                     return Nivel::CONTAMINADO;
                 }
                 if ($clase === 'db' && $metodo === 'raw') {
                     return $r($nodo->args[0] ?? null);
+                }
+                if ($clase !== '' && $metodo !== '') {
+                    $resumen = $this->nivelResumenMetodo($claseIndice, $metodo, $nodo->args, $saneadores, $metodosThisSeguros);
+                    if ($resumen !== null) {
+                        return $resumen;
+                    }
                 }
                 return Nivel::DESCONOCIDO;
 
@@ -255,6 +346,12 @@ final class Clasificador
     private function nivelLlamadaMetodo(Expr\MethodCall|Expr\NullsafeMethodCall $llamada, array $saneadores, bool $metodosThisSeguros): Nivel
     {
         $metodo = $llamada->name instanceof Node\Identifier ? $llamada->name->toLowerString() : '';
+        if ($this->esThis($llamada->var) && $this->claseActual !== null && $metodo !== '') {
+            $resumen = $this->nivelResumenMetodo($this->claseActual, $metodo, $llamada->args, $saneadores, $metodosThisSeguros);
+            if ($resumen !== null) {
+                return $resumen;
+            }
+        }
         if ($this->esObjetoRequest($llamada->var)) {
             if (in_array($metodo, ['getparam', 'getattribute', 'param'], true) && $this->argumentoLiteralEn($llamada, self::PARAMETROS_ROUTER)) {
                 return Nivel::SEGURO;
@@ -266,6 +363,36 @@ final class Clasificador
                 return Nivel::CONTAMINADO;
             }
             return Nivel::DESCONOCIDO;
+        }
+        if ($llamada->var instanceof Expr\PropertyFetch
+            && $this->esThis($llamada->var->var)
+            && $llamada->var->name instanceof Node\Identifier
+            && $this->claseActual !== null
+            && $this->indiceMetodos !== null) {
+            $tipo = $this->indiceMetodos->tipoPropiedad($this->claseActual, $llamada->var->name->toString());
+            if ($tipo !== null) {
+                $resumen = $this->nivelResumenMetodo($tipo, $metodo, $llamada->args, $saneadores, $metodosThisSeguros);
+                if ($resumen !== null) {
+                    return $resumen;
+                }
+            }
+        }
+        if ($metodo !== '' && $this->indiceMetodos !== null) {
+            $resumen = $this->indiceMetodos->obtenerUnicoPorMetodo($metodo);
+            if ($resumen !== null) {
+                if ($resumen['fuente']) {
+                    return Nivel::CONTAMINADO;
+                }
+                $niveles = [];
+                foreach ($resumen['parametros'] as $indice) {
+                    if (isset($llamada->args[$indice])) {
+                        $niveles[] = $this->nivel($llamada->args[$indice]->value, $saneadores, $metodosThisSeguros);
+                    }
+                }
+                if ($niveles !== []) {
+                    return Nivel::max(...$niveles);
+                }
+            }
         }
         // En plantillas, los helpers $this->Html->..., $this->Form->..., $this->fetch()... escapan por defecto,
         // igual que sus alias habituales ($form = $this->Form) y los métodos que formatean fechas/números.
@@ -285,12 +412,50 @@ final class Clasificador
         if (!$llamada->name instanceof Node\Name) {
             return Nivel::DESCONOCIDO;
         }
+        $indice = $this->indiceMetodos;
+        if ($indice !== null) {
+            $resuelto = $llamada->name->getAttribute('resolvedName');
+            if ($resuelto instanceof Node\Name) {
+                $nombreFuncion = $resuelto->toString();
+            } else {
+                $candidatoNamespace = $llamada->name->getAttribute('namespacedName');
+                $nombreFuncion = $candidatoNamespace instanceof Node\Name
+                    ? $candidatoNamespace->toString()
+                    : $llamada->name->toString();
+                if ($candidatoNamespace instanceof Node\Name
+                    && !$indice->funcionIndexada($nombreFuncion)) {
+                    $nombreFuncion = $llamada->name->toString();
+                }
+            }
+
+            if ($indice->funcionIndexada($nombreFuncion)) {
+                $resumen = $indice->obtenerFuncion($nombreFuncion);
+                if ($resumen === null) {
+                    return Nivel::DESCONOCIDO;
+                }
+                if ($resumen['fuente']) {
+                    return Nivel::CONTAMINADO;
+                }
+                $niveles = [];
+                foreach ($resumen['parametros'] as $indiceParametro) {
+                    if (isset($llamada->args[$indiceParametro])) {
+                        $niveles[] = $this->nivel($llamada->args[$indiceParametro]->value, $saneadores, $metodosThisSeguros);
+                    }
+                }
+                return $niveles === [] ? Nivel::DESCONOCIDO : Nivel::max(...$niveles);
+            }
+        }
+
         $funcion = strtolower($llamada->name->getLast());
         if (in_array($funcion, self::FUNCIONES_ENTRADA, true)) {
             // request() sin argumentos devuelve el objeto; con argumento devuelve el valor.
             return ($funcion === 'request' && $llamada->args === []) ? Nivel::DESCONOCIDO : Nivel::CONTAMINADO;
         }
         if ($funcion === 'filter_var' && isset($llamada->args[1]) && $this->esFiltroValidacionNumerica($llamada->args[1])) {
+            return Nivel::SEGURO;
+        }
+        // Sin ENT_QUOTES no se puede asumir seguridad en atributos HTML entre comillas simples.
+        if (in_array($funcion, ['htmlspecialchars', 'htmlentities'], true) && $this->usaEntQuotes($llamada)) {
             return Nivel::SEGURO;
         }
         if (in_array($funcion, self::SANEADORES_GENERALES, true) || in_array($funcion, $saneadores, true)) {
@@ -317,11 +482,59 @@ final class Clasificador
             && in_array(strtolower($arg->value->value), $permitidos, true);
     }
 
+    private function usaEntQuotes(Expr\FuncCall $llamada): bool
+    {
+        foreach ($llamada->args as $indice => $arg) {
+            if (!$arg instanceof Node\Arg) {
+                continue;
+            }
+            $esFlags = $arg->name instanceof Node\Identifier
+                ? $arg->name->toLowerString() === 'flags'
+                : $indice === 1;
+            if ($esFlags && $this->contieneEntQuotes($arg->value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function contieneEntQuotes(Node $nodo): bool
+    {
+        if ($nodo instanceof Expr\ConstFetch) {
+            return strtoupper($nodo->name->getLast()) === 'ENT_QUOTES';
+        }
+        if ($nodo instanceof Expr\BinaryOp\BitwiseOr) {
+            return $this->contieneEntQuotes($nodo->left) || $this->contieneEntQuotes($nodo->right);
+        }
+        return false;
+    }
+
     private function esFiltroValidacionNumerica(Node $arg): bool
     {
         $valor = $arg instanceof Node\Arg ? $arg->value : $arg;
         return $valor instanceof Expr\ConstFetch
             && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL', 'FILTER_SANITIZE_NUMBER_INT'], true);
+    }
+
+    /** Ubicación estable para una dimensión de array con clave literal. */
+    private function claveArrayReferencia(Expr\ArrayDimFetch $nodo): ?string
+    {
+        $dimensiones = [];
+        $base = $nodo;
+        while ($base instanceof Expr\ArrayDimFetch) {
+            if ($base->dim instanceof Scalar\String_) {
+                $dimensiones[] = ['s', $base->dim->value];
+            } elseif ($base->dim instanceof Scalar\Int_) {
+                $dimensiones[] = ['i', $base->dim->value];
+            } else {
+                return null;
+            }
+            $base = $base->var;
+        }
+        if (!$base instanceof Expr\Variable || !is_string($base->name)) {
+            return null;
+        }
+        return '@array:' . $base->name . ':' . json_encode(array_reverse($dimensiones), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     public function esObjetoRequest(Node $nodo): bool

@@ -7,6 +7,7 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
@@ -73,7 +74,12 @@ final class InyeccionSql extends ReglaBase
         if (in_array($metodo, self::METODOS_CONEXION, true)) {
             $sql = $this->arg($nodo, 0);
             // $query->execute() / $tabla->query() sin argumentos o con arrays de parámetros no son SQL.
-            if ($sql !== null && $this->pareceSql($ctx, $sql) && !$ctx->clasificador->esObjetoRequest($nodo->var)) {
+            $nivelSql = $sql === null ? Nivel::SEGURO : $ctx->nivel($sql);
+            $pareceSql = $sql !== null && (
+                $this->pareceSql($ctx, $sql)
+                || ($metodo !== 'execute' && $nivelSql === Nivel::CONTAMINADO)
+            );
+            if ($pareceSql && !$ctx->clasificador->esObjetoRequest($nodo->var)) {
                 $this->evaluarSql($ctx, $nodo, $sql, "->{$this->nombreOriginal($nodo)}()");
             }
             return;
@@ -131,7 +137,8 @@ final class InyeccionSql extends ReglaBase
         if ($arg instanceof Expr\FuncCall && in_array($this->funcion($arg), ['sprintf', 'vsprintf', 'str_replace', 'implode', 'strtr'], true)) {
             return true;
         }
-        return $arg instanceof Expr\Variable && $ctx->nivel($arg) === Nivel::DINAMICO;
+        return $arg instanceof Expr\Variable
+            && in_array($ctx->nivel($arg), [Nivel::CONTAMINADO, Nivel::DINAMICO], true);
     }
 
     private function evaluarSql(Contexto $ctx, Node $nodo, ?Expr $sql, string $donde): void
@@ -143,7 +150,8 @@ final class InyeccionSql extends ReglaBase
                 Severidad::CRITICA,
                 $nodo,
                 "Se construye SQL en {$donde} con datos procedentes de la petición del usuario.",
-                'Usa consultas parametrizadas: placeholders (?) o bindings con nombre, o el query builder sin métodos *Raw.'
+                'Usa consultas parametrizadas: placeholders (?) o bindings con nombre, o el query builder sin métodos *Raw.',
+                Certeza::PROBABLE
             );
         } elseif ($nivel === Nivel::DINAMICO) {
             $ctx->reportar(
@@ -174,6 +182,7 @@ final class InyeccionSql extends ReglaBase
                     $this->evaluarCondicionCake($ctx, $nodo, $item->value, $donde);
                 } else {
                     // La clave ('campo LIKE', 'campo >') se inserta tal cual en el SQL; el valor se enlaza.
+                    // También se analiza si la clave es una expresión dinámica, no solo un literal.
                     $this->evaluarSql($ctx, $nodo, $item->key, $donde . ' (clave de condición)');
                 }
             }
@@ -196,7 +205,8 @@ final class InyeccionSql extends ReglaBase
             if ($ctx->clasificador->nivelClaves($condicion) === Nivel::CONTAMINADO) {
                 $ctx->reportar($this, Severidad::CRITICA, $nodo,
                     "Las claves de la condición de {$donde} proceden de la petición del usuario: en CakePHP las claves se insertan tal cual en el SQL.",
-                    'Construye el array de condiciones con claves fijas y usa los datos solo como valores.');
+                    'Construye el array de condiciones con claves fijas y usa los datos solo como valores.',
+                    Certeza::PROBABLE);
             }
             return;
         }

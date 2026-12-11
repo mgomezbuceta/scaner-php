@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Reglas\Proyecto;
 
 use Composer\Semver\Semver;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 
 /** Vulnerabilidades conocidas en composer.lock, consultando la API de avisos de Packagist. */
@@ -32,8 +33,12 @@ final class Dependencias extends ReglaProyectoBase
     protected function revisar(): void
     {
         $paquetes = $this->proyecto->paquetesInstalados();
+        if (($errorLock = $this->proyecto->errorLock()) !== null) {
+            $this->avisos[] = "No se pudo analizar composer.lock: {$errorLock}. Las dependencias no se han comprobado.";
+            return;
+        }
         if ($paquetes === []) {
-            if ($this->proyecto->existe('composer.json')) {
+            if ($this->proyecto->existe('composer.json') && !$this->proyecto->existe('composer.lock')) {
                 $this->avisos[] = 'No hay composer.lock: no se pueden comprobar las dependencias.';
             }
             return;
@@ -83,7 +88,7 @@ final class Dependencias extends ReglaProyectoBase
                 sprintf('%s %s%s: %s [%s] %s', $paquete['name'], $version, $paquete['dev'] ? ' (require-dev)' : '',
                     $aviso['title'] ?? 'vulnerabilidad', $identificador, $aviso['link'] ?? ''),
                 "Actualiza {$paquete['name']} a una versión no afectada (afectadas: {$restriccion}). Ejecuta composer update {$paquete['name']} y revisa composer audit.",
-                $paquete['name'] . ' ' . $version);
+                $paquete['name'] . ' ' . $version, Certeza::PROBABLE);
         }
     }
 
@@ -109,19 +114,44 @@ final class Dependencias extends ReglaProyectoBase
         $cuerpo = null;
         if (function_exists('curl_init')) {
             $curl = curl_init($url);
-            curl_setopt_array($curl, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 30,
-                CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_USERAGENT => 'scaner-php (+https://github.com/mgomezbuceta/scaner-php)',
-            ]);
-            $resultado = curl_exec($curl);
-            $codigo = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-            $cuerpo = ($resultado !== false && $codigo === 200) ? (string) $resultado : null;
+            if ($curl === false) {
+                return null;
+            }
+            try {
+                if (!curl_setopt_array($curl, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_CONNECTTIMEOUT => 10,
+                    CURLOPT_TIMEOUT => 30,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_MAXREDIRS => 3,
+                    CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                    CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+                    CURLOPT_USERAGENT => 'scaner-php (+https://github.com/mgomezbuceta/scaner-php)',
+                ])) {
+                    return null;
+                }
+                $resultado = curl_exec($curl);
+                $codigo = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+                $cuerpo = ($resultado !== false && $codigo === 200) ? (string) $resultado : null;
+            } finally {
+                curl_close($curl);
+            }
         } else {
-            $contexto = stream_context_create(['http' => ['timeout' => 30, 'header' => "User-Agent: scaner-php\r\n"]]);
+            $contexto = stream_context_create(['http' => [
+                'timeout' => 30,
+                // Sin cURL no seguimos redirecciones: el wrapper HTTP no permite
+                // restringir de forma fiable el protocolo de cada salto a HTTPS.
+                'follow_location' => 0,
+                'max_redirects' => 0,
+                'ignore_errors' => true,
+                'header' => "User-Agent: scaner-php\r\n",
+            ]]);
             $resultado = @file_get_contents($url, false, $contexto);
-            $cuerpo = $resultado === false ? null : $resultado;
+            $estados = array_values(array_filter($http_response_header ?? [], fn ($linea) => preg_match('/^HTTP\\/\\S+\\s+\\d{3}/', $linea)));
+            $estadoFinal = $estados === [] ? null : end($estados);
+            $cuerpo = ($resultado !== false && is_string($estadoFinal) && preg_match('/^HTTP\\/\\S+\\s+200(?:\\s|$)/', $estadoFinal))
+                ? $resultado
+                : null;
         }
         if ($cuerpo === null) {
             return null;

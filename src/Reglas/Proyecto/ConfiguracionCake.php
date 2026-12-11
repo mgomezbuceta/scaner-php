@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
 final class ConfiguracionCake extends ReglaProyectoBase
 {
@@ -84,8 +86,8 @@ final class ConfiguracionCake extends ReglaProyectoBase
             $this->reportar(Severidad::ALTA, $fichero, $lineaMiddleware,
                 'No se registra CsrfProtectionMiddleware ni SessionCsrfProtectionMiddleware en la cola de middleware.',
                 'Añade ->add(new CsrfProtectionMiddleware([\'httponly\' => true])) en Application::middleware().');
-        } elseif (($linea = $this->lineaDe($contenido, '/skipCheckCallback/')) > 0) {
-            $this->reportar(Severidad::BAJA, $fichero, $linea, 'Hay rutas que se saltan la comprobación CSRF (skipCheckCallback).', 'Verifica que solo afecta a endpoints sin sesión (APIs con token, webhooks firmados).');
+        } elseif (($linea = $this->lineaDe($contenido, '/skipCheckCallback/')) > 0 && $this->callbackOmiteCsrf($contenido)) {
+            $this->reportar(Severidad::BAJA, $fichero, $linea, 'El callback de skipCheckCallback puede omitir la comprobación CSRF.', 'Verifica que solo afecta a endpoints sin sesión (APIs con token, webhooks firmados).');
         }
         if (preg_match('/CsrfProtectionMiddleware\s*\(\s*\[[^\]]*[\'"]httponly[\'"]\s*=>\s*false/s', $contenido)) {
             $this->reportar(Severidad::BAJA, $fichero, $this->lineaDe($contenido, '/[\'"]httponly[\'"]\s*=>\s*false/'), 'La cookie CSRF no es httponly.', "Usa 'httponly' => true salvo que JavaScript necesite leerla.");
@@ -93,13 +95,127 @@ final class ConfiguracionCake extends ReglaProyectoBase
         if (!preg_match('/SecurityHeadersMiddleware/', $contenido)) {
             $this->reportar(Severidad::BAJA, $fichero, $lineaMiddleware,
                 'No se usa SecurityHeadersMiddleware (X-Frame-Options, X-Content-Type-Options, Referrer-Policy...).',
-                'Añádelo o configura esas cabeceras en el servidor web.');
+                'Añádelo o configura esas cabeceras en el servidor web.',
+                null, Certeza::POTENCIAL, TipoHallazgo::RECOMENDACION);
         }
         if (!preg_match('/HttpsEnforcerMiddleware/', $contenido)) {
             $this->reportar(Severidad::BAJA, $fichero, $lineaMiddleware,
                 'No se usa HttpsEnforcerMiddleware (redirección a HTTPS y HSTS).',
-                'Añádelo o fuerza HTTPS/HSTS en el servidor web.');
+                'Añádelo o fuerza HTTPS/HSTS en el servidor web.',
+                null, Certeza::POTENCIAL, TipoHallazgo::RECOMENDACION);
         }
+    }
+
+
+    /**
+     * Solo considera vulnerable un callback que pueda devolver un valor verdadero.
+     * Ignora comentarios y callbacks vacíos que devuelven null implícitamente.
+     */
+    private function callbackOmiteCsrf(string $contenido): bool
+    {
+        $tokens = [];
+        foreach (token_get_all($contenido) as $token) {
+            if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) {
+                continue;
+            }
+            $tokens[] = $token;
+        }
+
+        $cantidad = count($tokens);
+        for ($i = 0; $i < $cantidad; $i++) {
+            if (!is_array($tokens[$i]) || strtolower($tokens[$i][1]) !== 'skipcheckcallback') {
+                continue;
+            }
+
+            $inicio = null;
+            for ($j = $i + 1; $j < $cantidad; $j++) {
+                $texto = is_array($tokens[$j]) ? strtolower($tokens[$j][1]) : $tokens[$j];
+                if ($texto === 'function' || $texto === 'fn') {
+                    $inicio = $j;
+                    break;
+                }
+                if ($texto === ';' || $texto === ')') {
+                    break;
+                }
+            }
+            if ($inicio === null) {
+                continue;
+            }
+
+            $esFlecha = strtolower(is_array($tokens[$inicio]) ? $tokens[$inicio][1] : '') === 'fn';
+            if ($esFlecha) {
+                for ($j = $inicio + 1; $j < $cantidad; $j++) {
+                    $texto = is_array($tokens[$j]) ? $tokens[$j][1] : $tokens[$j];
+                    if ($texto === '=>') {
+                        $j++;
+                        return $this->expresionPuedeSerVerdadera($tokens, $j);
+                    }
+                }
+                continue;
+            }
+
+            $apertura = null;
+            for ($j = $inicio + 1; $j < $cantidad; $j++) {
+                if ($tokens[$j] === '{') {
+                    $apertura = $j;
+                    break;
+                }
+            }
+            if ($apertura === null) {
+                continue;
+            }
+
+            $profundidad = 1;
+            for ($j = $apertura + 1; $j < $cantidad && $profundidad > 0; $j++) {
+                if ($tokens[$j] === '{') {
+                    $profundidad++;
+                    continue;
+                }
+                if ($tokens[$j] === '}') {
+                    $profundidad--;
+                    continue;
+                }
+                if (is_array($tokens[$j]) && $tokens[$j][0] === T_RETURN
+                    && $this->expresionPuedeSerVerdadera($tokens, $j + 1)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        return false;
+    }
+
+    /** @param list<array|string> $tokens */
+    private function expresionPuedeSerVerdadera(array $tokens, int $inicio): bool
+    {
+        $cantidad = count($tokens);
+        $expresion = [];
+        $parentesis = 0;
+        $corchetes = 0;
+        for ($i = $inicio; $i < $cantidad; $i++) {
+            $token = $tokens[$i];
+            $texto = is_array($token) ? strtolower($token[1]) : $token;
+            if ($texto === '(') {
+                $parentesis++;
+            } elseif ($texto === ')') {
+                if ($parentesis === 0 && $corchetes === 0) {
+                    break;
+                }
+                $parentesis--;
+            } elseif ($texto === '[') {
+                $corchetes++;
+            } elseif ($texto === ']') {
+                $corchetes--;
+            } elseif (($texto === ';' || $texto === ',') && $parentesis === 0 && $corchetes === 0) {
+                break;
+            }
+            $expresion[] = $texto;
+        }
+        if ($expresion === []) {
+            return false;
+        }
+        return !(count($expresion) === 1 && in_array($expresion[0], ['false', 'null', '0'], true));
     }
 
     private function revisarEnv(): void

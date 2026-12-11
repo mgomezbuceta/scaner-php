@@ -1,0 +1,527 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use PhpParser\ParserFactory;
+use ScanerPhp\Analisis\Alcances;
+use ScanerPhp\Analisis\Clasificador;
+use ScanerPhp\Analisis\Nivel;
+
+function comprobarOperadoresTaint(): bool
+{
+    $parser = (new ParserFactory())->createForNewestSupportedVersion();
+    $alcances = new Alcances();
+    $alcances->asignar('entrada', Nivel::CONTAMINADO);
+    $clasificador = new Clasificador($alcances);
+
+    $casos = [
+    '$resultado = $entrada + 0;' => Nivel::SEGURO,
+    '$resultado = -$entrada;' => Nivel::SEGURO,
+    '$resultado = +$entrada;' => Nivel::SEGURO,
+    '$resultado = $entrada * 1;' => Nivel::SEGURO,
+    '$resultado = $entrada & "x";' => Nivel::CONTAMINADO,
+    '$resultado = $entrada | "x";' => Nivel::CONTAMINADO,
+    '$resultado = ~$entrada;' => Nivel::CONTAMINADO,
+    '$resultado = max($entrada, "fijo");' => Nivel::CONTAMINADO,
+    '$resultado = min($entrada, "fijo");' => Nivel::CONTAMINADO,
+    '$resultado = $entrada === "admin";' => Nivel::SEGURO,
+    '$resultado = $entrada > 0;' => Nivel::SEGURO,
+    '$resultado = filter_var_int($entrada);' => Nivel::CONTAMINADO,
+];
+
+    $fallos = 0;
+    foreach ($casos as $codigo => $esperado) {
+        $ast = $parser->parse('<?php ' . $codigo);
+        $actual = $clasificador->nivel($ast[0]->expr);
+        if ($actual !== $esperado) {
+            fwrite(STDERR, sprintf("FALLO: %s esperado=%s obtenido=%s\n", $codigo, $esperado->name, $actual->name));
+            $fallos++;
+        }
+    }
+    return $fallos === 0;
+}
+
+
+function comprobarXssEscapadores(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-xss-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            'strip_tags($_GET["q"])' => true,
+            'json_encode($_GET["q"])' => true,
+            'urlencode($_GET["q"])' => true,
+            'rawurlencode($_GET["q"])' => true,
+            'date("Y", $_GET["q"])' => true,
+            'nl2br_h($_GET["q"])' => true,
+            'h($_GET["q"])' => false,
+            'e($_GET["q"])' => false,
+            'csrf_token()' => false,
+            'htmlspecialchars($_GET["q"])' => true,
+            'htmlspecialchars($_GET["q"], ENT_QUOTES)' => false,
+            'htmlentities($_GET["q"])' => true,
+            'htmlentities($_GET["q"], ENT_QUOTES | ENT_SUBSTITUTE)' => false,
+            'htmlspecialchars(string: $_GET["q"], flags: ENT_QUOTES)' => false,
+        ];
+
+        foreach ($casos as $expresion => $debeDetectar) {
+            $codigo = "<?php echo {$expresion};";
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'salida.php', $codigo);
+            (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($ast[0], $contexto);
+            $detectado = $contexto->hallazgos() !== [];
+            if ($detectado !== $debeDetectar) {
+                fwrite(STDERR, "FALLO XSS: {$expresion}, esperado=" . ($debeDetectar ? 'hallazgo' : 'seguro') . "\n");
+                return false;
+            }
+        }
+
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+function comprobarClavesCondicionCake(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-cake-sql-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
+
+        $codigo = '<?php $query->where([$campo => "fijo"]);';
+        $ast = $parser->parse($codigo);
+        $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigo);
+        $contexto->alcances->asignar('campo', Nivel::CONTAMINADO);
+        $regla->inspeccionar($ast[0]->expr, $contexto);
+        if ($contexto->hallazgos() === []) {
+            fwrite(STDERR, "FALLO SQL Cake: no detecta una clave dinámica contaminada\n");
+            return false;
+        }
+
+        $codigoSeguro = '<?php $query->where(["nombre" => $valor]);';
+        $astSeguro = $parser->parse($codigoSeguro);
+        $contextoSeguro = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigoSeguro);
+        $regla->inspeccionar($astSeguro[0]->expr, $contextoSeguro);
+        return $contextoSeguro->hallazgos() === [];
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarSqlConexionTaint(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-sql-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+
+        $casos = [
+            '<?php $pdo->query($_GET["sql"]);' => true,
+            '<?php $pdo->prepare($_GET["sql"]);' => true,
+            '<?php $pdo->execute($_GET["sql"]);' => false,
+            '<?php $pdo->execute(["id" => $_GET["id"]]);' => false,
+        ];
+
+        foreach ($casos as $codigo => $debeDetectar) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            $detectado = $contexto->hallazgos() !== [];
+            if ($detectado !== $debeDetectar) {
+                fwrite(STDERR, "FALLO SQL conexión: {$codigo}\n");
+                return false;
+            }
+        }
+
+        $codigoVariable = '<?php $sql = $_GET["sql"]; $pdo->execute($sql);';
+        $astVariable = $parser->parse($codigoVariable);
+        $contextoVariable = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigoVariable);
+        $contextoVariable->alcances->asignar('sql', Nivel::CONTAMINADO);
+        $regla->inspeccionar($astVariable[1]->expr, $contextoVariable);
+        return $contextoVariable->hallazgos() !== [];
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarAsignacionMasivaCake(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-cake-mass-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\AsignacionMasiva();
+        $casos = [
+            '["fields" => ["nombre", "email"]]' => false,
+            '["accessibleFields" => ["*" => true]]' => true,
+            '["fields" => $_GET["fields"]]' => true,
+            '["fields" => ["nombre", $_GET["campo"]]]' => true,
+            '' => true,
+        ];
+
+        foreach ($casos as $opciones => $debeDetectar) {
+            $codigo = '<?php $this->Users->newEntity($this->request->getData()'
+                . ($opciones === '' ? '' : ', ' . $opciones) . ');';
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            $detectado = $contexto->hallazgos() !== [];
+            if ($detectado !== $debeDetectar) {
+                fwrite(STDERR, "FALLO mass assignment Cake: {$opciones}\n");
+                return false;
+            }
+        }
+
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarInclusionConBasename(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-include-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\InclusionDinamica();
+        $casos = [
+            '<?php include basename($_GET["fichero"]);' => true,
+            '<?php include $_GET["fichero"];' => true,
+            '<?php view($_GET["template"]);' => true,
+            '<?php view("users.index");' => false,
+            '<?php $this->viewBuilder()->setTemplate($_GET["template"]);' => true,
+            '<?php $this->viewBuilder()->setLayout($_GET["layout"]);' => true,
+            '<?php $this->render($_GET["template"]);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'include.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO inclusión dinámica: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+function comprobarSsrfCurlSetoptArray(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-ssrf-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\Ssrf();
+        $parser = new ParserFactory();
+        $casos = [
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => $_GET["url"]]);' => true,
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => "https://example.test"]);' => false,
+            '<?php curl_setopt($ch, CURLOPT_URL, $_GET["url"]);' => true,
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => "https://safe.test", CURLOPT_URL => $_GET["url"]]);' => true,
+            '<?php curl_setopt_array($ch, [CURLOPT_URL => $_GET["url"], CURLOPT_URL => "https://safe.test"]);' => false,
+            '<?php curl_setopt_array($ch, [$_GET["option"] => $_GET["url"]]);' => true,
+            '<?php curl_setopt_array($ch, [...$_GET["options"]]);' => true,
+        ];
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->createForNewestSupportedVersion()->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'http.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarSsrfClientesTipados(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-ssrf-clientes-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\Ssrf();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php (new \GuzzleHttp\Client())->get($_GET["url"]);' => true,
+            '<?php (new \GuzzleHttp\Client())->request("GET", $_GET["url"]);' => true,
+            '<?php \Symfony\Component\HttpClient\HttpClient::create()->request("GET", $_GET["url"]);' => true,
+            '<?php (new \Cake\Http\Client())->get($_GET["url"]);' => true,
+            '<?php (new \Cake\Http\Client())->request($_GET["url"]);' => true,
+            '<?php \Illuminate\Support\Facades\Http::withOptions([])->get($_GET["url"]);' => true,
+            '<?php \Illuminate\Support\Facades\Http::withOptions(["base_uri" => $_GET["host"]]);' => true,
+            '<?php \Illuminate\Support\Facades\Http::withOptions(["base_uri" => "https://safe.test"]);' => false,
+            '<?php \Http::get($_GET["url"]);' => false,
+            '<?php $client->get($_GET["url"]);' => false,
+            '<?php $http->request("GET", $_GET["url"]);' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'http.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO SSRF cliente: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarEjecucionProcesosArgv(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-process-argv-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\EjecucionComandos();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php proc_open([$_GET["bin"], "arg"], [], $pipes);' => true,
+            '<?php proc_open(["/usr/bin/grep", $_GET["pattern"]], [], $pipes);' => false,
+            '<?php \Symfony\Component\Process\Process::fromShellCommandline($_GET["cmd"]);' => true,
+            '<?php \Symfony\Component\Process\Process::run(["/usr/bin/grep", $_GET["pattern"]]);' => false,
+            '<?php proc_open($_GET["cmd"], [], $pipes);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'process.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO proceso argv: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+
+function comprobarMassAssignmentLaravel(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-laravel-mass-' . bin2hex(random_bytes(6));
+    $modelos = $directorio . '/app/Models';
+    $controladores = $directorio . '/app/Http/Controllers';
+    if (!mkdir($modelos, 0700, true) || !mkdir($controladores, 0700, true)) {
+        return false;
+    }
+
+    $fuentes = [
+        'SafeUser.php' => <<<'PHP'
+<?php namespace App\Models; class SafeUser extends \Illuminate\Database\Eloquent\Model { protected $fillable = ['name', 'email']; }
+PHP,
+        'UnsafeUser.php' => <<<'PHP'
+<?php namespace App\Models; class UnsafeUser extends \Illuminate\Database\Eloquent\Model { protected $fillable = ['name', 'is_admin']; }
+PHP,
+        'DynamicUser.php' => <<<'PHP'
+<?php namespace App\Models; class DynamicUser extends \Illuminate\Database\Eloquent\Model { protected $fillable = self::CAMPOS; }
+PHP,
+        'DefaultUser.php' => <<<'PHP'
+<?php namespace App\Models; class DefaultUser extends \Illuminate\Database\Eloquent\Model {}
+PHP,
+        'GuardedUser.php' => <<<'PHP'
+<?php namespace App\Models; class GuardedUser extends \Illuminate\Database\Eloquent\Model { protected $guarded = ['*']; }
+PHP,
+        'BaseUser.php' => <<<'PHP'
+<?php namespace App\Models; abstract class BaseUser extends \Illuminate\Database\Eloquent\Model { protected $fillable = ['name', 'is_admin']; }
+PHP,
+        'InheritedUser.php' => <<<'PHP'
+<?php namespace App\Models; class InheritedUser extends BaseUser {}
+PHP,
+        'MassFields.php' => <<<'PHP'
+<?php namespace App\Models; trait MassFields { protected $fillable = ['name', 'role']; }
+PHP,
+        'TraitUser.php' => <<<'PHP'
+<?php namespace App\Models; class TraitUser extends \Illuminate\Database\Eloquent\Model { use MassFields; }
+PHP,
+        'ConflictUser.php' => <<<'PHP'
+<?php namespace App\Models; class ConflictUser extends BaseUser { use MassFields; }
+PHP,
+        'Other.php' => <<<'PHP'
+<?php namespace App\Services; class Other { public static function create(array $data): void {} }
+PHP,
+    ];
+
+    foreach ($fuentes as $nombre => $fuente) {
+        if (file_put_contents($modelos . '/' . $nombre, $fuente) === false) {
+            return false;
+        }
+    }
+    $fuenteControlador = <<<'PHP'
+<?php
+namespace App\Http\Controllers;
+class TestController
+{
+    public function safeDefault() { $user = new \App\Models\DefaultUser(); }
+    public function unsafe() { $user = new \App\Models\UnsafeUser(); }
+}
+PHP;
+    file_put_contents($controladores . '/TestController.php', $fuenteControlador);
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        $ficheros = array_map(fn (string $nombre) => 'app/Models/' . $nombre, array_keys($fuentes));
+        $ficheros[] = 'app/Http/Controllers/TestController.php';
+        $indice = new ScanerPhp\Analisis\IndiceMetodos($proyecto, $ficheros);
+        $regla = new ScanerPhp\Reglas\Codigo\AsignacionMasiva();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php \App\Models\SafeUser::create($_POST);' => true,
+            '<?php \App\Models\UnsafeUser::create($_POST);' => true,
+            '<?php \App\Models\DynamicUser::create($_POST);' => true,
+            '<?php \App\Models\DefaultUser::create($_POST);' => false,
+            '<?php \App\Models\GuardedUser::create($_POST);' => false,
+            '<?php \App\Models\InheritedUser::create($_POST);' => true,
+            '<?php \App\Models\TraitUser::create($_POST);' => true,
+            '<?php \App\Models\ConflictUser::create($_POST);' => true,
+            '<?php \App\Services\Other::create($_POST);' => false,
+            '<?php (new \App\Models\SafeUser())->forceFill($_POST);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/TestController.php', $codigo, $indice);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO mass assignment Laravel: {$codigo}\n");
+                return false;
+            }
+        }
+
+        $codigoLocal = '<?php $user->fill($_POST);';
+        $astLocal = $parser->parse($codigoLocal);
+        $contextoLocal = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/TestController.php', $codigoLocal, $indice);
+        $contextoLocal->entrarClase('App\Http\Controllers\TestController', null);
+        $contextoLocal->entrarMetodo('safeDefault');
+        $regla->inspeccionar($astLocal[0]->expr, $contextoLocal);
+        if ($contextoLocal->hallazgos() !== []) {
+            return false;
+        }
+        $contextoUnsafe = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/TestController.php', $codigoLocal, $indice);
+        $contextoUnsafe->entrarClase('App\Http\Controllers\TestController', null);
+        $contextoUnsafe->entrarMetodo('unsafe');
+        $regla->inspeccionar($astLocal[0]->expr, $contextoUnsafe);
+        if ($contextoUnsafe->hallazgos() === []) {
+            return false;
+        }
+        return true;
+    } finally {
+        foreach (array_keys($fuentes) as $nombre) {
+            @unlink($modelos . '/' . $nombre);
+        }
+        @rmdir($modelos);
+        @unlink($controladores . '/TestController.php');
+        @rmdir($controladores);
+        @rmdir($directorio . '/app/Http');
+        @rmdir($directorio . '/app');
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarSsrfTiposLocales(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-ssrf-tipos-' . bin2hex(random_bytes(6));
+    $controladores = $directorio . '/app/Http/Controllers';
+    if (!mkdir($controladores, 0700, true)) {
+        return false;
+    }
+
+    $fuente = <<<'PHP'
+<?php
+namespace App\Http\Controllers;
+class HttpController
+{
+    private \GuzzleHttp\Client $http;
+    public function buscar()
+    {
+        $client = new \GuzzleHttp\Client();
+        $client->get($_GET['url']);
+        $this->http->get($_GET['url']);
+    }
+}
+PHP;
+    file_put_contents($controladores . '/HttpController.php', $fuente);
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $indice = new ScanerPhp\Analisis\IndiceMetodos($proyecto, ['app/Http/Controllers/HttpController.php']);
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $regla = new ScanerPhp\Reglas\Codigo\Ssrf();
+        $codigo = '<?php $client->get($_GET["url"]);';
+        $ast = $parser->parse($codigo);
+        $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/HttpController.php', $codigo, $indice);
+        $contexto->entrarClase('App\Http\Controllers\HttpController', null);
+        $contexto->entrarMetodo('buscar');
+        $regla->inspeccionar($ast[0]->expr, $contexto);
+        if ($contexto->hallazgos() === []) {
+            return false;
+        }
+
+        $codigoPropiedad = '<?php $this->http->get($_GET["url"]);';
+        $astPropiedad = $parser->parse($codigoPropiedad);
+        $contextoPropiedad = new ScanerPhp\Analisis\Contexto($proyecto, 'app/Http/Controllers/HttpController.php', $codigoPropiedad, $indice);
+        $contextoPropiedad->entrarClase('App\Http\Controllers\HttpController', null);
+        $contextoPropiedad->entrarMetodo('buscar');
+        $regla->inspeccionar($astPropiedad[0]->expr, $contextoPropiedad);
+        return $contextoPropiedad->hallazgos() !== [];
+    } finally {
+        @unlink($controladores . '/HttpController.php');
+        @rmdir($controladores);
+        @rmdir($directorio . '/app/Http');
+        @rmdir($directorio . '/app');
+        @rmdir($directorio);
+    }
+}

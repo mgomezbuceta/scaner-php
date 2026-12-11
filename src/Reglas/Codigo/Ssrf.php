@@ -13,6 +13,18 @@ use ScanerPhp\Reglas\ReglaBase;
 final class Ssrf extends ReglaBase
 {
     private const VERBOS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'send', 'request'];
+    private const CLIENTES_HTTP = [
+        'guzzlehttp\client',
+        'guzzlehttp\clientinterface',
+        'cake\http\client',
+        'symfony\component\httpclient\httpclient',
+        'symfony\contracts\httpclient\httpclientinterface',
+        'symfony\component\httpclient\curlhttpclient',
+        'symfony\component\httpclient\nativehttpclient',
+        'illuminate\http\client\factory',
+        'illuminate\support\facades\http',
+        'illuminate\http\client\pendingrequest',
+    ];
 
     public function id(): string
     {
@@ -32,24 +44,110 @@ final class Ssrf extends ReglaBase
             $url = $this->arg($nodo, 0);
         } elseif ($funcion === 'curl_setopt') {
             $opcion = $this->arg($nodo, 1);
-            if ($opcion instanceof Expr\ConstFetch && $opcion->name->toString() === 'CURLOPT_URL') {
+            if ($opcion instanceof Expr\ConstFetch && strcasecmp($opcion->name->toString(), 'CURLOPT_URL') === 0) {
                 $url = $this->arg($nodo, 2);
             }
-        } elseif (in_array($this->metodo($nodo), self::VERBOS, true)) {
-            // Http::get($url) o Http::withHeaders(...)->get($url)
-            $esHttp = $this->claseEstatica($nodo) === 'http'
-                || ($nodo instanceof Expr\MethodCall && $this->cadenaContieneEstatica($nodo->var, 'http'))
-                || ($nodo instanceof Expr\MethodCall && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)
-                    && in_array(strtolower($nodo->var->name), ['http', 'client', 'httpclient', 'guzzle'], true));
-            if ($esHttp) {
-                $indice = $this->metodo($nodo) === 'request' || $this->metodo($nodo) === 'send' ? 1 : 0;
+        } elseif ($funcion === 'curl_setopt_array') {
+            $opciones = $this->arg($nodo, 1);
+            if ($opciones instanceof Expr\Array_) {
+                foreach ($opciones->items as $item) {
+                    if (!$item instanceof Node\ArrayItem) {
+                        continue;
+                    }
+                    if ($item->key instanceof Expr\ConstFetch
+                        && strcasecmp($item->key->name->toString(), 'CURLOPT_URL') === 0) {
+                        // En arrays PHP prevalece la última aparición de una clave repetida.
+                        $url = $item->value;
+                    } elseif (($item->unpack || ($item->key !== null && $ctx->nivel($item->key) === Nivel::CONTAMINADO))
+                        && $ctx->nivel($item->value) === Nivel::CONTAMINADO) {
+                        // Una clave dinámica o un unpack contaminado puede introducir CURLOPT_URL.
+                        $url = $item->value;
+                    }
+                }
+            }
+        } elseif ($this->metodo($nodo) === 'withoptions'
+            && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null
+            && in_array(strtolower(ltrim($claseCliente, chr(92))), ['illuminate\support\facades\http', 'illuminate\http\client\pendingrequest'], true)) {
+            $opciones = $this->arg($nodo, 0);
+            if ($opciones instanceof Expr\Array_) {
+                foreach ($opciones->items as $item) {
+                    if ($item instanceof Node\ArrayItem && $item->key instanceof Node\Scalar\String_
+                        && in_array(strtolower($item->key->value), ['base_uri', 'url'], true)
+                        && $ctx->nivel($item->value) === Nivel::CONTAMINADO) {
+                        $url = $item->value;
+                    }
+                }
+            }
+        } elseif (in_array($this->metodo($nodo), self::VERBOS, true) && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null) {
+            $metodo = $this->metodo($nodo);
+            // CakePHP request($url, ...); Guzzle/Symfony/Laravel request($method, $url).
+            $claseNormalizada = strtolower(ltrim($claseCliente, chr(92)));
+            $esLaravelHttp = in_array($claseNormalizada, ['illuminate\support\facades\http', 'illuminate\http\client\pendingrequest'], true);
+            if ($metodo === 'send' && !$esLaravelHttp) {
+                $url = null; // Guzzle send() recibe un RequestInterface, no una URL.
+            } else {
+                $indice = in_array($metodo, ['request', 'send'], true) && $claseNormalizada !== 'cake\http\client' ? 1 : 0;
                 $url = $this->arg($nodo, $indice);
             }
         }
+
         if ($url !== null && $ctx->nivel($url) === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::ALTA, $nodo,
                 'Se hace una petición HTTP a una URL que procede de la petición del usuario.',
                 'Valida el host contra una lista blanca y bloquea IPs internas (127.0.0.0/8, 10/8, 169.254.169.254...).');
         }
     }
+
+    /** Devuelve la clase real del cliente HTTP, resolviendo cadenas, tipos locales y propiedades tipadas. */
+    private function claseClienteHttp(Node $nodo, Contexto $ctx): ?string
+    {
+        if ($nodo instanceof Expr\StaticCall && $nodo->class instanceof Node\Name) {
+            $resuelto = $nodo->class->getAttribute('resolvedName');
+            $clase = $resuelto instanceof Node\Name ? $resuelto->toString() : $nodo->class->toString();
+            return $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        if (!$nodo instanceof Expr\MethodCall && !$nodo instanceof Expr\NullsafeMethodCall) {
+            return null;
+        }
+
+        $receptor = $nodo->var;
+        while ($receptor instanceof Expr\MethodCall || $receptor instanceof Expr\NullsafeMethodCall) {
+            $receptor = $receptor->var;
+        }
+
+        if ($receptor instanceof Expr\StaticCall && $receptor->class instanceof Node\Name) {
+            $resuelto = $receptor->class->getAttribute('resolvedName');
+            $clase = $resuelto instanceof Node\Name ? $resuelto->toString() : $receptor->class->toString();
+            return $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        if ($receptor instanceof Expr\New_ && $receptor->class instanceof Node\Name) {
+            $resuelto = $receptor->class->getAttribute('resolvedName');
+            $clase = $resuelto instanceof Node\Name ? $resuelto->toString() : $receptor->class->toString();
+            return $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
+            $clase = $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $receptor->name);
+            return $clase !== null && $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        if ($receptor instanceof Expr\PropertyFetch
+            && $receptor->var instanceof Expr\Variable && $receptor->var->name === 'this'
+            && $receptor->name instanceof Node\Identifier
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
+            $clase = $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $receptor->name->toString());
+            return $clase !== null && $this->esClaseHttp($clase) ? $clase : null;
+        }
+
+        return null;
+    }
+
+    private function esClaseHttp(string $clase): bool
+    {
+        return in_array(strtolower(ltrim($clase, chr(92))), self::CLIENTES_HTTP, true);
+    }
+
 }

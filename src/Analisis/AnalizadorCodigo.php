@@ -7,6 +7,7 @@ use PhpParser\Error;
 use PhpParser\NodeTraverser;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
+use PhpParser\NodeVisitor\NameResolver;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Reglas\ReglaCodigo;
@@ -19,8 +20,11 @@ final class AnalizadorCodigo
     public int $analizados = 0;
 
     /** @param list<ReglaCodigo> $reglas */
-    public function __construct(private readonly Proyecto $proyecto, private readonly array $reglas)
-    {
+    public function __construct(
+        private readonly Proyecto $proyecto,
+        private readonly array $reglas,
+        private readonly ?IndiceMetodos $indiceMetodos = null,
+    ) {
         $this->parser = (new ParserFactory())->createForNewestSupportedVersion();
     }
 
@@ -41,7 +45,13 @@ final class AnalizadorCodigo
             return [];
         }
         $this->analizados++;
-        $contexto = new Contexto($this->proyecto, $relativa, $codigo);
+        $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
+        // Resolver todo el AST antes del análisis: Visitante calcula expresiones
+        // en enterNode(), antes de que NodeTraverser visite sus hijos.
+        $resolutor = new NodeTraverser();
+        $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
+        $ast = $resolutor->traverse($ast);
+
         $recorredor = new NodeTraverser();
         $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
         $recorredor->traverse($ast);

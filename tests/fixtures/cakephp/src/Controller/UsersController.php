@@ -39,6 +39,14 @@ class UsersController extends AppController
         rmdir($path);                                                                         // acción pública con parámetro de URL
     }
 
+    public function asignacionMasivaPorAlias()
+    {
+        $datos = $this->request->getData();
+        $entidad = $this->Users->newEntity($datos);                                           // mass assignment vía variable
+        $entidad->set($datos, ['guard' => false]);                                            // mass assignment con guard=false
+        $entidad->set(['nombre' => 'valor interno'], ['guard' => false]);                     // seguro: datos internos
+    }
+
     public function view($id = null)
     {
         $user = $this->Users->find('all', ['conditions' => ["Users.id = $id"]])->first(); // SQLi crítica (param URL)

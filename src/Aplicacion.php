@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp;
 
 use ScanerPhp\Analisis\AnalizadorCodigo;
+use ScanerPhp\Analisis\IndiceMetodos;
 use ScanerPhp\Informe\InformeConsola;
 use ScanerPhp\Informe\InformeJson;
 use ScanerPhp\Informe\Resultado;
@@ -17,7 +18,7 @@ use ScanerPhp\Reglas\Registro;
 
 final class Aplicacion
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '1.0.0';
 
     public const SALIDA_OK = 0;
     public const SALIDA_HALLAZGOS = 1;
@@ -68,11 +69,14 @@ final class Aplicacion
 
         // 1. Reglas de código
         $reglasCodigo = array_values(array_filter(Registro::reglasCodigo(), fn ($r) => $activa($r->id())));
-        $analizador = new AnalizadorCodigo($proyecto, $reglasCodigo);
         $explorador = new ExploradorArchivos($proyecto->ruta, isset($opciones['incluir-tests']), $this->lista($opciones['excluir'] ?? null));
+        $ficheros = iterator_to_array($explorador->ficheros(), false);
+        array_push($avisos, ...$explorador->avisos());
+        $indiceMetodos = $reglasCodigo === [] ? null : new IndiceMetodos($proyecto, $ficheros);
+        $analizador = new AnalizadorCodigo($proyecto, $reglasCodigo, $indiceMetodos);
         $hallazgos = [];
         if ($reglasCodigo !== []) {
-            foreach ($explorador->ficheros() as $fichero) {
+            foreach ($ficheros as $fichero) {
                 array_push($hallazgos, ...$analizador->analizarFichero($fichero));
             }
         }
@@ -123,7 +127,9 @@ final class Aplicacion
             default => throw new \InvalidArgumentException("Formato desconocido: {$formato} (usa consola o json)"),
         };
         if ($destino !== null) {
-            file_put_contents($destino, $informe);
+            if (@file_put_contents($destino, $informe, LOCK_EX) === false) {
+                throw new \RuntimeException("No se pudo escribir el informe en {$destino}");
+            }
             fwrite(STDERR, "Informe guardado en {$destino}\n");
         } else {
             fwrite(STDOUT, $informe);
@@ -213,20 +219,32 @@ final class Aplicacion
         $opciones = [];
         foreach ($argumentos as $argumento) {
             if (in_array($argumento, ['-h', '--help'], true)) {
+                if (isset($opciones['ayuda'])) {
+                    throw new \InvalidArgumentException('La opción --help no se puede repetir');
+                }
                 $opciones['ayuda'] = true;
                 $comando = 'ayuda';
                 continue;
             }
             if (in_array($argumento, ['-V', '--version'], true)) {
+                if (isset($opciones['version'])) {
+                    throw new \InvalidArgumentException('La opción --version no se puede repetir');
+                }
                 $opciones['version'] = true;
                 continue;
             }
             if (str_starts_with($argumento, '--')) {
                 [$nombre, $valor] = array_pad(explode('=', substr($argumento, 2), 2), 2, null);
+                if (isset($opciones[$nombre])) {
+                    throw new \InvalidArgumentException("La opción --{$nombre} no se puede repetir");
+                }
                 if (in_array($nombre, self::OPCIONES_BANDERA, true)) {
+                    if ($valor !== null) {
+                        throw new \InvalidArgumentException("La opción --{$nombre} no admite un valor");
+                    }
                     $opciones[$nombre] = true;
                 } elseif (in_array($nombre, self::OPCIONES_VALOR, true)) {
-                    if ($valor === null || $valor === '') {
+                    if ($valor === null || trim($valor) === '') {
                         throw new \InvalidArgumentException("La opción --{$nombre} necesita un valor (--{$nombre}=...)");
                     }
                     $opciones[$nombre] = $valor;
@@ -243,6 +261,12 @@ final class Aplicacion
         }
         if (isset($opciones['ayuda'])) {
             $comando = 'ayuda';
+        }
+        if (count($posicionales) > 1) {
+            throw new \InvalidArgumentException('El comando analizar solo admite una ruta de proyecto');
+        }
+        if (isset($opciones['generar-baseline'], $opciones['sin-baseline'])) {
+            throw new \InvalidArgumentException('--generar-baseline y --sin-baseline son opciones incompatibles');
         }
         return [$comando, $posicionales, $opciones];
     }

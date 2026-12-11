@@ -44,14 +44,24 @@ final class ExposicionPublica extends ReglaProyectoBase
             return;
         }
         $raiz = $this->proyecto->rutaAbsoluta($publico);
-        $iterador = new \RecursiveIteratorIterator(
+        $truncado = false;
+        $filtro = new \RecursiveCallbackFilterIterator(
             new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
+            static function (\SplFileInfo $actual) use (&$truncado, $raiz): bool {
+                $relativa = substr($actual->getPathname(), strlen($raiz));
+                if (substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relativa), '/') > 32) {
+                    $truncado = true;
+                    return false;
+                }
+                return true;
+            }
         );
+        $iterador = new \RecursiveIteratorIterator($filtro, \RecursiveIteratorIterator::SELF_FIRST);
         $vistos = 0;
         $gitReportado = false;
         foreach ($iterador as $fichero) {
             if (++$vistos > self::LIMITE_FICHEROS) {
+                $truncado = true;
                 break;
             }
             $relativa = $publico . '/' . ltrim(substr($fichero->getPathname(), strlen($raiz)), '/');
@@ -73,5 +83,12 @@ final class ExposicionPublica extends ReglaProyectoBase
                 }
             }
         }
+        if ($truncado) {
+            $this->reportar(Severidad::MEDIA, $publico, 0,
+                "La revisión de {$publico}/ se ha truncado por alcanzar el límite de 50.000 entradas o 32 niveles; pueden quedar ficheros sensibles sin detectar.",
+                'Reduce el número de ficheros y la profundidad del directorio público y vuelve a ejecutar el análisis.',
+                '');
+        }
+
     }
 }

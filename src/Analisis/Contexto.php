@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Reglas\ReglaCodigo;
 
 /** Estado del análisis de un fichero, compartido por todas las reglas de código. */
@@ -18,6 +20,8 @@ final class Contexto
     private array $lineas;
     /** @var list<array{nombre:string,padre:?string}> */
     private array $clases = [];
+    /** @var list<string> */
+    private array $metodos = [];
 
     public readonly Alcances $alcances;
     public readonly Clasificador $clasificador;
@@ -26,10 +30,11 @@ final class Contexto
         public readonly Proyecto $proyecto,
         public readonly string $fichero,
         string $codigo,
+        public readonly ?IndiceMetodos $indiceMetodos = null,
     ) {
         $this->lineas = preg_split('/\R/', $codigo) ?: [];
         $this->alcances = new Alcances();
-        $this->clasificador = new Clasificador($this->alcances);
+        $this->clasificador = new Clasificador($this->alcances, $indiceMetodos);
     }
 
     public function esPlantilla(): bool
@@ -43,11 +48,13 @@ final class Contexto
     public function entrarClase(string $nombre, ?string $padre): void
     {
         $this->clases[] = ['nombre' => $nombre, 'padre' => $padre];
+        $this->clasificador->establecerClaseActual($nombre);
     }
 
     public function salirClase(): void
     {
         array_pop($this->clases);
+        $this->clasificador->establecerClaseActual($this->claseActual());
     }
 
     public function claseActual(): ?string
@@ -58,6 +65,27 @@ final class Contexto
     public function padreActual(): ?string
     {
         return $this->clases === [] ? null : $this->clases[array_key_last($this->clases)]['padre'];
+    }
+
+    public function entrarMetodo(string $metodo): void
+    {
+        $this->metodos[] = strtolower($metodo);
+    }
+
+    public function salirMetodo(): void
+    {
+        array_pop($this->metodos);
+    }
+
+    public function metodoActual(): ?string
+    {
+        return $this->metodos === [] ? null : $this->metodos[array_key_last($this->metodos)];
+    }
+
+    public function clavePropiedad(string $propiedad): ?string
+    {
+        $clase = $this->claseActual();
+        return $clase === null ? null : strtolower($clase . '::$this->' . $propiedad);
     }
 
     public function enControlador(): bool
@@ -83,6 +111,8 @@ final class Contexto
         Node|int $ubicacion,
         string $descripcion,
         string $recomendacion,
+        Certeza $certeza = Certeza::POTENCIAL,
+        TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
     ): void {
         $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
         $this->hallazgos[] = new Hallazgo(
@@ -94,6 +124,8 @@ final class Contexto
             $descripcion,
             $recomendacion,
             $this->fragmento($linea),
+            $certeza,
+            $tipo,
         );
     }
 

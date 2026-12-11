@@ -7,6 +7,7 @@ final class Proyecto
 {
     /** @var array<string,array<string,mixed>>|null */
     private ?array $lock = null;
+    private ?string $errorLock = null;
 
     public function __construct(
         public readonly string $ruta,
@@ -87,6 +88,13 @@ final class Proyecto
         return $contenido === false ? null : $contenido;
     }
 
+    /** Devuelve el motivo por el que no se pudo interpretar composer.lock, si lo hay. */
+    public function errorLock(): ?string
+    {
+        $this->paquetesInstalados();
+        return $this->errorLock;
+    }
+
     /**
      * Paquetes de composer.lock indexados por nombre (incluye 'dev' => bool).
      * @return array<string,array<string,mixed>>
@@ -97,20 +105,38 @@ final class Proyecto
             return $this->lock;
         }
         $this->lock = [];
+        if (!$this->existe('composer.lock')) {
+            return $this->lock;
+        }
+
         $json = $this->leer('composer.lock');
         if ($json === null) {
+            $this->errorLock = 'el fichero existe pero no se pudo leer';
             return $this->lock;
         }
-        $datos = json_decode($json, true);
-        if (!is_array($datos)) {
+
+        try {
+            $datos = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            $this->errorLock = 'JSON inválido: ' . $e->getMessage();
             return $this->lock;
         }
+
+        if (!is_array($datos) || !isset($datos['packages'], $datos['packages-dev'])
+            || !is_array($datos['packages']) || !is_array($datos['packages-dev'])) {
+            $this->errorLock = "estructura inválida: se esperaban las listas 'packages' y 'packages-dev'";
+            return $this->lock;
+        }
+
         foreach (['packages' => false, 'packages-dev' => true] as $clave => $dev) {
-            foreach ($datos[$clave] ?? [] as $paquete) {
-                if (isset($paquete['name'], $paquete['version'])) {
-                    $paquete['dev'] = $dev;
-                    $this->lock[$paquete['name']] = $paquete;
+            foreach ($datos[$clave] as $indice => $paquete) {
+                if (!is_array($paquete) || !isset($paquete['name'], $paquete['version'])
+                    || !is_string($paquete['name']) || !is_string($paquete['version'])) {
+                    $this->errorLock = "entrada no válida en {$clave}[{$indice}]";
+                    continue;
                 }
+                $paquete['dev'] = $dev;
+                $this->lock[$paquete['name']] = $paquete;
             }
         }
         return $this->lock;

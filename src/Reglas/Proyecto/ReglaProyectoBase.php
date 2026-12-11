@@ -3,9 +3,11 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Reglas\ReglaProyecto;
 
 abstract class ReglaProyectoBase implements ReglaProyecto
@@ -24,13 +26,32 @@ abstract class ReglaProyectoBase implements ReglaProyecto
 
     abstract protected function revisar(): void;
 
-    protected function reportar(Severidad $severidad, string $fichero, int $linea, string $descripcion, string $recomendacion, ?string $fragmento = null): void
-    {
+    protected function reportar(
+        Severidad $severidad,
+        string $fichero,
+        int $linea,
+        string $descripcion,
+        string $recomendacion,
+        ?string $fragmento = null,
+        Certeza $certeza = Certeza::POTENCIAL,
+        TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
+    ): void {
         if ($fragmento === null && $linea > 0) {
             $lineas = preg_split('/\R/', $this->proyecto->leer($fichero) ?? '') ?: [];
             $fragmento = trim($lineas[$linea - 1] ?? '');
         }
-        $this->hallazgos[] = new Hallazgo($this->id(), $this->titulo(), $severidad, $fichero, $linea, $descripcion, $recomendacion, (string) $fragmento);
+        $this->hallazgos[] = new Hallazgo(
+            $this->id(),
+            $this->titulo(),
+            $severidad,
+            $fichero,
+            $linea,
+            $descripcion,
+            $recomendacion,
+            (string) $fragmento,
+            $certeza,
+            $tipo,
+        );
     }
 
     /** Línea (1-based) de la primera coincidencia de una expresión regular, o 0. */

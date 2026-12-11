@@ -1,0 +1,6 @@
+{
+  "name": "tests/laravel-pin-route-missing",
+  "require": {
+    "laravel/framework": "^12.0"
+  }
+}

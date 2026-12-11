@@ -27,13 +27,13 @@ final class InclusionDinamica extends ReglaBase
         $ruta = null;
         if ($nodo instanceof Expr\Include_) {
             $ruta = $nodo->expr;
-        } elseif (in_array($this->metodo($nodo), ['render', 'element', 'view', 'make'], true)
+        } elseif (in_array($this->metodo($nodo), ['render', 'element', 'view', 'make', 'settemplate', 'setlayout', 'settemplatepath', 'setlayoutpath'], true)
             && ($nodo instanceof Expr\MethodCall || $this->funcion($nodo) === 'view')) {
             $ruta = $this->arg($nodo, 0);
         } elseif ($this->funcion($nodo) === 'view') {
             $ruta = $this->arg($nodo, 0);
         }
-        if ($ruta !== null && $ctx->nivel($ruta, ['basename']) === Nivel::CONTAMINADO) {
+        if ($ruta !== null && $ctx->nivel($ruta) === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::CRITICA, $nodo,
                 'La ruta del fichero/plantilla que se incluye procede de la petición del usuario.',
                 'Resuelve el nombre contra una lista blanca fija; nunca uses la entrada directamente como ruta.');

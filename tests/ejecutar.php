@@ -12,6 +12,11 @@ require __DIR__ . '/../vendor/autoload.php';
 $fallos = 0;
 $comprobaciones = 0;
 
+require __DIR__ . '/IndiceMetodosTest.php';
+require __DIR__ . '/FlujoTaintTest.php';
+require __DIR__ . '/regresion_taint_operadores.php';
+require __DIR__ . '/InfraestructuraTest.php';
+
 function analizar(string $ruta): array
 {
     $tmp = tempnam(sys_get_temp_dir(), 'scaner');
@@ -75,8 +80,9 @@ function verificar(string $proyecto, array $esperados): void
 verificar('laravel', [
     ['ASIGNACION_MASIVA', 'app/Models/Usuario.php', 6],
     ['SECRETO_EN_CODIGO', 'app/Http/Controllers/InformeController.php'],
-    ['CONFIG_LARAVEL', '.env', 3],
+    ['SSRF', 'app/Http/Controllers/HttpClientController.php'],
     ['CONFIG_LARAVEL', '.env', 4],
+    ['CONFIG_LARAVEL', '.env', 3],
     ['CONFIG_LARAVEL', '.gitignore'],
     ['CONFIG_LARAVEL', 'bootstrap/app.php'],
     ['CONFIG_LARAVEL', 'config/cors.php'],
@@ -97,7 +103,219 @@ verificar('cakephp', [
     ['XSS_SALIDA', 'templates/Users/index.php', 2],
     ['XSS_SALIDA', 'templates/Users/index.php', 4],
     ['XSS_SALIDA', 'templates/Users/index.php', 7],
+    ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
+
+$hallazgosCakeBase = analizar(__DIR__ . '/fixtures/cakephp');
+
+$recomendacionesCake = array_filter(
+    $hallazgosCakeBase,
+    fn ($h) => $h['regla'] === 'CONFIG_CAKEPHP'
+        && in_array($h['tipo'] ?? null, ['recomendacion'], true)
+        && (str_contains($h['descripcion'], 'SecurityHeadersMiddleware')
+            || str_contains($h['descripcion'], 'HttpsEnforcerMiddleware'))
+);
+comprobar(count($recomendacionesCake) >= 2, 'ausencia de cabeceras y HTTPS debe ser recomendación, no vulnerabilidad');
+
+
+$avisoEntidadAbierta = array_filter(
+    $hallazgosCakeBase,
+    fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
+        && $h['fichero'] === 'src/Model/Entity/User.php'
+        && str_contains($h['descripcion'], '$_accessible')
+);
+comprobar(
+    $avisoEntidadAbierta !== []
+        && in_array('media', array_column($avisoEntidadAbierta, 'severidad'), true),
+    '$_accessible = [* => true] aislado debe ser un riesgo de configuración, no una vulnerabilidad alta confirmada'
+);
+
+verificar('cakephp-control', [
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/UsersController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/AppController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UtilitiesController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/RolesController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/UsersController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/ActividadController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/ActividadController.php'],
+    ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
+]);
+$hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
+
+$accesoHeredadoProbable = array_filter($hallazgosControlCake, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_CAKE'
+    && str_contains($h['descripcion'], 'AppController expone una acción pública heredable')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$identidadSobrescritaProbable = array_filter($hallazgosControlCake, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_CAKE'
+    && str_contains($h['descripcion'], 'user_id recibido por POST')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$propietarioCorreccionProbable = array_filter($hallazgosControlCake, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_CAKE'
+    && str_contains($h['descripcion'], 'La acción correct() comprueba')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+comprobar($accesoHeredadoProbable !== [], 'acción heredada destructiva con fallback debe ser probable');
+comprobar($identidadSobrescritaProbable !== [], 'sobrescritura de user_id tras comprobar sesión debe ser probable');
+comprobar($propietarioCorreccionProbable !== [], 'corrección de fichaje con propietario alterable debe ser probable');
+
+
+
+$riesgoEntidadAbierta = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
+        && str_contains($h['descripcion'], '$_accessible')
+        && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+        && ($h['certeza'] ?? null) === 'potencial'
+);
+comprobar($riesgoEntidadAbierta !== [], '$_accessible abierto sin flujo de datos debe clasificarse como riesgo de configuración potencial');
+
+$proyectoTaintCerteza = sys_get_temp_dir() . '/scaner-certeza-' . bin2hex(random_bytes(5));
+mkdir($proyectoTaintCerteza, 0700, true);
+file_put_contents($proyectoTaintCerteza . '/Controller.php', <<<'PHP'
+<?php
+$sql = 'SELECT * FROM users WHERE id=' . $_GET['id'];
+DB::select($sql);
+echo $_GET['q'];
+PHP);
+$hallazgosTaintCerteza = analizar($proyectoTaintCerteza);
+$inyeccionProbable = array_filter(
+    $hallazgosTaintCerteza,
+    fn ($h) => $h['regla'] === 'SQL_INYECCION' && ($h['certeza'] ?? null) === 'probable'
+);
+$xssProbable = array_filter(
+    $hallazgosTaintCerteza,
+    fn ($h) => $h['regla'] === 'XSS_SALIDA' && ($h['certeza'] ?? null) === 'probable'
+);
+comprobar($inyeccionProbable !== [], 'flujo directo de entrada a SQL debe clasificarse como probable');
+comprobar($xssProbable !== [], 'flujo directo de entrada a salida HTML debe clasificarse como probable');
+unlink($proyectoTaintCerteza . '/Controller.php');
+rmdir($proyectoTaintCerteza);
+
+
+$controlSetActive = array_filter($hallazgosControlCake, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE' && str_contains($h['descripcion'], "'setActiveUser'"));
+comprobar($controlSetActive === [], 'una acción allowlist con comprobación explícita de rol no debe generar aviso');
+$avisoRolesSinAutorizacion = array_values(array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'RolesController.php')
+        && str_contains($h['descripcion'], 'adaptador')
+));
+comprobar(
+    $avisoRolesSinAutorizacion !== []
+        && in_array('alta', array_column($avisoRolesSinAutorizacion, 'severidad'), true),
+    'el CRUD de roles sin authorize configurado debe generar un aviso ALTO aunque exista isAuthorized()'
+);
+$avisoAutoedicionRol = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'Admin/UsersController.php')
+        && str_contains($h['descripcion'], 'role_id')
+);
+comprobar(
+    $avisoAutoedicionRol !== []
+        && in_array('alta', array_column($avisoAutoedicionRol, 'severidad'), true),
+    'la autoedición con patchEntity y $_accessible abierto debe detectar escalada de role_id'
+);
+$avisoCorreccionIdor = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'ActividadController.php')
+        && str_contains($h['descripcion'], 'cambiar el propietario')
+);
+comprobar($avisoCorreccionIdor !== [], 'correct() debe detectar que el payload puede cambiar el propietario tras comprobar la propiedad inicial');
+$avisoFichajePublico = array_filter(
+    $hallazgosControlCake,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+        && str_contains($h['fichero'], 'WebController.php')
+        && str_contains($h['descripcion'], 'campos de auditoría')
+);
+comprobar($avisoFichajePublico !== [], 'el fichaje público no debe asignar metadatos de auditoría desde el POST');
+foreach (['getDataFichaje', 'getFichajesContiguos'] as $accionPublica) {
+    $aviso = array_filter(
+        $hallazgosControlCake,
+        fn ($h) => $h['regla'] === 'CONTROL_ACCESO_CAKE'
+            && str_contains($h['descripcion'], "'{$accionPublica}'")
+    );
+    comprobar($aviso !== [], "la acción pública {$accionPublica} debe generar aviso si no comprueba rol o propiedad");
+}
+
+verificar('laravel-control', [
+    ['CONTROL_ACCESO_LARAVEL', 'app/Services/LdapAuthService.php'],
+    ['CONTROL_ACCESO_LARAVEL', 'routes/web.php'],
+    ['CONTROL_ACCESO_LARAVEL', 'app/Http/Controllers/Admin/UsersController.php'],
+    ['CONTROL_ACCESO_LARAVEL', 'database/seeders/DatabaseSeeder.php'],
+]);
+
+$hallazgosControlLaravel = analizar(__DIR__ . '/fixtures/laravel-control');
+$ldapProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'lista fija de usuarios de prueba')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$escaladaProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'asignar el rol administrador')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$seederRiesgo = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'DatabaseSeeder')
+    && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+);
+$loginRecomendacion = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'endpoint de login')
+    && ($h['tipo'] ?? null) === 'recomendacion'
+);
+$pinProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], 'PIN de cuatro cifras')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+comprobar($ldapProbable !== [], 'bypass LDAP con login sin contraseña debe ser probable');
+comprobar($escaladaProbable !== [], 'asignación de rol administrador por responsable debe ser probable');
+comprobar($seederRiesgo !== [], 'credenciales de administrador en seeder deben ser riesgo de configuración');
+comprobar($loginRecomendacion !== [], 'falta de rate limit en login debe ser recomendación');
+comprobar($pinProbable !== [], 'PIN de cuatro cifras sin throttle debe ser probable');
+
+$hallazgosPinRutaRota = analizar(__DIR__ . '/fixtures/laravel-pin-route-missing');
+$avisosPinRutaRota = array_filter(
+    $hallazgosPinRutaRota,
+    fn ($h) => $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+);
+comprobar($avisosPinRutaRota === [], 'una ruta PIN que apunta a un método inexistente no debe generar una vulnerabilidad de fuerza bruta');
+
+
+// Un callback CSRF vacío no omite la protección, aunque el comentario mencione return true.
+$hallazgosCake = analizar(__DIR__ . '/fixtures/cakephp');
+$avisosCsrf = array_filter($hallazgosCake, fn ($h) => str_contains($h['descripcion'], 'skipCheckCallback'));
+comprobar($avisosCsrf === [], 'skipCheckCallback sin retorno verdadero no debe generar aviso');
+
+// Un callback que puede devolver true sí debe generar aviso.
+$proyectoCsrf = sys_get_temp_dir() . '/scaner-csrf-' . bin2hex(random_bytes(5));
+mkdir($proyectoCsrf . '/src/Controller', 0777, true);
+mkdir($proyectoCsrf . '/config', 0777, true);
+file_put_contents($proyectoCsrf . '/config/app.php', '<?php return [];');
+file_put_contents($proyectoCsrf . '/src/Application.php', <<<'PHP'
+<?php
+class Application {
+    public function middleware($queue) {
+        $csrf = new CsrfProtectionMiddleware();
+        $csrf->skipCheckCallback(function ($request) {
+            if ($request->getParam('controller') === 'Api') { return true; }
+        });
+    }
+}
+PHP);
+$hallazgosCsrf = analizar($proyectoCsrf);
+$avisoCsrfReal = array_filter($hallazgosCsrf, fn ($h) => str_contains($h['descripcion'], 'skipCheckCallback'));
+comprobar($avisoCsrfReal !== [], 'skipCheckCallback con return true debe generar aviso');
+$eliminar = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($proyectoCsrf, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+foreach ($eliminar as $elemento) { $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname()); }
+rmdir($proyectoCsrf);
 
 // Plantilla: estas líneas no deben dar hallazgos
 $hallazgos = analizar(__DIR__ . '/fixtures/cakephp');
@@ -105,6 +323,33 @@ foreach ([1, 3, 5, 8, 9, 11] as $linea) {
     $hay = array_filter($hallazgos, fn ($h) => $h['fichero'] === 'templates/Users/index.php' && $h['linea'] === $linea);
     comprobar($hay === [], "templates/Users/index.php:{$linea} debería ser seguro");
 }
+
+comprobar(comprobarIndiceInterprocedimental(), 'el índice interprocedimental propaga parámetros, variables locales y fuentes');
+foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
+    comprobar($correcta, "flujo taint: {$nombre}");
+}
+comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
+comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
+comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
+comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
+comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields literales como restricción de asignación');
+comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
+comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
+comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
+comprobar(comprobarSsrfTiposLocales(), 'SSRF resuelve clientes Guzzle en variables locales y propiedades tipadas');
+comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue argumentos tainted de ejecutables controlados');
+comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded estáticos, defaults y forceFill');
+foreach (comprobarExploradorArchivos() as $nombre => $correcta) {
+    comprobar($correcta, "explorador: {$nombre}");
+}
+
+foreach (['exposición pública truncada' => comprobarExposicionPublicaTruncada()] as $nombre => $correcta) {
+    comprobar($correcta, "infraestructura: {$nombre}");
+}
+foreach (comprobarInfraestructura() as $nombre => $correcta) {
+    comprobar($correcta, "infraestructura: {$nombre}");
+}
+
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));
 exit($fallos === 0 ? 0 : 1);
