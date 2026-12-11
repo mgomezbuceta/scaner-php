@@ -46,6 +46,20 @@ function comprobarInfraestructura(): array
             '$query = $db->execute($sql);',
             Certeza::CONFIRMADA,
         );
+        $mismaAlertaOtraCerteza = new Hallazgo(
+            'SQL_INYECCION',
+            'Inyección SQL',
+            Severidad::ALTA,
+            'src/Controller/UsersController.php',
+            42,
+            'Consulta SQL construida con entrada del usuario',
+            'Usa parámetros enlazados.',
+            '$query = $_GET["q"];',
+            Certeza::PROBABLE,
+        );
+        $resultados['cambiar certeza no altera la huella de baseline'] =
+            $hallazgo->huella() === $mismaAlertaOtraCerteza->huella();
+
         $proyectoInforme = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
         $resultadoInforme = new Resultado($proyectoInforme, [$hallazgo, $confirmado], 1, 0, 0, [], 0.1);
         $jsonInforme = json_decode((new InformeJson())->generar($resultadoInforme), true);
