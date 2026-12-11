@@ -11,7 +11,6 @@ class LdapAuthService
     public function searchDirectory($username)
     {
         $ldap = ldap_connect('ldap.example.test', 389);
-        $filter = "(uid=$username)";
-        return ldap_search($ldap, 'dc=example,dc=test', $filter);
+        return ldap_search($ldap, 'dc=example,dc=test', "(uid=$username)");
     }
 }
