@@ -232,7 +232,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         foreach ($rutas as $ruta) {
             if (!$this->proyecto->existe($ruta)) continue;
             $contenido = $this->proyecto->leer($ruta) ?? '';
-            if (!preg_match('/^(?:APP_KEY|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD)\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
+            if (!preg_match('/^\s*(?:export\s+)?(?:APP_KEY|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD)\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
                 continue;
             }
             $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
