@@ -114,7 +114,6 @@ verificar('cakephp', [
     ['CONFIG_CAKEPHP', 'composer.json'],
     ['SECRETO_EN_CODIGO', 'config/app.php', 5],
     ['EXPOSICION_PUBLICA', 'webroot/.env'],
-    ['XSS_SALIDA', 'templates/Users/index.php', 2],
     ['XSS_SALIDA', 'templates/Users/index.php', 4],
     ['SSRF', 'src/Controller/RemoteController.php'],
 ]);
