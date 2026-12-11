@@ -281,6 +281,40 @@ comprobar($seederRiesgo !== [], 'credenciales de administrador en seeder deben s
 comprobar($loginRecomendacion !== [], 'falta de rate limit en login debe ser recomendación');
 comprobar($pinProbable !== [], 'PIN de cuatro cifras sin throttle debe ser probable');
 
+$ldapInjection = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'ldap_search')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$ldapSinTls = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'puerto 389')
+    && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+);
+$sesionSinRegenerar = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'Auth::login')
+    && ($h['certeza'] ?? null) === 'potencial'
+);
+comprobar($ldapInjection !== [], 'ldap_search con filtro interpolado debe advertir de posible LDAP injection');
+comprobar($ldapSinTls !== [], 'LDAP por puerto 389 sin StartTLS debe advertir como riesgo de configuración');
+comprobar($sesionSinRegenerar !== [], 'Auth::login sin regeneración visible debe advertir como riesgo potencial');
+
+$identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control');
+$bypassCake = array_filter($identidadCake, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'LDAP_BYPASS_USERS')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$envCake = array_filter($identidadCake, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && $h['fichero'] === 'config/.env'
+    && str_contains($h['descripcion'], 'fichero .env')
+);
+comprobar($bypassCake !== [], 'CakePHP con LDAP_BYPASS_USERS y Auth::setUser debe generar aviso');
+comprobar($envCake !== [], 'CakePHP con config/.env sensible debe advertir de posible exposición');
+
+
 $hallazgosPinRutaRota = analizar(__DIR__ . '/fixtures/laravel-pin-route-missing');
 $avisosPinRutaRota = array_filter(
     $hallazgosPinRutaRota,
