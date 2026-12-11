@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Informe;
 
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
 /** Informe legible en terminal, agrupado por severidad y con certeza/tipo explícitos. */
 final class InformeConsola
@@ -75,6 +77,27 @@ final class InformeConsola
             }
             $texto = 'Resumen: ' . implode(' · ', $partes) . sprintf('  (total %d)', count($r->hallazgos));
         }
+        $resumenCerteza = [];
+        foreach (Certeza::cases() as $certeza) {
+            $n = count(array_filter($r->hallazgos, fn (Hallazgo $h) => $h->certeza === $certeza));
+            if ($n > 0) {
+                $resumenCerteza[] = "{$n} {$certeza->value}";
+            }
+        }
+        $resumenTipo = [];
+        foreach (TipoHallazgo::cases() as $tipo) {
+            $n = count(array_filter($r->hallazgos, fn (Hallazgo $h) => $h->tipo === $tipo));
+            if ($n > 0) {
+                $resumenTipo[] = "{$n} {$tipo->value}";
+            }
+        }
+        if ($resumenCerteza !== []) {
+            $texto .= "\nCerteza: " . implode(' · ', $resumenCerteza);
+        }
+        if ($resumenTipo !== []) {
+            $texto .= "\nTipo: " . implode(' · ', $resumenTipo);
+        }
+
         $extra = [];
         if ($r->ocultosPorBaseline > 0) {
             $extra[] = "{$r->ocultosPorBaseline} ocultos por la baseline (--sin-baseline para verlos)";
