@@ -24,7 +24,7 @@ final class InformeJson
         }
         $datos = [
             'herramienta' => 'scaner-php',
-            'version' => \\ScanerPhp\\Aplicacion::VERSION,
+            'version' => \ScanerPhp\Aplicacion::VERSION,
             'fecha' => date(DATE_ATOM),
             'proyecto' => [
                 'ruta' => $r->proyecto->ruta,
