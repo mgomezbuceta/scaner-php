@@ -2,6 +2,10 @@
 declare(strict_types=1);
 
 use ScanerPhp\Nucleo\Baseline;
+use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Informe\InformeConsola;
+use ScanerPhp\Informe\InformeJson;
+use ScanerPhp\Informe\Resultado;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\Proyecto;
@@ -27,6 +31,32 @@ function comprobarInfraestructura(): array
             'Usa parámetros enlazados.',
             '$query = $_GET["q"];'
         );
+
+        $resultados['hallazgo por defecto marcado como potencial'] = $hallazgo->certeza === Certeza::POTENCIAL
+            && $hallazgo->aArray()['certeza'] === 'potencial';
+
+        $confirmado = new Hallazgo(
+            'SQL_INYECCION',
+            'Inyección SQL',
+            Severidad::CRITICA,
+            'src/Controller/UsersController.php',
+            43,
+            'Flujo validado mediante prueba controlada',
+            'Usa parámetros enlazados.',
+            '$query = $db->execute($sql);',
+            Certeza::CONFIRMADA,
+        );
+        $proyectoInforme = new Proyecto($directorio, TipoFramework::DESCONOCIDO, null);
+        $resultadoInforme = new Resultado($proyectoInforme, [$hallazgo, $confirmado], 1, 0, 0, [], 0.1);
+        $jsonInforme = json_decode((new InformeJson())->generar($resultadoInforme), true);
+        $resultados['JSON separa resumen de certeza'] = ($jsonInforme['resumen_certeza']['potencial'] ?? null) === 1
+            && ($jsonInforme['resumen_certeza']['confirmada'] ?? null) === 1
+            && ($jsonInforme['hallazgos'][0]['certeza'] ?? null) === 'potencial'
+            && ($jsonInforme['hallazgos'][1]['certeza'] ?? null) === 'confirmada';
+        $consola = (new InformeConsola(false))->generar($resultadoInforme);
+        $resultados['consola muestra severidad y certeza por separado'] = str_contains($consola, 'Severidad: ALTA')
+            && str_contains($consola, 'Certeza:   POTENCIAL (requiere validación)')
+            && str_contains($consola, 'Certeza:   CONFIRMADA (validada)');
 
         $ruta = $directorio . '/baseline.json';
         $baseline = new Baseline($ruta);

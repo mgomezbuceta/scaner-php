@@ -62,6 +62,24 @@ corregirlo.
 
 Códigos de salida: `0` sin hallazgos ≥ umbral · `1` hay hallazgos ≥ umbral · `2` error.
 
+## Severidad y certeza
+
+La **severidad** expresa el impacto potencial (baja, media, alta o crítica). La **certeza** expresa
+hasta qué punto la evidencia disponible permite sostener el hallazgo. Son dimensiones distintas:
+una alerta crítica puede seguir necesitando validación.
+
+| Certeza | Significado |
+|---|---|
+| `confirmada` | Validada mediante evidencia adicional, por ejemplo una prueba controlada o revisión manual reproducible. |
+| `probable` | El flujo y el contexto apuntan a una vulnerabilidad, pero falta comprobar alguna condición de ejecución. |
+| `potencial` | Patrón o flujo sospechoso detectado estáticamente; requiere revisión del contexto y de la alcanzabilidad. |
+| `endurecimiento` | Recomendación preventiva que no afirma que exista una vulnerabilidad explotable. |
+
+Por seguridad, los hallazgos del análisis estático se clasifican como `potencial` por defecto. El
+escáner no marca una vulnerabilidad como confirmada solo por encontrar una expresión o una ruta
+sospechosa. La certeza se incluye por hallazgo en el JSON (`certeza`) y se resume en
+`resumen_certeza`; la salida de consola muestra severidad y certeza por separado.
+
 ## Falsos positivos: baseline
 
 Para no tocar el proyecto analizado (ni comentarios en el código ni ficheros en su repositorio), los
