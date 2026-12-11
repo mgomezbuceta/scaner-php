@@ -119,7 +119,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         foreach ($coincidencias as $coincidencia) {
             $ruta = $coincidencia[2][0];
             $accion = $coincidencia[4][0];
-            $metodosSensibles = ['correct', 'delete', 'destroy', 'update', 'exportUserPdf'];
+            $metodosSensibles = ['correct', 'correctOwned', 'delete', 'destroy', 'update', 'exportUserPdf'];
             if (!in_array($accion, $metodosSensibles, true)) continue;
             if (!preg_match('/\\{(?:id|userId)\\}/i', $ruta)) continue;
 
