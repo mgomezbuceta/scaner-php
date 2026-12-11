@@ -87,7 +87,9 @@ function comprobarInfraestructura(): array
         $resultados['consola muestra severidad y certeza por separado'] = str_contains($consola, 'Severidad: ALTA')
             && str_contains($consola, 'Certeza:   POTENCIAL (requiere validación)')
             && str_contains($consola, 'Certeza:   CONFIRMADA (validada)')
-            && str_contains($consola, 'Tipo:      riesgo_configuracion');
+            && str_contains($consola, 'Tipo:      riesgo_configuracion')
+            && str_contains($consola, 'Certeza: 2 potencial · 1 confirmada')
+            && str_contains($consola, 'Tipo: 2 vulnerabilidad · 1 riesgo_configuracion');
 
         $ruta = $directorio . '/baseline.json';
         $baseline = new Baseline($ruta);
