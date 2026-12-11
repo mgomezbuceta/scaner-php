@@ -38,32 +38,155 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         ];
         foreach ($candidatos as $fichero) {
             $contenido = $this->proyecto->leer($fichero);
-            if ($contenido === null) continue;
-
-            if (preg_match('/ldap_search\\s*\\([^;]*?(?:\\$[A-Za-z_][A-Za-z0-9_]*\\s*\\.|\\.\\s*\\$[A-Za-z_][A-Za-z0-9_]*|[\'\"][^\'\"]*\\$[A-Za-z_][A-Za-z0-9_]*)/is', $contenido, $m, PREG_OFFSET_CAPTURE)
-                && !preg_match('/ldap_escape\\s*\\([^;]*LDAP_ESCAPE_FILTER/is', $contenido)) {
-                $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
-                $this->reportar(
-                    Severidad::ALTA, $fichero, $linea,
-                    'El filtro de ldap_search parece concatenar una variable sin escapar. Si contiene el nombre de usuario recibido externamente, puede permitir LDAP filter injection.',
-                    'Escapa cada valor dinámico con ldap_escape($valor, \'\', LDAP_ESCAPE_FILTER) antes de construir el filtro LDAP.',
-                    null, Certeza::PROBABLE
-                );
+            if ($contenido === null) {
+                continue;
             }
 
-            $conexionInsegura = preg_match('/ldap_connect\\s*\\([^;]*,\\s*389\\s*\\)/is', $contenido, $m, PREG_OFFSET_CAPTURE)
-                || preg_match('/ldap_connect\\s*\\([^;]*:\\s*389\\b/is', $contenido, $m, PREG_OFFSET_CAPTURE);
-            if ($conexionInsegura && !preg_match('/ldap_start_tls\\s*\\(/i', $contenido)
-                && !preg_match('/ldaps:\\/\\//i', $contenido)) {
-                $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
-                $this->reportar(
-                    Severidad::MEDIA, $fichero, $linea,
-                    'La conexión LDAP parece usar el puerto 389 sin evidencias de StartTLS en el mismo fichero. Las credenciales podrían viajar sin cifrar.',
-                    'Usa LDAPS o negocia StartTLS y valida el certificado del servidor. Confirma también la configuración efectiva del despliegue.',
-                    null, Certeza::POTENCIAL, TipoHallazgo::RIESGO_CONFIGURACION
-                );
+            $this->revisarFiltroLdap($fichero, $contenido);
+            $this->revisarTransporteLdap($fichero, $contenido);
+        }
+    }
+
+    /**
+     * Sigue el tercer argumento de ldap_search() cuando el filtro se construye
+     * previamente en una variable. No basta con buscar ldap_escape() en el
+     * fichero: debe ser el valor escapado el que llegue al filtro.
+     */
+    private function revisarFiltroLdap(string $fichero, string $contenido): void
+    {
+        if (!preg_match_all('/\bldap_search\s*\(\s*[^,]+,\s*[^,]+,\s*(.*?)\)\s*;/is', $contenido, $llamadas, PREG_OFFSET_CAPTURE)) {
+            return;
+        }
+
+        $escapadas = [];
+        if (preg_match_all(
+            '/\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*ldap_escape\s*\(\s*\$([A-Za-z_][A-Za-z0-9_]*)\s*,[^;]*?LDAP_ESCAPE_FILTER\s*\)/is',
+            $contenido,
+            $asignaciones,
+            PREG_SET_ORDER
+        )) {
+            foreach ($asignaciones as $asignacion) {
+                $escapadas[$asignacion[1]] = true;
+                if ($asignacion[1] === $asignacion[2]) {
+                    $escapadas[$asignacion[2]] = true;
+                }
             }
         }
+
+        foreach ($llamadas[1] as $indice => [$argumentoFiltro, $offset]) {
+            $expresion = trim($argumentoFiltro);
+            if (preg_match('/^\$([A-Za-z_][A-Za-z0-9_]*)$/', $expresion, $variableFiltro)) {
+                $nombreFiltro = $variableFiltro[1];
+                if (!preg_match(
+                    '/\$' . preg_quote($nombreFiltro, '/') . '\s*=\s*(.*?);/is',
+                    $contenido,
+                    $asignacionFiltro,
+                    PREG_OFFSET_CAPTURE
+                )) {
+                    continue;
+                }
+                $expresion = trim($asignacionFiltro[1][0]);
+            }
+
+            // ldap_escape() aplicado directamente a todo el argumento sí protege el filtro.
+            if (preg_match('/^\s*ldap_escape\s*\(.*LDAP_ESCAPE_FILTER.*\)\s*$/is', $expresion)) {
+                continue;
+            }
+
+            if (!preg_match_all('/\$([A-Za-z_][A-Za-z0-9_]*)/', $expresion, $variables)) {
+                continue;
+            }
+
+            $dinamicas = array_values(array_unique(array_filter(
+                $variables[1],
+                static fn (string $nombre): bool => $nombre !== 'this'
+            )));
+            if ($dinamicas === []) {
+                continue;
+            }
+
+            $sinEscapar = array_values(array_filter(
+                $dinamicas,
+                static fn (string $nombre): bool => !isset($escapadas[$nombre])
+            ));
+            if ($sinEscapar === []) {
+                continue;
+            }
+
+            $linea = substr_count(substr($contenido, 0, $offset), "\n") + 1;
+            $this->reportar(
+                Severidad::ALTA,
+                $fichero,
+                $linea,
+                'El filtro entregado a ldap_search() incorpora valores dinámicos sin evidencia de ldap_escape(..., LDAP_ESCAPE_FILTER). Si alguno procede de la petición, puede permitir LDAP filter injection.',
+                'Escapa cada valor externo con ldap_escape($valor, \'\', LDAP_ESCAPE_FILTER) y utiliza en el filtro la variable escapada, no la original.',
+                null,
+                Certeza::PROBABLE
+            );
+            break;
+        }
+    }
+
+    /**
+     * Reconoce el puerto 389 tanto literal como obtenido de LDAP_PORT mediante
+     * env()/config(). Si el valor efectivo no se puede determinar, no afirma
+     * que la conexión sea insegura.
+     */
+    private function revisarTransporteLdap(string $fichero, string $contenido): void
+    {
+        $conexion = null;
+        if (preg_match(
+            '/\bldap_connect\s*\(\s*[^,]+,\s*(?:389\b|intval\s*\(\s*\$[A-Za-z_][A-Za-z0-9_]*(?:->\w+)?\s*\)|\$[A-Za-z_][A-Za-z0-9_]*(?:->\w+)?)\s*\)/is',
+            $contenido,
+            $m,
+            PREG_OFFSET_CAPTURE
+        )) {
+            $conexion = $m[0][0];
+            $offset = $m[0][1];
+        } else {
+            return;
+        }
+
+        $puertoInseguro = preg_match('/,\s*389\s*\)/i', $conexion) === 1;
+        $hostLdaps = false;
+        $rutasEnv = $this->proyecto->esCake() ? ['config/.env', '.env'] : ['.env'];
+        foreach ($rutasEnv as $rutaEnv) {
+            $env = $this->leerEnv($rutaEnv);
+            if ($env === null) {
+                continue;
+            }
+            if (isset($env['LDAP_PORT']) && (int) $env['LDAP_PORT']['valor'] === 389) {
+                $puertoInseguro = true;
+            }
+            if (isset($env['LDAP_HOST']) && str_starts_with(strtolower($env['LDAP_HOST']['valor']), 'ldaps://')) {
+                $hostLdaps = true;
+            }
+        }
+
+        if ($this->proyecto->esLaravel()) {
+            $servicios = $this->proyecto->leer('config/services.php') ?? '';
+            if (!$puertoInseguro && preg_match('/[\'"]port[\'"]\s*=>\s*env\s*\(\s*[\'"]LDAP_PORT[\'"]\s*,\s*389\s*\)/i', $servicios)) {
+                $puertoInseguro = true;
+            }
+        }
+
+        if (!$puertoInseguro || $hostLdaps
+            || preg_match('/\bldap_start_tls\s*\(/i', $contenido)
+            || preg_match('/ldaps:\/\//i', $contenido)) {
+            return;
+        }
+
+        $linea = substr_count(substr($contenido, 0, $offset), "\n") + 1;
+        $this->reportar(
+            Severidad::MEDIA,
+            $fichero,
+            $linea,
+            'La conexión LDAP utiliza el puerto 389 según LDAP_PORT/configuración y no se aprecia StartTLS ni LDAPS en el fichero. Las credenciales podrían viajar sin cifrar.',
+            'Usa LDAPS o negocia StartTLS y valida el certificado del servidor. Confirma también la configuración efectiva del despliegue.',
+            null,
+            Certeza::POTENCIAL,
+            TipoHallazgo::RIESGO_CONFIGURACION
+        );
     }
 
     private function revisarBypassCake(): void
@@ -75,8 +198,8 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         $fichero = 'src/Controller/Admin/UsersController.php';
         $contenido = $this->proyecto->leer($fichero) ?? '';
         if (!preg_match('/LDAP_BYPASS_USERS/', $contenido)
-            || !preg_match('/Auth->setUser\\s*\\(/', $contenido)
-            || !preg_match('/Auth->identify\\s*\\(/', $contenido)) {
+            || !preg_match('/Auth->setUser\s*\(/', $contenido)
+            || !preg_match('/Auth->identify\s*\(/', $contenido)) {
             return;
         }
 
@@ -94,10 +217,10 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         if (!$this->proyecto->esLaravel()) return;
         $fichero = 'app/Http/Controllers/Auth/AuthController.php';
         $contenido = $this->proyecto->leer($fichero);
-        if ($contenido === null || !preg_match('/Auth::login\\s*\\(/', $contenido, $m, PREG_OFFSET_CAPTURE)) return;
+        if ($contenido === null || !preg_match('/Auth::login\s*\(/', $contenido, $m, PREG_OFFSET_CAPTURE)) return;
 
-        if (preg_match('/session\\s*\\(\\s*\\)\\s*->\\s*regenerate\\s*\\(/i', $contenido)
-            || preg_match('/->\\s*regenerate\\s*\\(/i', $contenido)) return;
+        if (preg_match('/session\s*\(\s*\)\s*->\s*regenerate\s*\(/i', $contenido)
+            || preg_match('/->\s*regenerate\s*\(/i', $contenido)) return;
 
         $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
         $this->reportar(
@@ -116,7 +239,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         foreach ($rutas as $ruta) {
             if (!$this->proyecto->existe($ruta)) continue;
             $contenido = $this->proyecto->leer($ruta) ?? '';
-            if (!preg_match('/^(?:APP_KEY|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD)\\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
+            if (!preg_match('/^(?:APP_KEY|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD)\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
                 continue;
             }
             $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
