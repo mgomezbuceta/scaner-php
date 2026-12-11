@@ -139,8 +139,10 @@ final class Dependencias extends ReglaProyectoBase
         } else {
             $contexto = stream_context_create(['http' => [
                 'timeout' => 30,
-                'follow_location' => 1,
-                'max_redirects' => 3,
+                // Sin cURL no seguimos redirecciones: el wrapper HTTP no permite
+                // restringir de forma fiable el protocolo de cada salto a HTTPS.
+                'follow_location' => 0,
+                'max_redirects' => 0,
                 'ignore_errors' => true,
                 'header' => "User-Agent: scaner-php\r\n",
             ]]);
