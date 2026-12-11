@@ -135,9 +135,10 @@ $riesgoEntidadAbierta = array_filter(
     $hallazgosControlCake,
     fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
         && str_contains($h['descripcion'], '$_accessible')
-        && ($h['certeza'] ?? null) === 'endurecimiento'
+        && ($h['tipo'] ?? null) === 'riesgo_configuracion'
+        && ($h['certeza'] ?? null) === 'potencial'
 );
-comprobar($riesgoEntidadAbierta !== [], '$_accessible abierto sin flujo de datos debe clasificarse como endurecimiento');
+comprobar($riesgoEntidadAbierta !== [], '$_accessible abierto sin flujo de datos debe clasificarse como riesgo de configuración potencial');
 
 $proyectoTaintCerteza = sys_get_temp_dir() . '/scaner-certeza-' . bin2hex(random_bytes(5));
 mkdir($proyectoTaintCerteza, 0700, true);
