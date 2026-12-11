@@ -37,6 +37,7 @@ scaner analizar /var/www/mi-proyecto
 scaner analizar /var/www/mi-proyecto --minima=alta          # solo ALTA y CRÍTICA
 scaner analizar /var/www/mi-proyecto --formato=json --salida=informe.json
 scaner reglas                                               # lista de reglas
+scaner --version                                            # versión instalada
 ```
 
 El informe de consola agrupa los hallazgos por severidad (de CRÍTICA a BAJA) y, dentro de cada una,
