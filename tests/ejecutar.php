@@ -281,6 +281,32 @@ comprobar($seederRiesgo !== [], 'credenciales de administrador en seeder deben s
 comprobar($loginRecomendacion !== [], 'falta de rate limit en login debe ser recomendación');
 comprobar($pinProbable !== [], 'PIN de cuatro cifras sin throttle debe ser probable');
 
+$idorCorreccion = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/Admin/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'correct'")
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$idorExportacion = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/Admin/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'exportUserPdf'")
+);
+$correccionPropietariaSegura = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], "acción 'correctOwned'")
+);
+$pinAleatorioDebil = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CRIPTOGRAFIA_DEBIL'
+    && $h['fichero'] === 'app/Services/LdapAuthService.php'
+    && str_contains($h['descripcion'], '$pin')
+);
+comprobar($idorCorreccion !== [], 'corrección dentro de middleware de rol sin ownership debe detectar posible IDOR');
+comprobar($idorExportacion !== [], 'exportación por userId sin ownership debe detectar posible IDOR');
+comprobar($correccionPropietariaSegura === [], 'una acción con comprobación explícita de propietario no debe generar IDOR');
+comprobar($pinAleatorioDebil !== [], 'PIN construido con mt_rand mediante .= debe generar aviso criptográfico');
+
+
 $ldapInjection = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'SEGURIDAD_IDENTIDAD'
     && str_contains($h['descripcion'], 'ldap_search')
