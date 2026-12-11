@@ -44,7 +44,7 @@ final class CriptografiaDebil extends ReglaBase
         }
 
         // $token = mt_rand() / uniqid()
-        if ($nodo instanceof Expr\Assign && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)
+        if (($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignOp) && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)
             && preg_match(self::NOMBRES_SENSIBLES, $nodo->var->name) && $this->usaAleatorioDebil($nodo->expr)) {
             $ctx->reportar($this, Severidad::MEDIA, $nodo,
                 "'\${$nodo->var->name}' se genera con un generador no criptográfico (predecible).",
