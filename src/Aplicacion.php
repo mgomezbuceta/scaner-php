@@ -18,7 +18,7 @@ use ScanerPhp\Reglas\Registro;
 
 final class Aplicacion
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '1.0.0';
 
     public const SALIDA_OK = 0;
     public const SALIDA_HALLAZGOS = 1;
