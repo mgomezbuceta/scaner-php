@@ -87,12 +87,15 @@ escáner no marca una vulnerabilidad como confirmada solo por encontrar una expr
 sospechosa. La certeza (`certeza`) y el tipo (`tipo`) se incluyen en cada hallazgo JSON; el resumen
 `resumen_certeza` agrupa por certeza y `resumen_tipo` por categoría. La consola muestra severidad, certeza y tipo por separado.
 
-En las reglas actuales, los flujos directos de entrada no confiable a sinks SQL/XSS y las versiones
-de dependencias afectadas por avisos publicados se marcan como `probable`. Los avisos aislados de
-`$guarded = []` o `$_accessible['*' => true]`, sin un flujo de datos no confiables demostrado,
-se clasifican como `riesgo_configuracion` con certeza `potencial`. Las heurísticas de autorización y
-propiedad de recursos se mantienen como `potencial` hasta contrastarlas con el contexto de ejecución
-y las políticas reales.
+En las reglas actuales, los flujos directos de entrada no confiable a sinks SQL/XSS, las
+versiones de dependencias afectadas por avisos publicados, los bypasses LDAP sin validación de
+contraseña, la asignación de roles privilegiados y la sobrescritura del propietario después de
+comprobar la sesión se marcan como `probable`. Los avisos aislados de `$guarded = []` o
+`$_accessible['*' => true]`, sin un flujo de datos no confiables demostrado, se clasifican como
+`riesgo_configuracion` con certeza `potencial`. La ausencia de limitación de intentos en login se
+presenta como `recomendacion`; las heurísticas de autorización/propiedad que no demuestran un flujo
+directo se mantienen como `potencial` hasta contrastarlas con el contexto de ejecución y las políticas
+reales.
 
 ## Falsos positivos: baseline
 
