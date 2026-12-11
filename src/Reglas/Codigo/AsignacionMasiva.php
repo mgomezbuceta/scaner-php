@@ -126,8 +126,8 @@ final class AsignacionMasiva extends ReglaBase
                 $this,
                 Severidad::MEDIA,
                 $nodo,
-                "->{$metodo}() recibe todos los datos de la petición sin 'fields'; no se ha podido confirmar qué campos permite \\$_accessible.",
-                "Limita los campos con ['fields' => [...]] y revisa $_accessible en la entidad. La llamada aislada no demuestra que un atributo sensible sea asignable.",
+                "->{$metodo}() recibe todos los datos de la petición sin 'fields'; no se ha podido confirmar qué campos permite \$_accessible.",
+                "Limita los campos con ['fields' => [...]] y revisa \$_accessible en la entidad. La llamada aislada no demuestra que un atributo sensible sea asignable.",
                 Certeza::POTENCIAL,
                 TipoHallazgo::RIESGO_CONFIGURACION
             );
