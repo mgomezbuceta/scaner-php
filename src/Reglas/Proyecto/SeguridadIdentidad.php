@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
-use ScanerPhp\Nucleo\\Certeza;
-use ScanerPhp\Nucleo\\Severidad;
-use ScanerPhp\Nucleo\\TipoHallazgo;
+use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
 /**
  * Heurísticas de seguridad de autenticación LDAP y transporte de credenciales.
