@@ -8,6 +8,7 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 
 /**
@@ -85,7 +86,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
                         $linea,
                         "La acción '{$accion}' aparece en Auth::allow() y no se aprecia una comprobación explícita de rol o propiedad en su método. Auth::allow permite acceso sin sesión.",
                         'Retira la acción de la lista pública o añade una autorización servidor-side que compruebe rol y propiedad del recurso. Para acciones de escritura, limita también los métodos HTTP y conserva CSRF.',
-                        "Auth->allow(... {$accion} ...)"
+                        "Auth->allow(... {$accion} ...)",
+                        Certeza::PROBABLE
                     );
                 }
             }
@@ -122,7 +124,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
             $metodo->getStartLine(),
             'AppController expone una acción pública heredable que elimina ficheros/directorios usando una ruta recibida; las rutas fallback pueden convertirla en una acción despachable.',
             'Elimina esta funcionalidad del controlador base, hazla privada/protegida o exige una ruta canónica contenida en un directorio permitido y autorización explícita.',
-            'public function removeDirectory(...)'
+            'public function removeDirectory(...)',
+            Certeza::PROBABLE
         );
         $this->revisarControladoresSinPadre();
     }
@@ -204,7 +207,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
                     $metodo->getStartLine(),
                     'El método comprueba o utiliza la identidad autenticada y después permite que user_id recibido por POST sustituya el identificador empleado para filtrar o modificar datos. Posible IDOR por sobrescritura del usuario objetivo.',
                     'No aceptes user_id del cliente para operaciones propias. Usa el ID de la sesión; si un rol gestor puede elegir usuario, exige autorización explícita antes de aplicar el filtro.',
-                    $metodo->name->toString() . '()'
+                    $metodo->name->toString() . '()',
+                    Certeza::PROBABLE
                 );
             }
         }
@@ -246,7 +250,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
             $metodo->getStartLine(),
             'La acción edit() permite que un usuario modifique su propio registro y pasa el POST completo a patchEntity(). Como User declara $_accessible = [\'*\' => true], el usuario puede incluir role_id y elevar sus privilegios.',
             'No permitas editar role_id desde el formulario de perfil. Usa una allowlist explícita y reserva los cambios de rol para una acción exclusiva de administradores.',
-            'edit(): patchEntity($user, $user_data)'
+            'edit(): patchEntity($user, $user_data)',
+            Certeza::PROBABLE
         );
     }
 
@@ -287,7 +292,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
             $metodo->getStartLine(),
             'La acción correct() comprueba que el fichaje inicial pertenece al usuario autenticado, pero después aplica correcciones POST sin filtrar user_id a una entidad ActividadConsulta con $_accessible = [\'*\' => true]. El cliente puede cambiar el propietario del registro o crear una corrección para otro usuario.',
             'No aceptes user_id ni metadatos de auditoría desde el cliente. Fija user_id al propietario autenticado y construye una allowlist explícita antes de llamar a newEntity()/aplicarCambio().',
-            'correct(): newEntity($correcciones) / aplicarCambio(..., $cambios)'
+            'correct(): newEntity($correcciones) / aplicarCambio(..., $cambios)',
+            Certeza::PROBABLE
         );
     }
 
@@ -342,7 +348,8 @@ final class ControlAccesoCake extends ReglaProyectoBase
             $metodo->getStartLine(),
             'El punto de fichaje público pasa el POST completo a ActividadConsulta, cuya entidad permite asignar cualquier campo. Aunque fija user_id y varios datos operativos, deja campos de auditoría como ' . implode(', ', $camposUsados) . ' bajo control del cliente; pueden ocultarse registros o falsearse su historial.',
             'No pases el POST completo a patchEntity(). Construye un array nuevo solo con los campos operativos permitidos y asigna los metadatos de auditoría exclusivamente en servidor.',
-            'patchEntity($actividadConsulta, $actividad_data)'
+            'patchEntity($actividadConsulta, $actividad_data)',
+            Certeza::PROBABLE
         );
     }
 
