@@ -142,6 +142,27 @@ verificar('cakephp-control', [
 ]);
 $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 
+$accesoHeredadoProbable = array_filter($hallazgosControlCake, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_CAKE'
+    && str_contains($h['descripcion'], 'AppController expone una acción pública heredable')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$identidadSobrescritaProbable = array_filter($hallazgosControlCake, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_CAKE'
+    && str_contains($h['descripcion'], 'user_id recibido por POST')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+$propietarioCorreccionProbable = array_filter($hallazgosControlCake, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_CAKE'
+    && str_contains($h['descripcion'], 'La acción correct() comprueba')
+    && ($h['certeza'] ?? null) === 'probable'
+);
+comprobar($accesoHeredadoProbable !== [], 'acción heredada destructiva con fallback debe ser probable');
+comprobar($identidadSobrescritaProbable !== [], 'sobrescritura de user_id tras comprobar sesión debe ser probable');
+comprobar($propietarioCorreccionProbable !== [], 'corrección de fichaje con propietario alterable debe ser probable');
+
+
+
 $riesgoEntidadAbierta = array_filter(
     $hallazgosControlCake,
     fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
