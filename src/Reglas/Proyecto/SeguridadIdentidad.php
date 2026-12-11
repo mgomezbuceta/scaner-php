@@ -93,7 +93,8 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 continue;
             }
 
-            if (!preg_match_all('/\$([A-Za-z_][A-Za-z0-9_]*)/', $expresion, $variables)) {
+            $expresionSinEscapes = preg_replace('/ldap_escape\s*\([^)]*LDAP_ESCAPE_FILTER[^)]*\)/is', '', $expresion) ?? $expresion;
+            if (!preg_match_all('/\$([A-Za-z_][A-Za-z0-9_]*)/', $expresionSinEscapes, $variables)) {
                 continue;
             }
 
@@ -123,7 +124,6 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 null,
                 Certeza::PROBABLE
             );
-            break;
         }
     }
 
