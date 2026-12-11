@@ -1,11 +1,11 @@
 <?php
 declare(strict_types=1);
 
-namespace ScanerPhp\\Reglas\\Proyecto;
+namespace ScanerPhp\Reglas\Proyecto;
 
-use ScanerPhp\\Nucleo\\Certeza;
-use ScanerPhp\\Nucleo\\Severidad;
-use ScanerPhp\\Nucleo\\TipoHallazgo;
+use ScanerPhp\Nucleo\\Certeza;
+use ScanerPhp\Nucleo\\Severidad;
+use ScanerPhp\Nucleo\\TipoHallazgo;
 
 /**
  * Heurísticas de seguridad de autenticación LDAP y transporte de credenciales.
@@ -40,9 +40,9 @@ final class SeguridadIdentidad extends ReglaProyectoBase
             $contenido = $this->proyecto->leer($fichero);
             if ($contenido === null) continue;
 
-            if (preg_match('/ldap_search\\s*\\([^;]*?(?:\\$[A-Za-z_][A-Za-z0-9_]*\\s*\\.|\\.\\s*\\$[A-Za-z_][A-Za-z0-9_]*)/is', $contenido, $m, PREG_OFFSET_CAPTURE)
+            if (preg_match('/ldap_search\\s*\\([^;]*?(?:\\$[A-Za-z_][A-Za-z0-9_]*\\s*\\.|\\.\\s*\\$[A-Za-z_][A-Za-z0-9_]*|[\'\"][^\'\"]*\\$[A-Za-z_][A-Za-z0-9_]*)/is', $contenido, $m, PREG_OFFSET_CAPTURE)
                 && !preg_match('/ldap_escape\\s*\\([^;]*LDAP_ESCAPE_FILTER/is', $contenido)) {
-                $linea = substr_count(substr($contenido, 0, $m[0][1]), "\\n") + 1;
+                $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
                 $this->reportar(
                     Severidad::ALTA, $fichero, $linea,
                     'El filtro de ldap_search parece concatenar una variable sin escapar. Si contiene el nombre de usuario recibido externamente, puede permitir LDAP filter injection.',
@@ -55,7 +55,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 || preg_match('/ldap_connect\\s*\\([^;]*:\\s*389\\b/is', $contenido, $m, PREG_OFFSET_CAPTURE);
             if ($conexionInsegura && !preg_match('/ldap_start_tls\\s*\\(/i', $contenido)
                 && !preg_match('/ldaps:\\/\\//i', $contenido)) {
-                $linea = substr_count(substr($contenido, 0, $m[0][1]), "\\n") + 1;
+                $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
                 $this->reportar(
                     Severidad::MEDIA, $fichero, $linea,
                     'La conexión LDAP parece usar el puerto 389 sin evidencias de StartTLS en el mismo fichero. Las credenciales podrían viajar sin cifrar.',
@@ -99,7 +99,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         if (preg_match('/session\\s*\\(\\s*\\)\\s*->\\s*regenerate\\s*\\(/i', $contenido)
             || preg_match('/->\\s*regenerate\\s*\\(/i', $contenido)) return;
 
-        $linea = substr_count(substr($contenido, 0, $m[0][1]), "\\n") + 1;
+        $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
         $this->reportar(
             Severidad::MEDIA, $fichero, $linea,
             'Se llama a Auth::login() sin detectar regeneración de la sesión en el controlador. Si ningún middleware posterior la regenera, puede existir riesgo de session fixation.',
@@ -119,7 +119,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
             if (!preg_match('/^(?:APP_KEY|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD)\\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
                 continue;
             }
-            $linea = substr_count(substr($contenido, 0, $m[0][1]), "\\n") + 1;
+            $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
             $this->reportar(
                 Severidad::ALTA, $ruta, $linea,
                 'Se ha encontrado un fichero .env con variables sensibles dentro del árbol del proyecto. Su presencia en una copia distribuida o artefacto publicado puede exponer credenciales.',
