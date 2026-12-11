@@ -12,4 +12,10 @@ class UsersController extends AppController
         $user = $this->Users->patchEntity($user, $user_data);
         $this->Users->save($user);
     }
+    public function ldapLogin()
+    {
+        $bypass = env('LDAP_BYPASS_USERS');
+        $user = $this->Auth->identify();
+        $this->Auth->setUser($user);
+    }
 }
