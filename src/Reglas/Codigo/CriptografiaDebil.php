@@ -13,7 +13,7 @@ final class CriptografiaDebil extends ReglaBase
 {
     private const HASH_DEBIL = ['md5', 'sha1', 'crc32'];
     private const ALEATORIO_DEBIL = ['rand', 'mt_rand', 'uniqid', 'lcg_value', 'str_shuffle', 'array_rand', 'shuffle'];
-    private const NOMBRES_SENSIBLES = '/(token|secret|password|passwd|pass|clave|contrasena|nonce|otp|codigo|code|salt|api_?key|reset|verif)/i';
+    private const NOMBRES_SENSIBLES = '/(token|secret|password|passwd|pass|clave|contrasena|nonce|otp|pin|pincode|codigo|code|salt|api_?key|reset|verif)/i';
 
     public function id(): string
     {
