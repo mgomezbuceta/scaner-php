@@ -113,7 +113,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         }
         if ($rutaControlador === null || $controlador === '') return;
 
-        $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*(["'])([^"']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*(["'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)~i";
+        $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)~i";
         preg_match_all($patron, $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
         foreach ($coincidencias as $coincidencia) {
