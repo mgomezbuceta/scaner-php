@@ -81,7 +81,8 @@ function comprobarInfraestructura(): array
             && ($jsonInforme['resumen_certeza']['confirmada'] ?? null) === 1
             && ($jsonInforme['hallazgos'][0]['certeza'] ?? null) === 'potencial'
             && ($jsonInforme['hallazgos'][1]['certeza'] ?? null) === 'confirmada'
-            && ($jsonInforme['hallazgos'][2]['tipo'] ?? null) === 'riesgo_configuracion';
+            && ($jsonInforme['hallazgos'][2]['tipo'] ?? null) === 'riesgo_configuracion'
+            && ($jsonInforme['resumen_tipo']['riesgo_configuracion'] ?? null) === 1;
         $consola = (new InformeConsola(false))->generar($resultadoInforme);
         $resultados['consola muestra severidad y certeza por separado'] = str_contains($consola, 'Severidad: ALTA')
             && str_contains($consola, 'Certeza:   POTENCIAL (requiere validación)')
