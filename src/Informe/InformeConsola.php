@@ -6,6 +6,7 @@ namespace ScanerPhp\Informe;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
 
+/** Informe legible en terminal, agrupado por severidad y con certeza/tipo explícitos. */
 final class InformeConsola
 {
     public function __construct(private readonly bool $color)
