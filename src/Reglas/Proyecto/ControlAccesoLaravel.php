@@ -8,7 +8,9 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
 /** Heurísticas de autorización, IDOR y autenticación para aplicaciones Laravel. */
 final class ControlAccesoLaravel extends ReglaProyectoBase
@@ -51,7 +53,9 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 'app/Services/LdapAuthService.php',
                 $this->lineaDe($ldap, '/\$testUsers\s*=/i'),
                 'Existe una lista fija de usuarios de prueba que obtiene SUCCESS sin validar contraseña ni limitarse al entorno local; AuthController usa test_mode para iniciar sesión en la cuenta encontrada.',
-                'Elimina el bypass o protégelo con una condición de entorno local no desplegable y exige siempre validar la contraseña antes de Auth::login().'
+                'Elimina el bypass o protégelo con una condición de entorno local no desplegable y exige siempre validar la contraseña antes de Auth::login().',
+                null,
+                Certeza::PROBABLE,
             );
         }
     }
@@ -110,7 +114,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 $this->lineaDe($rutas, '/' . preg_quote($ruta, '/') . '/'),
                 "La ruta pública '{$ruta}' ejecuta una operación autenticada con un PIN de cuatro cifras y no declara limitación de intentos en la ruta.",
                 'Aplica throttle por IP y por identidad/PIN, añade retardos progresivos y monitoriza intentos fallidos. Valora aumentar la entropía del PIN si el modelo de uso lo permite.',
-                trim($m[0][0])
+                trim($m[0][0]),
+                Certeza::PROBABLE,
             );
         }
     }
@@ -130,7 +135,9 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             'app/Http/Controllers/Admin/UsersController.php',
             $metodo->getStartLine(),
             'La acción update acepta role_id y está disponible para admin y responsable, pero no se aprecia una restricción adicional que impida a un responsable asignar el rol administrador.',
-            'Restringe los cambios de role_id al administrador en servidor; no basta con ocultar opciones en el formulario ni con validar que el rol exista.'
+            'Restringe los cambios de role_id al administrador en servidor; no basta con ocultar opciones en el formulario ni con validar que el rol exista.',
+            null,
+            Certeza::PROBABLE,
         );
     }
 
@@ -146,7 +153,10 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 'database/seeders/DatabaseSeeder.php',
                 $this->lineaDe($seeder, '/bcrypt\s*\(/i'),
                 'DatabaseSeeder crea una cuenta administradora con contraseña y PIN literales. Si se ejecuta en producción, las credenciales conocidas permiten acceso privilegiado.',
-                'No siembres credenciales conocidas en producción. Genera credenciales aleatorias de un solo uso y obliga a cambiarlas en el primer acceso.'
+                'No siembres credenciales conocidas en producción. Genera credenciales aleatorias de un solo uso y obliga a cambiarlas en el primer acceso.',
+                null,
+                Certeza::POTENCIAL,
+                TipoHallazgo::RIESGO_CONFIGURACION,
             );
         }
     }
@@ -176,7 +186,9 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 $this->lineaDe($rutas, '/\/admin\/login/'),
                 'El endpoint de login no declara throttle y no se encuentra una política RateLimiter::for en los proveedores revisados; facilita ataques de fuerza bruta contra cuentas locales o LDAP.',
                 'Aplica throttle al login con claves por IP y usuario, límites progresivos y registro/alertas de intentos fallidos.',
-                trim($m[0][0])
+                trim($m[0][0]),
+                Certeza::POTENCIAL,
+                TipoHallazgo::RECOMENDACION,
             );
         }
     }
