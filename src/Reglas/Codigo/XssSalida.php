@@ -46,10 +46,6 @@ final class XssSalida extends ReglaBase
                     'Se imprime sin escapar un dato que procede de la petición del usuario.',
                     $plantilla ? 'Envuélvelo con h().' : 'Escápalo con htmlspecialchars()/e() o devuélvelo a través de una vista que escape.',
                     Certeza::PROBABLE);
-            } elseif ($plantilla && $nivel !== Nivel::SEGURO) {
-                $ctx->reportar($this, Severidad::MEDIA, $nodo,
-                    'La plantilla imprime una variable sin h(). CakePHP no escapa automáticamente.',
-                    'Usa <?= h($variable) ?>; si contiene HTML confiable generado por el servidor, documenta por qué es seguro.');
             }
         }
     }
