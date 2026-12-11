@@ -8,6 +8,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
@@ -194,7 +195,8 @@ final class AsignacionMasiva extends ReglaBase
             if ($nombre === 'guarded' && $prop->default instanceof Expr\Array_ && $prop->default->items === []) {
                 $ctx->reportar($this, Severidad::MEDIA, $propiedad,
                     'El modelo declara $guarded = []: cualquier atributo puede asignarse mediante operaciones de asignación masiva. Por sí solo no confirma una ruta explotable; hay que revisar los datos que llegan a create()/fill()/update().',
-                    'Define $fillable con los campos permitidos o protege los sensibles en $guarded; pasa solo datos validados.');
+                    'Define $fillable con los campos permitidos o protege los sensibles en $guarded; pasa solo datos validados.',
+                    Certeza::ENDURECIMIENTO);
             }
             if ($nombre === '_accessible' && $prop->default instanceof Expr\Array_) {
                 foreach ($prop->default->items as $item) {
@@ -202,7 +204,8 @@ final class AsignacionMasiva extends ReglaBase
                         && $item->value instanceof Expr\ConstFetch && strtolower($item->value->name->toString()) === 'true') {
                         $ctx->reportar($this, Severidad::MEDIA, $propiedad,
                             "La entidad declara \$_accessible = ['*' => true]: permite asignar cualquier campo. Es un riesgo de configuración, no una vulnerabilidad confirmada sin una llamada que mezcle datos no confiables.",
-                            "Pon '*' => false y habilita solo los campos editables; revisa los usos de newEntity()/patchEntity() que reciben datos de la petición.");
+                            "Pon '*' => false y habilita solo los campos editables; revisa los usos de newEntity()/patchEntity() que reciben datos de la petición.",
+                            Certeza::ENDURECIMIENTO);
                     }
                 }
             }
