@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
 final class ConfiguracionCake extends ReglaProyectoBase
 {
@@ -93,12 +95,14 @@ final class ConfiguracionCake extends ReglaProyectoBase
         if (!preg_match('/SecurityHeadersMiddleware/', $contenido)) {
             $this->reportar(Severidad::BAJA, $fichero, $lineaMiddleware,
                 'No se usa SecurityHeadersMiddleware (X-Frame-Options, X-Content-Type-Options, Referrer-Policy...).',
-                'Añádelo o configura esas cabeceras en el servidor web.');
+                'Añádelo o configura esas cabeceras en el servidor web.',
+                null, Certeza::POTENCIAL, TipoHallazgo::RECOMENDACION);
         }
         if (!preg_match('/HttpsEnforcerMiddleware/', $contenido)) {
             $this->reportar(Severidad::BAJA, $fichero, $lineaMiddleware,
                 'No se usa HttpsEnforcerMiddleware (redirección a HTTPS y HSTS).',
-                'Añádelo o fuerza HTTPS/HSTS en el servidor web.');
+                'Añádelo o fuerza HTTPS/HSTS en el servidor web.',
+                null, Certeza::POTENCIAL, TipoHallazgo::RECOMENDACION);
         }
     }
 
