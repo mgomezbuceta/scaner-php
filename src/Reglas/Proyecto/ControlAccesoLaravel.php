@@ -27,6 +27,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $this->bloquesRol = $this->extraerBloquesRol($rutas);
         $this->revisarBypassLdap();
         $this->revisarRutasActividad($rutas);
+        $this->revisarPropiedadActividad($rutas);
         $this->revisarPinesPublicos($rutas);
         $this->revisarAsignacionRol($rutas);
         $this->revisarSeeder();
@@ -85,6 +86,68 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 $descripcion,
                 'Añade middleware/política de rol para vistas globales y comprueba en servidor que el usuario autenticado puede consultar el user_id solicitado. No confíes en ocultar filtros en la interfaz.',
                 trim($lineaCompleta)
+            );
+        }
+    }
+
+    /**
+     * El middleware de rol no sustituye al control de propiedad del recurso.
+     * En particular, una ruta admin/responsable puede seguir siendo IDOR si
+     * el controlador acepta un identificador ajeno sin aplicar una policy.
+     */
+    private function revisarPropiedadActividad(string $rutas): void
+    {
+        $candidatos = [
+            'app/Http/Controllers/Admin/ActividadController.php',
+            'app/Http/Controllers/ActividadController.php',
+        ];
+        $rutaControlador = null;
+        $controlador = '';
+        foreach ($candidatos as $candidato) {
+            $contenido = $this->proyecto->leer($candidato);
+            if ($contenido !== null) {
+                $rutaControlador = $candidato;
+                $controlador = $contenido;
+                break;
+            }
+        }
+        if ($rutaControlador === null || $controlador === '') return;
+
+        $patron = '/Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\'"])([^\\'"]+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\'"])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)/i';
+        preg_match_all($patron, $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+
+        foreach ($coincidencias as $coincidencia) {
+            $ruta = $coincidencia[2][0];
+            $accion = $coincidencia[4][0];
+            $metodosSensibles = ['correct', 'delete', 'destroy', 'update', 'exportUserPdf'];
+            if (!in_array($accion, $metodosSensibles, true)) continue;
+            if (!preg_match('/\\{(?:id|userId)\\}/i', $ruta)) continue;
+
+            $metodo = $this->buscarMetodo($controlador, $accion);
+            if ($metodo === null || $metodo->stmts === null) continue;
+            $texto = $this->textoMetodo($controlador, $metodo);
+
+            // Aceptar controles explícitos de propietario o policies/gates.
+            $compruebaPropietario =
+                preg_match('/(?:user_id|owner_id|created_by|userId)\\s*(?:===?|!==?)\\s*(?:auth\\(\\)->user\\(\\)->id|auth\\(\\)->id\\(\\)|Auth::id\\(\\)|\\$request->user\\(\\)->id)/i', $texto)
+                || preg_match('/(?:where|whereHas)\\s*\\([^;]*(?:user_id|owner_id|created_by)[^;]*(?:auth\\(\\)->id\\(\\)|Auth::id\\(\\)|request\\(\\)->user\\(\\)->id)/is', $texto)
+                || preg_match('/(?:authorize|Gate::authorize|can)\\s*\\(/i', $texto);
+
+            if ($compruebaPropietario) continue;
+
+            $severidad = in_array($accion, ['correct', 'delete', 'destroy', 'update'], true)
+                ? Severidad::ALTA : Severidad::MEDIA;
+            $certeza = in_array($accion, ['correct', 'delete', 'destroy', 'update'], true)
+                ? Certeza::PROBABLE : Certeza::POTENCIAL;
+
+            $this->reportar(
+                $severidad,
+                $rutaControlador,
+                $metodo->getStartLine(),
+                "La acción '{$accion}' recibe un identificador desde la ruta '{$ruta}', pero no se aprecia una comprobación de propiedad del registro ni una policy. El middleware de rol limita quién entra, pero no demuestra que el registro pertenezca al ámbito permitido. Posible IDOR.",
+                'Comprueba en el servidor que el registro pertenece al usuario/ámbito autorizado, o aplica una Policy/Gate que incluya esa validación. No confíes únicamente en middleware de rol.',
+                null,
+                $certeza,
             );
         }
     }
