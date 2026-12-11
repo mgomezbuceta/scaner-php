@@ -80,6 +80,12 @@ escáner no marca una vulnerabilidad como confirmada solo por encontrar una expr
 sospechosa. La certeza se incluye por hallazgo en el JSON (`certeza`) y se resume en
 `resumen_certeza`; la salida de consola muestra severidad y certeza por separado.
 
+En las reglas actuales, los flujos directos de entrada no confiable a sinks SQL/XSS y las versiones
+de dependencias afectadas por avisos publicados se marcan como `probable`. Los avisos aislados de
+`$guarded = []` o `$_accessible['*' => true]`, sin un flujo de datos no confiables demostrado,
+se clasifican como `endurecimiento`. Las heurísticas de autorización y propiedad de recursos se
+mantienen como `potencial` hasta contrastarlas con el contexto de ejecución y las políticas reales.
+
 ## Falsos positivos: baseline
 
 Para no tocar el proyecto analizado (ni comentarios en el código ni ficheros en su repositorio), los
