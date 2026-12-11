@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Reglas\Proyecto;
 
 use Composer\Semver\Semver;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 
 /** Vulnerabilidades conocidas en composer.lock, consultando la API de avisos de Packagist. */
@@ -87,7 +88,7 @@ final class Dependencias extends ReglaProyectoBase
                 sprintf('%s %s%s: %s [%s] %s', $paquete['name'], $version, $paquete['dev'] ? ' (require-dev)' : '',
                     $aviso['title'] ?? 'vulnerabilidad', $identificador, $aviso['link'] ?? ''),
                 "Actualiza {$paquete['name']} a una versión no afectada (afectadas: {$restriccion}). Ejecuta composer update {$paquete['name']} y revisa composer audit.",
-                $paquete['name'] . ' ' . $version);
+                $paquete['name'] . ' ' . $version, Certeza::PROBABLE);
         }
     }
 
