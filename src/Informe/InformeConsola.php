@@ -6,7 +6,6 @@ namespace ScanerPhp\Informe;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
 
-/** Informe legible en terminal, agrupado por severidad (de mayor a menor) y por fichero. */
 final class InformeConsola
 {
     public function __construct(private readonly bool $color)
@@ -17,7 +16,7 @@ final class InformeConsola
     {
         $p = $r->proyecto;
         $salida = [];
-        $salida[] = $this->estilo('scaner-php ' . \ScanerPhp\Aplicacion::VERSION, '1');
+        $salida[] = $this->estilo('scaner-php ' . \\ScanerPhp\\Aplicacion::VERSION, '1');
         $salida[] = sprintf('Proyecto:  %s', $p->ruta);
         $salida[] = sprintf('Framework: %s %s', $p->framework->value, $p->versionFramework ?? '(versión no detectada)');
         $salida[] = sprintf('Ficheros PHP analizados: %d  ·  %.1f s', $r->ficherosAnalizados, $r->segundos);
@@ -48,6 +47,8 @@ final class InformeConsola
                 if ($h->fragmento !== '') {
                     $salida[] = '      ' . $this->estilo($h->fragmento, '2');
                 }
+                $salida[] = '      Severidad: ' . $h->severidad->etiqueta();
+                $salida[] = '      Certeza:   ' . $h->certeza->etiqueta();
                 $salida[] = '      ' . $h->descripcion;
                 $salida[] = '      ' . $this->estilo('→ ' . $h->recomendacion, '32');
             }
