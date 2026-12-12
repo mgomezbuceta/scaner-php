@@ -7,6 +7,8 @@ use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\TipoHallazgo;
+use ScanerPhp\Nucleo\SanitizadorSalida;
+use ScanerPhp\Nucleo\Seguimiento;
 
 /** Informe legible en terminal, agrupado por severidad y con certeza/tipo explícitos. */
 final class InformeConsola
@@ -20,11 +22,12 @@ final class InformeConsola
         $p = $r->proyecto;
         $salida = [];
         $salida[] = $this->estilo('scaner-php ' . \ScanerPhp\Aplicacion::VERSION, '1');
-        $salida[] = sprintf('Proyecto:  %s', $p->ruta);
-        $salida[] = sprintf('Framework: %s %s', $p->framework->value, $p->versionFramework ?? '(versión no detectada)');
+        $salida[] = 'Proyecto:  análisis local';
+        $salida[] = sprintf('Framework: %s %s', $p->framework->value, $p->versionFramework === null ? '(versión no detectada)' : SanitizadorSalida::texto($p->versionFramework));
         $salida[] = sprintf('Ficheros PHP analizados: %d  ·  %.1f s', $r->ficherosAnalizados, $r->segundos);
+        if (!$r->auditoriaCompleta) $salida[] = $this->estilo('⚠ Auditoría parcial: los hallazgos ausentes no se marcarán como corregidos.', '33');
         foreach ($r->avisos as $aviso) {
-            $salida[] = $this->estilo('⚠ ' . $aviso, '33');
+            $salida[] = $this->estilo('⚠ ' . SanitizadorSalida::texto($aviso), '33');
         }
         $salida[] = '';
 
@@ -42,19 +45,26 @@ final class InformeConsola
             foreach ($hallazgos as $h) {
                 if ($h->regla !== $reglaAnterior) {
                     $salida[] = '';
-                    $salida[] = $this->estilo("  [{$h->regla}] {$h->titulo}", '1');
+                    $salida[] = $this->estilo('  [' . SanitizadorSalida::texto($h->regla) . '] ' . SanitizadorSalida::texto($h->titulo), '1');
                     $reglaAnterior = $h->regla;
                 }
-                $ubicacion = $h->linea > 0 ? "{$h->fichero}:{$h->linea}" : $h->fichero;
+                $ficheroSeguro = $h->ficheroInforme();
+                $ubicacion = $h->linea > 0 ? "{$ficheroSeguro}:{$h->linea}" : $ficheroSeguro;
                 $salida[] = '  ' . $this->estilo('● ', $this->colorDe($h->severidad)) . $this->estilo($ubicacion, '36');
-                if ($h->fragmento !== '') {
-                    $salida[] = '      ' . $this->estilo($h->fragmento, '2');
-                }
                 $salida[] = '      Severidad: ' . $h->severidad->etiqueta();
                 $salida[] = '      Certeza:   ' . $h->certeza->etiqueta();
                 $salida[] = '      Tipo:      ' . $h->tipo->value;
-                $salida[] = '      ' . $h->descripcion;
-                $salida[] = '      ' . $this->estilo('→ ' . $h->recomendacion, '32');
+                $id = Seguimiento::idHallazgo($h);
+                $registro = $r->seguimiento[$id] ?? null;
+                if (is_array($registro)) {
+                    $salida[] = '      ID:        ' . $id;
+                    $salida[] = '      Estado:    ' . ($registro['estado'] ?? 'abierto');
+                    if (!empty($registro['responsable'])) $salida[] = '      Responsable: ' . SanitizadorSalida::texto((string) $registro['responsable']);
+                }
+                $salida[] = '      Escenario:  ' . SanitizadorSalida::texto($h->descripcion);
+                $salida[] = '      Impacto:    ' . SanitizadorSalida::texto($h->impacto !== '' ? $h->impacto : $h->impactoInforme());
+                $salida[] = '      Validación: ' . SanitizadorSalida::texto($h->validacion !== '' ? $h->validacion : $h->validacionInforme());
+                $salida[] = '      ' . $this->estilo('Solución: ' . SanitizadorSalida::texto($h->recomendacion), '32');
             }
             $salida[] = '';
         }
@@ -96,6 +106,14 @@ final class InformeConsola
         }
         if ($resumenTipo !== []) {
             $texto .= "\nTipo: " . implode(' · ', $resumenTipo);
+        }
+        if ($r->seguimiento !== []) {
+            $estados = array_count_values(array_column($r->seguimiento, 'estado'));
+            $partesEstados = [];
+            foreach (['abierto', 'en_curso', 'reabierto', 'corregido', 'aceptado'] as $estado) {
+                if (($estados[$estado] ?? 0) > 0) $partesEstados[] = $estados[$estado] . ' ' . $estado;
+            }
+            if ($partesEstados !== []) $texto .= "\nSeguimiento: " . implode(' · ', $partesEstados);
         }
 
         $extra = [];

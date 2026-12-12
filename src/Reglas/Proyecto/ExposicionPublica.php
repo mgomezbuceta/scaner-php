@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace ScanerPhp\Reglas\Proyecto;
 
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
 /** Ficheros sensibles dentro del directorio público (public/ en Laravel, webroot/ en CakePHP). */
 final class ExposicionPublica extends ReglaProyectoBase
@@ -45,9 +47,11 @@ final class ExposicionPublica extends ReglaProyectoBase
         }
         $raiz = $this->proyecto->rutaAbsoluta($publico);
         $truncado = false;
+        $enlaces = [];
         $filtro = new \RecursiveCallbackFilterIterator(
             new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS),
-            static function (\SplFileInfo $actual) use (&$truncado, $raiz): bool {
+            static function (\SplFileInfo $actual) use (&$truncado, &$enlaces, $raiz): bool {
+                if ($actual->isLink()) $enlaces[] = $actual->getPathname();
                 $relativa = substr($actual->getPathname(), strlen($raiz));
                 if (substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relativa), '/') > 32) {
                     $truncado = true;
@@ -82,6 +86,18 @@ final class ExposicionPublica extends ReglaProyectoBase
                     continue 2;
                 }
             }
+        }
+        if ($enlaces !== []) {
+            $this->reportar(
+                Severidad::MEDIA,
+                $publico,
+                0,
+                sprintf('Se han encontrado %d enlaces simbólicos dentro de %s/. Pueden apuntar a ficheros externos que el servidor web llegue a servir si sigue enlaces.', count($enlaces), $publico),
+                'Elimina los enlaces simbólicos del directorio público o verifica explícitamente su destino y la configuración del servidor web.',
+                '',
+                Certeza::POTENCIAL,
+                TipoHallazgo::RIESGO_CONFIGURACION
+            );
         }
         if ($truncado) {
             $this->reportar(Severidad::MEDIA, $publico, 0,

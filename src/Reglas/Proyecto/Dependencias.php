@@ -12,6 +12,7 @@ final class Dependencias extends ReglaProyectoBase
 {
     private const API = 'https://packagist.org/api/security-advisories/';
     private const LOTE = 40;
+    private const MAX_RESPUESTA = 5242880;
 
     /** @var list<string> */
     public array $avisos = [];
@@ -44,7 +45,7 @@ final class Dependencias extends ReglaProyectoBase
             return;
         }
         if (!$this->conRed) {
-            $this->avisos[] = 'Comprobación de dependencias desactivada (--sin-red).';
+            $this->avisos[] = 'Comprobación de dependencias desactivada; usa --con-red para consultar Packagist.';
             return;
         }
         foreach (array_chunk(array_keys($paquetes), self::LOTE) as $lote) {
@@ -110,6 +111,12 @@ final class Dependencias extends ReglaProyectoBase
      */
     private function consultar(array $nombres): ?array
     {
+        // Solo se envían identificadores con el formato válido de nombre Composer.
+        foreach ($nombres as $nombre) {
+            if (!preg_match('#^[a-z0-9_.-]+/[a-z0-9_.-]+$#D', $nombre)) {
+                return null;
+            }
+        }
         $url = self::API . '?' . implode('&', array_map(fn ($n) => 'packages[]=' . rawurlencode($n), $nombres));
         $cuerpo = null;
         if (function_exists('curl_init')) {
@@ -117,41 +124,58 @@ final class Dependencias extends ReglaProyectoBase
             if ($curl === false) {
                 return null;
             }
+            $buffer = '';
             try {
                 if (!curl_setopt_array($curl, [
-                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_RETURNTRANSFER => false,
                     CURLOPT_CONNECTTIMEOUT => 10,
                     CURLOPT_TIMEOUT => 30,
-                    CURLOPT_FOLLOWLOCATION => true,
-                    CURLOPT_MAXREDIRS => 3,
+                    // No se siguen redirecciones para no reenviar metadatos a otro host.
+                    CURLOPT_FOLLOWLOCATION => false,
                     CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-                    CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+                    CURLOPT_WRITEFUNCTION => static function ($recurso, string $trozo) use (&$buffer): int {
+                        if (strlen($buffer) + strlen($trozo) > self::MAX_RESPUESTA) {
+                            return 0;
+                        }
+                        $buffer .= $trozo;
+                        return strlen($trozo);
+                    },
                     CURLOPT_USERAGENT => 'scaner-php (+https://github.com/mgomezbuceta/scaner-php)',
                 ])) {
                     return null;
                 }
                 $resultado = curl_exec($curl);
                 $codigo = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-                $cuerpo = ($resultado !== false && $codigo === 200) ? (string) $resultado : null;
+                $cuerpo = ($resultado !== false && $codigo === 200) ? $buffer : null;
             } finally {
                 curl_close($curl);
             }
         } else {
             $contexto = stream_context_create(['http' => [
                 'timeout' => 30,
-                // Sin cURL no seguimos redirecciones: el wrapper HTTP no permite
-                // restringir de forma fiable el protocolo de cada salto a HTTPS.
                 'follow_location' => 0,
                 'max_redirects' => 0,
                 'ignore_errors' => true,
                 'header' => "User-Agent: scaner-php\r\n",
             ]]);
-            $resultado = @file_get_contents($url, false, $contexto);
-            $estados = array_values(array_filter($http_response_header ?? [], fn ($linea) => preg_match('/^HTTP\\/\\S+\\s+\\d{3}/', $linea)));
-            $estadoFinal = $estados === [] ? null : end($estados);
-            $cuerpo = ($resultado !== false && is_string($estadoFinal) && preg_match('/^HTTP\\/\\S+\\s+200(?:\\s|$)/', $estadoFinal))
-                ? $resultado
-                : null;
+            $flujo = @fopen($url, 'rb', false, $contexto);
+            if ($flujo !== false) {
+                try {
+                    $meta = stream_get_meta_data($flujo);
+                    $estados = array_values(array_filter(
+                        $meta['wrapper_data'] ?? [],
+                        fn ($linea) => is_string($linea) && preg_match('/^HTTP\/\S+\s+\d{3}/', $linea)
+                    ));
+                    $estadoFinal = $estados === [] ? null : end($estados);
+                    $resultado = stream_get_contents($flujo, self::MAX_RESPUESTA + 1);
+                    $cuerpo = ($resultado !== false && strlen($resultado) <= self::MAX_RESPUESTA
+                        && is_string($estadoFinal) && preg_match('/^HTTP\/\S+\s+200(?:\s|$)/', $estadoFinal))
+                        ? $resultado
+                        : null;
+                } finally {
+                    fclose($flujo);
+                }
+            }
         }
         if ($cuerpo === null) {
             return null;
@@ -159,4 +183,5 @@ final class Dependencias extends ReglaProyectoBase
         $datos = json_decode($cuerpo, true);
         return is_array($datos['advisories'] ?? null) ? $datos['advisories'] : null;
     }
+
 }

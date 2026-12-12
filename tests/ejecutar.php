@@ -453,6 +453,13 @@ foreach (['exposición pública truncada' => comprobarExposicionPublicaTruncada(
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
 }
+foreach (comprobarSeguimientoPersistente() as $nombre => $correcta) {
+    comprobar($correcta, "seguimiento: {$nombre}");
+}
+foreach (comprobarAislamientoProyecto() as $nombre => $correcta) {
+    comprobar($correcta, "aislamiento: {$nombre}");
+}
+comprobar(comprobarEnlacesDirectorioPublico(), 'exposición pública: detecta enlaces simbólicos');
 
 
 fwrite(STDOUT, sprintf("\n%d comprobaciones, %d fallos\n", $comprobaciones, $fallos));

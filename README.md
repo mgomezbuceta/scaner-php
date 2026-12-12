@@ -14,7 +14,7 @@ dependencias con vulnerabilidades conocidas (API de avisos de Packagist, la mism
 
 - PHP 8.3 o superior
 - Composer
-- Acceso a Internet para la comprobación de dependencias (se desactiva con `--sin-red`)
+- Acceso a Internet solo si se habilita expresamente la comprobación remota de dependencias con `--con-red` (por defecto, el análisis no realiza conexiones externas).
 
 ## Instalación
 
@@ -41,8 +41,9 @@ scaner --version                                            # versión instalada
 ```
 
 El informe de consola agrupa los hallazgos por severidad (de CRÍTICA a BAJA) y, dentro de cada una,
-por regla. Para cada hallazgo muestra el fichero y la línea, el código afectado, qué ocurre y cómo
-corregirlo.
+por regla. Para cada hallazgo muestra el identificador estable, el fichero y la línea, qué ocurre, su severidad,
+certeza, estado de seguimiento y la recomendación de corrección. Por defecto no reproduce líneas de
+código ni nombres ni rutas absolutas del proyecto.
 
 ### Opciones
 
@@ -52,13 +53,14 @@ corregirlo.
 | `--salida=FICHERO` | Guarda el informe en un fichero |
 | `--minima=SEVERIDAD` | Oculta los hallazgos por debajo de esta severidad (`baja`, `media`, `alta`, `critica`) |
 | `--umbral=SEVERIDAD` | Devuelve el código 1 si hay hallazgos de esta severidad o mayor (por defecto: `alta`) |
-| `--generar-baseline` | Acepta los hallazgos actuales y deja de mostrarlos |
-| `--sin-baseline` | Muestra también los hallazgos aceptados |
+| `--generar-baseline` | Silencia los hallazgos actuales en los informes, sin aceptarlos en el seguimiento |
+| `--sin-baseline` | Muestra también los hallazgos silenciados por la baseline |
 | `--baseline=FICHERO` | Ruta alternativa de la baseline |
 | `--reglas=ID,ID` / `--omitir-reglas=ID,ID` | Ejecuta u omite reglas concretas |
 | `--excluir=dir,dir` | Directorios adicionales que excluir |
 | `--incluir-tests` | Analiza también `tests/` |
-| `--sin-red` | No consulta las vulnerabilidades de dependencias |
+| `--con-red` | Consulta Packagist para comprobar dependencias; envía los nombres de paquetes de `composer.lock` (opt-in) |
+| `--sin-red` | Desactiva la consulta de red (comportamiento por defecto) |
 | `--sin-color` | Salida sin colores |
 
 Códigos de salida: `0` sin hallazgos ≥ umbral · `1` hay hallazgos ≥ umbral · `2` error.
@@ -100,17 +102,69 @@ reales.
 
 ## Falsos positivos: baseline
 
-Para no tocar el proyecto analizado (ni comentarios en el código ni ficheros en su repositorio), los
-hallazgos aceptados se guardan **fuera del proyecto**, en
+Para no tocar el proyecto analizado (ni comentarios en el código ni ficheros en su repositorio), la
+baseline guarda fuera del proyecto las huellas de los hallazgos que se quieren silenciar, en
 `~/.config/scaner-php/baselines/<proyecto>-<hash>.json`:
 
 ```bash
-scaner analizar /var/www/mi-proyecto --generar-baseline   # acepta lo actual
+scaner analizar /var/www/mi-proyecto --generar-baseline   # silencia lo actual en los informes
 scaner analizar /var/www/mi-proyecto                      # a partir de ahora, solo lo nuevo
 ```
 
 La huella de cada hallazgo no depende del número de línea, así que mover código no lo hace reaparecer.
-Si cambia la línea afectada, sí vuelve a mostrarse.
+Si cambia el fragmento afectado, puede volver a mostrarse. La baseline solo silencia los hallazgos: no cambia su estado en el seguimiento persistente. Para aceptar formalmente un riesgo, cambia su estado a `aceptado` con `scaner seguimiento`.
+
+## Seguimiento persistente de hallazgos
+
+Cada auditoría registra los hallazgos fuera del proyecto, en
+`$XDG_STATE_HOME/scaner-php/seguimiento/<id-proyecto>.json` (por defecto,
+`~/.local/state/scaner-php/seguimiento/`). El directorio se crea con permisos `0700` y los
+ficheros de datos/bloqueo con `0600`. El registro conserva un ID estable, el estado, el responsable,
+las fechas, el historial de cambios, el impacto potencial y cómo validar la corrección.
+
+Estados disponibles:
+
+| Estado | Significado |
+|---|---|
+| `abierto` | Detectado y pendiente de tratamiento |
+| `en_curso` | En proceso de corrección |
+| `corregido` | Ausente en una auditoría completa del mismo alcance |
+| `aceptado` | Riesgo aceptado explícitamente |
+| `reabierto` | Había sido corregido y vuelve a detectarse |
+
+Comandos:
+
+```bash
+scaner analizar /var/www/mi-proyecto
+scaner seguimiento /var/www/mi-proyecto
+scaner seguimiento /var/www/mi-proyecto --id=ID  # muestra el historial
+scaner seguimiento /var/www/mi-proyecto --id=ID --estado=en_curso --responsable="Equipo backend" --nota="En revisión"
+scaner seguimiento /var/www/mi-proyecto --id=ID --estado=corregido --nota="Validado en producción"
+```
+
+Los estados manuales y sus notas quedan registrados en el historial. Un hallazgo marcado como
+corregido que vuelve a aparecer pasa a `reabierto`; un riesgo aceptado permanece aceptado hasta
+que se cambie expresamente su estado.
+
+La ausencia de un hallazgo solo permite marcarlo como corregido cuando se ejecuta una auditoría
+completa con el mismo alcance que la última auditoría completa. Los análisis con reglas filtradas,
+exclusiones, comprobación de dependencias desactivada, errores de análisis o recorrido truncado no
+cierran hallazgos. Para que el análisis pueda considerarse completo debe habilitarse `--con-red`; el envío de nombres de paquetes es explícito. El filtro `--minima` y la baseline no impiden que el registro recoja los hallazgos.
+
+## Privacidad de informes
+
+- Los informes no incluyen fragmentos literales del código fuente ni rutas absolutas del proyecto.
+- Se sanea el texto exportado para retirar controles de terminal y patrones habituales de credenciales.
+- Los informes guardados con `--salida` se publican de forma atómica y con permisos `0600`.
+- El JSON sustituye secuencias UTF-8 inválidas para evitar que un hallazgo impida generar el informe.
+
+El saneamiento es una defensa adicional, no una garantía de que cualquier secreto imaginable pueda
+reconocerse. Por eso se evita exportar el código fuente y se recomienda proteger también el directorio
+donde se guarden los informes.
+
+La consulta de vulnerabilidades de dependencias está desactivada por defecto. Solo con `--con-red` se
+contacta con Packagist, enviando los nombres de paquetes de `composer.lock` (nunca el código fuente ni
+las credenciales). Si no quieres revelar siquiera esos metadatos, no actives esa opción.
 
 ## Reglas
 

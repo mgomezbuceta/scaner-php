@@ -41,7 +41,7 @@ jobs:
         run: composer audit --locked --no-interaction
 
       - name: CLI version smoke test
-        run: php bin/scaner --version | grep -Fx 'scaner-php 1.0.0'
+        run: php bin/scaner --version | grep -Fx 'scaner-php 1.1.0'
 
       - name: Lint PHP source and tests
         run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l

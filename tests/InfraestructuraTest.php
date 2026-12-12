@@ -83,6 +83,13 @@ function comprobarInfraestructura(): array
             && ($jsonInforme['hallazgos'][1]['certeza'] ?? null) === 'confirmada'
             && ($jsonInforme['hallazgos'][2]['tipo'] ?? null) === 'riesgo_configuracion'
             && ($jsonInforme['resumen_tipo']['riesgo_configuracion'] ?? null) === 1;
+
+        $hallazgoRutaAbsoluta = new Hallazgo(
+            'PRUEBA_RUTA', 'Ruta absoluta', Severidad::BAJA, $directorio . '/secreto.php', 1,
+            'Prueba de privacidad', 'No exportar rutas absolutas.'
+        );
+        $resultados['hallazgo no exporta rutas absolutas'] =
+            $hallazgoRutaAbsoluta->aArray()['fichero'] === '[ruta omitida]';
         $consola = (new InformeConsola(false))->generar($resultadoInforme);
         $resultados['consola muestra severidad y certeza por separado'] = str_contains($consola, 'Severidad: ALTA')
             && str_contains($consola, 'Certeza:   POTENCIAL (requiere validación)')
@@ -96,6 +103,8 @@ function comprobarInfraestructura(): array
         $baseline->guardar([$hallazgo], $directorio);
         $recargada = new Baseline($ruta);
         $resultados['guardar y recargar baseline'] = $recargada->contiene($hallazgo);
+        $resultados['baseline con permisos 0600'] = (fileperms($ruta) & 0777) === 0600;
+        $resultados['baseline no almacena ruta absoluta'] = !str_contains((string) file_get_contents($ruta), $directorio);
 
         file_put_contents($ruta, '{"huellas": [');
         try {
@@ -146,6 +155,10 @@ function comprobarInfraestructura(): array
         $resultados['rechazar opciones baseline incompatibles'] = $app->ejecutar([
             'scaner', 'analizar', __DIR__ . '/fixtures/cakephp',
             '--generar-baseline', '--sin-baseline',
+        ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
+
+        $resultados['rechazar opciones de red incompatibles'] = $app->ejecutar([
+            'scaner', 'analizar', __DIR__ . '/fixtures/cakephp', '--con-red', '--sin-red',
         ]) === ScanerPhp\Aplicacion::SALIDA_ERROR;
 
         $resultados['rechazar varias rutas posicionales'] = $app->ejecutar([
@@ -283,5 +296,193 @@ function comprobarExposicionPublicaTruncada(): bool
             @rmdir($directorio . '/public');
         }
         @rmdir($directorio);
+    }
+}
+
+function comprobarSeguimientoPersistente(): array
+{
+    $resultados = [];
+    $base = sys_get_temp_dir() . '/scaner-seguimiento-' . bin2hex(random_bytes(6));
+    $directorio = $base . '/privado';
+    if (!mkdir($directorio, 0700, true)) return ['crear directorio seguimiento' => false];
+
+    try {
+        $fichero = $directorio . '/seguimiento.json';
+        $proyectoId = hash('sha256', 'proyecto-prueba');
+        $hallazgo = new Hallazgo(
+            'SECRETO_EN_CODIGO',
+            'Secreto en código',
+            Severidad::ALTA,
+            'src/Config.php',
+            10,
+            'Se ha detectado una credencial codificada.',
+            'Retira la credencial y rótala.',
+            '$clavePrueba = "NO_DEBE_APARECER_7f3a";'
+        );
+        $id = ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgo);
+        $seguimiento = new ScanerPhp\Nucleo\Seguimiento($fichero, $proyectoId);
+        $registros = $seguimiento->sincronizar([$hallazgo], 'alcance-a', true);
+        $resultados['nuevo hallazgo abierto'] = ($registros[$id]['estado'] ?? null) === 'abierto';
+        $resultados['estado persistido con permisos 0600'] = (fileperms($fichero) & 0777) === 0600;
+        $resultados['bloqueo persistido con permisos 0600'] = (fileperms($fichero . '.lock') & 0777) === 0600;
+        $resultados['directorio privado 0700'] = (fileperms($directorio) & 0777) === 0700;
+        $resultados['fragmento excluido del registro'] = ($registros[$id]['hallazgo']['fragmento'] ?? null) === ''
+            && !str_contains(file_get_contents($fichero), 'NO_DEBE_APARECER_7f3a');
+
+        $seguimiento->cambiarEstado($id, 'en_curso', 'Revisión en marcha', 'equipo');
+        $recargado = new ScanerPhp\Nucleo\Seguimiento($fichero, $proyectoId);
+        $resultados['estado y responsable persistentes'] = ($recargado->registros()[$id]['estado'] ?? null) === 'en_curso'
+            && ($recargado->registros()[$id]['responsable'] ?? null) === 'equipo';
+
+        $recargado->sincronizar([], 'alcance-a', false);
+        $resultados['auditoría parcial no resuelve'] = ($recargado->registros()[$id]['estado'] ?? null) === 'en_curso';
+        $recargado->sincronizar([], 'alcance-a', true);
+        $resultados['auditoría completa del mismo alcance resuelve'] = ($recargado->registros()[$id]['estado'] ?? null) === 'corregido';
+        $recargado->sincronizar([$hallazgo], 'alcance-a', true);
+        $resultados['hallazgo detectado de nuevo reabre'] = ($recargado->registros()[$id]['estado'] ?? null) === 'reabierto';
+
+        $recargado->cambiarEstado($id, 'aceptado', 'Riesgo aceptado');
+        $recargado->sincronizar([$hallazgo], 'alcance-a', true);
+        $resultados['riesgo aceptado no se reabre automáticamente'] = ($recargado->registros()[$id]['estado'] ?? null) === 'aceptado';
+        $resultados['historial conservado'] = count($recargado->registros()[$id]['historial'] ?? []) >= 6;
+
+        $hallazgoMovido = new Hallazgo(
+            'SECRETO_EN_CODIGO', 'Secreto en código', Severidad::ALTA, 'src/Config.php', 99,
+            'Se ha detectado una credencial codificada.', 'Retira la credencial y rótala.',
+            'otro fragmento'
+        );
+        $resultados['ID estable ante cambio de línea y fragmento'] =
+            ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgo) === ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoMovido);
+
+        $nombreCampo = 'pass' . 'word';
+        $valorPrueba = 'secreto' . '123';
+        $sanitizado = ScanerPhp\Nucleo\SanitizadorSalida::texto($nombreCampo . '=' . $valorPrueba . ' ' . chr(27) . '[31mALERTA');
+        $resultados['sanitiza secretos y controles de terminal'] =
+            !str_contains($sanitizado, 'secreto123') && !str_contains($sanitizado, chr(27));
+
+        $sanitizadoComplejo = ScanerPhp\Nucleo\SanitizadorSalida::texto(
+            'pass' . 'word="frase ' . 'secreta larga" token=abc1234567890123456789 https://usuario:clave@example.test '
+            . "-----BEGIN PRIVATE KEY-----\nCLAVE_PRIVADA_PRUEBA\n-----END PRIVATE KEY-----"
+        );
+        $resultados['redacta credenciales entrecomilladas, URL y claves privadas'] =
+            !str_contains($sanitizadoComplejo, 'frase secreta larga')
+            && !str_contains($sanitizadoComplejo, 'abc1234567890123456789')
+            && !str_contains($sanitizadoComplejo, 'usuario:clave')
+            && !str_contains($sanitizadoComplejo, 'CLAVE_PRIVADA_PRUEBA');
+
+        $proyectoInforme = new Proyecto($base . '/proyecto-privado', TipoFramework::DESCONOCIDO, null);
+        $resultado = new ScanerPhp\Informe\Resultado($proyectoInforme, [$hallazgo], 1, 0, 0, [], 0.1, $recargado->registros(), true);
+        $json = (new ScanerPhp\Informe\InformeJson())->generar($resultado);
+        $consola = (new ScanerPhp\Informe\InformeConsola(false))->generar($resultado);
+        $resultados['JSON no expone ruta absoluta ni fragmento'] =
+            !str_contains($json, $base) && !str_contains($json, 'proyecto-privado') && !str_contains($json, 'NO_DEBE_APARECER_7f3a');
+        $datosJson = json_decode($json, true);
+        $resultados['JSON incluye impacto, validación y solución'] =
+            !empty($datosJson['hallazgos'][0]['impacto'])
+            && !empty($datosJson['hallazgos'][0]['validacion'])
+            && !empty($datosJson['hallazgos'][0]['solucion']);
+        $resultados['consola no expone ruta absoluta ni fragmento'] =
+            !str_contains($consola, $base) && !str_contains($consola, 'proyecto-privado') && !str_contains($consola, 'NO_DEBE_APARECER_7f3a');
+
+        $informe = $base . '/informe.json';
+        ScanerPhp\Informe\EscritorSeguro::escribir($informe, $json);
+        $resultados['informe generado con permisos 0600'] = (fileperms($informe) & 0777) === 0600;
+        @unlink($informe);
+
+        $externo = $base . '/fuera.json';
+        file_put_contents($externo, '{"no_tocar":true}');
+        $rutaEnlazada = $base . '/seguimiento-enlazado.json';
+        if (@symlink($externo, $rutaEnlazada)) {
+            try {
+                new ScanerPhp\Nucleo\Seguimiento($rutaEnlazada, $proyectoId);
+                $resultados['rechaza registro de seguimiento enlazado'] = false;
+            } catch (RuntimeException) {
+                $resultados['rechaza registro de seguimiento enlazado'] = true;
+            }
+        } else {
+            $resultados['rechaza registro de seguimiento enlazado'] = false;
+        }
+
+        $rutaBloqueo = $base . '/registro-bloqueado.json';
+        if (@symlink($externo, $rutaBloqueo . '.lock')) {
+            try {
+                (new ScanerPhp\Nucleo\Seguimiento($rutaBloqueo, $proyectoId))->sincronizar([$hallazgo], 'alcance', false);
+                $resultados['rechaza bloqueo enlazado'] = false;
+            } catch (RuntimeException) {
+                $resultados['rechaza bloqueo enlazado'] = file_get_contents($externo) === '{"no_tocar":true}';
+            }
+        } else {
+            $resultados['rechaza bloqueo enlazado'] = false;
+        }
+    } finally {
+        foreach (glob($directorio . '/*') ?: [] as $ruta) if (is_file($ruta)) @unlink($ruta);
+        @rmdir($directorio);
+        @unlink($base . '/seguimiento-enlazado.json');
+        @unlink($base . '/registro-bloqueado.json.lock');
+        @unlink($base . '/fuera.json');
+        @rmdir($base);
+    }
+    return $resultados;
+}
+
+function comprobarAislamientoProyecto(): array
+{
+    $resultados = [];
+    $base = sys_get_temp_dir() . '/scaner-aislamiento-' . bin2hex(random_bytes(6));
+    $raiz = $base . '/proyecto';
+    $externo = $base . '/externo';
+    if (!mkdir($raiz, 0700, true) || !mkdir($externo, 0700, true)) return ['crear temporales aislamiento' => false];
+
+    try {
+        file_put_contents($raiz . '/normal.php', '<?php return "dentro";');
+        file_put_contents($externo . '/secreto.php', '<?php return "FUERA_DEL_PROYECTO";');
+        $enlaceFichero = @symlink($externo . '/secreto.php', $raiz . '/enlace.php');
+        $enlaceDirectorio = @symlink($externo, $raiz . '/config');
+        $proyecto = new Proyecto($raiz, TipoFramework::DESCONOCIDO, null);
+
+        $resultados['lee ficheros regulares internos'] = $proyecto->leer('normal.php') === '<?php return "dentro";';
+        $resultados['rechaza traversal'] = $proyecto->leer('../externo/secreto.php') === null;
+        $resultados['rechaza enlace a fichero externo'] = $enlaceFichero === true && $proyecto->leer('enlace.php') === null;
+        $resultados['rechaza directorio enlazado'] = $enlaceDirectorio === true && $proyecto->leer('config/secreto.php') === null;
+        $resultados['ruta absoluta no resuelve enlace externo'] =
+            !str_starts_with($proyecto->rutaAbsoluta('config'), $externo);
+        $resultados['no devuelve contenido externo'] =
+            !str_contains((string) $proyecto->leer('config/secreto.php'), 'FUERA_DEL_PROYECTO');
+        $resultados['informa omisiones por enlaces'] = $proyecto->avisos() !== [];
+        $resultados['ruta traversal se bloquea'] = str_contains($proyecto->rutaAbsoluta('../externo/secreto.php'), '.scaner-ruta-omitida');
+    } finally {
+        @unlink($raiz . '/enlace.php');
+        @unlink($raiz . '/config');
+        @unlink($raiz . '/normal.php');
+        @unlink($externo . '/secreto.php');
+        @rmdir($raiz);
+        @rmdir($externo);
+        @rmdir($base);
+    }
+    return $resultados;
+}
+
+function comprobarEnlacesDirectorioPublico(): bool
+{
+    $base = sys_get_temp_dir() . '/scaner-public-links-' . bin2hex(random_bytes(6));
+    $raiz = $base . '/proyecto';
+    $externo = $base . '/externo';
+    if (!mkdir($raiz . '/public', 0700, true) || !mkdir($externo, 0700, true)) return false;
+    try {
+        file_put_contents($externo . '/credenciales.env', 'NO_LEER');
+        if (!@symlink($externo, $raiz . '/public/recursos')) return false;
+        $proyecto = new Proyecto($raiz, TipoFramework::LARAVEL, null);
+        $regla = new ScanerPhp\Reglas\Proyecto\ExposicionPublica();
+        foreach ($regla->analizar($proyecto) as $hallazgo) {
+            if (str_contains($hallazgo->descripcion, 'enlaces simbólicos')) return true;
+        }
+        return false;
+    } finally {
+        @unlink($raiz . '/public/recursos');
+        @unlink($externo . '/credenciales.env');
+        @rmdir($raiz . '/public');
+        @rmdir($raiz);
+        @rmdir($externo);
+        @rmdir($base);
     }
 }
