@@ -14,7 +14,7 @@ dependencias con vulnerabilidades conocidas (API de avisos de Packagist, la mism
 
 - PHP 8.3 o superior
 - Composer
-- Acceso a Internet para la comprobación de dependencias (se desactiva con `--sin-red`)
+- Acceso a Internet solo si se habilita expresamente la comprobación remota de dependencias con `--con-red` (por defecto, el análisis no realiza conexiones externas).
 
 ## Instalación
 
@@ -53,13 +53,14 @@ código ni nombres ni rutas absolutas del proyecto.
 | `--salida=FICHERO` | Guarda el informe en un fichero |
 | `--minima=SEVERIDAD` | Oculta los hallazgos por debajo de esta severidad (`baja`, `media`, `alta`, `critica`) |
 | `--umbral=SEVERIDAD` | Devuelve el código 1 si hay hallazgos de esta severidad o mayor (por defecto: `alta`) |
-| `--generar-baseline` | Acepta los hallazgos actuales y deja de mostrarlos |
-| `--sin-baseline` | Muestra también los hallazgos aceptados |
+| `--generar-baseline` | Silencia los hallazgos actuales en los informes, sin aceptarlos en el seguimiento |
+| `--sin-baseline` | Muestra también los hallazgos silenciados por la baseline |
 | `--baseline=FICHERO` | Ruta alternativa de la baseline |
 | `--reglas=ID,ID` / `--omitir-reglas=ID,ID` | Ejecuta u omite reglas concretas |
 | `--excluir=dir,dir` | Directorios adicionales que excluir |
 | `--incluir-tests` | Analiza también `tests/` |
-| `--sin-red` | No consulta las vulnerabilidades de dependencias |
+| `--con-red` | Consulta Packagist para comprobar dependencias; envía los nombres de paquetes de `composer.lock` (opt-in) |
+| `--sin-red` | Desactiva la consulta de red (comportamiento por defecto) |
 | `--sin-color` | Salida sin colores |
 
 Códigos de salida: `0` sin hallazgos ≥ umbral · `1` hay hallazgos ≥ umbral · `2` error.
@@ -148,7 +149,8 @@ que se cambie expresamente su estado.
 La ausencia de un hallazgo solo permite marcarlo como corregido cuando se ejecuta una auditoría
 completa con el mismo alcance que la última auditoría completa. Los análisis con reglas filtradas,
 exclusiones, comprobación de dependencias desactivada, errores de análisis o recorrido truncado no
-cierran hallazgos. El filtro `--minima` y la baseline no impiden que el registro recoja los hallazgos.
+cierran hallazgos. Para que el análisis pueda considerarse completo también debe habilitarse `--con-red`
+cuando el proyecto tenga dependencias que deban comprobarse; el envío de nombres de paquetes es explícito. El filtro `--minima` y la baseline no impiden que el registro recoja los hallazgos.
 
 ## Privacidad de informes
 
