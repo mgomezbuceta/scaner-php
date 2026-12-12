@@ -381,9 +381,38 @@ function comprobarSeguimientoPersistente(): array
         ScanerPhp\Informe\EscritorSeguro::escribir($informe, $json);
         $resultados['informe generado con permisos 0600'] = (fileperms($informe) & 0777) === 0600;
         @unlink($informe);
+
+        $externo = $base . '/fuera.json';
+        file_put_contents($externo, '{"no_tocar":true}');
+        $rutaEnlazada = $base . '/seguimiento-enlazado.json';
+        if (@symlink($externo, $rutaEnlazada)) {
+            try {
+                new ScanerPhp\\Nucleo\\Seguimiento($rutaEnlazada, $proyectoId);
+                $resultados['rechaza registro de seguimiento enlazado'] = false;
+            } catch (RuntimeException) {
+                $resultados['rechaza registro de seguimiento enlazado'] = true;
+            }
+        } else {
+            $resultados['rechaza registro de seguimiento enlazado'] = false;
+        }
+
+        $rutaBloqueo = $base . '/registro-bloqueado.json';
+        if (@symlink($externo, $rutaBloqueo . '.lock')) {
+            try {
+                (new ScanerPhp\\Nucleo\\Seguimiento($rutaBloqueo, $proyectoId))->sincronizar([$hallazgo], 'alcance', false);
+                $resultados['rechaza bloqueo enlazado'] = false;
+            } catch (RuntimeException) {
+                $resultados['rechaza bloqueo enlazado'] = file_get_contents($externo) === '{"no_tocar":true}';
+            }
+        } else {
+            $resultados['rechaza bloqueo enlazado'] = false;
+        }
     } finally {
         foreach (glob($directorio . '/*') ?: [] as $ruta) if (is_file($ruta)) @unlink($ruta);
         @rmdir($directorio);
+        @unlink($base . '/seguimiento-enlazado.json');
+        @unlink($base . '/registro-bloqueado.json.lock');
+        @unlink($base . '/fuera.json');
         @rmdir($base);
     }
     return $resultados;
