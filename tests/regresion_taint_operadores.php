@@ -59,15 +59,22 @@ function comprobarXssBladeJsonEncode(): bool
 {!! json_encode(request('q')) !!}
 {!! Js::from(request('q')) !!}
 {{ json_encode(request('q')) }}
+{!! $content !!}
+{!! $header !!}
+{!! $view->render() !!}
+{!! $view->toHtml() !!}
+{!! $paginator->links() !!}
+{!! $slot !!}
+{!! $attributes !!}
 BLADE;
         file_put_contents($directorio . '/resources/views/test.blade.php', $vista);
 
         $hallazgos = analizar($directorio);
-        $xss = array_filter($hallazgos, fn ($h) =>
-            $h['regla'] === 'XSS_BLADE'
-            && str_contains($h['descripcion'], 'petición del usuario')
+        $xss = array_values(array_filter($hallazgos, fn ($h) => $h['regla'] === 'XSS_BLADE'));
+        $salidasNoConfiables = array_filter($xss, fn ($h) =>
+            str_contains($h['descripcion'], 'petición del usuario')
         );
-        return count($xss) === 1;
+        return count($xss) === 6 && count($salidasNoConfiables) === 1;
     } finally {
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($directorio, FilesystemIterator::SKIP_DOTS),
