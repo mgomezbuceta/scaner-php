@@ -45,15 +45,15 @@ final class Deserializacion extends ReglaBase
     }
     private function desactivaClasesPermitidas(?Node\Expr $opciones): bool
     {
-        if (!$opciones instanceof Node\Expr\\Array_) {
+        if (!$opciones instanceof Node\Expr\Array_) {
             return false;
         }
         foreach ($opciones->items as $item) {
-            if ($item === null || !$item->key instanceof Node\Scalar\\String_
+            if ($item === null || !$item->key instanceof Node\Scalar\String_
                 || $item->key->value !== 'allowed_classes') {
                 continue;
             }
-            return $item->value instanceof Node\Expr\\ConstFetch
+            return $item->value instanceof Node\Expr\ConstFetch
                 && strtolower($item->value->name->toString()) === 'false';
         }
         // Sin la clave, PHP mantiene allowed_classes=true por defecto.
