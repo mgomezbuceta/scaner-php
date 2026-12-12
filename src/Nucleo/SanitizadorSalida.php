@@ -20,7 +20,7 @@ final class SanitizadorSalida
         // Cabeceras de autenticación y valores asignados, incluidos valores entrecomillados con espacios.
         $valor = preg_replace('/(?i)\\b(authorization\\s*:\\s*(?:bearer|basic)\\s+)\\S+/', '$1[REDACTADO]', $valor) ?? $valor;
         $claves = 'password|passwd|pwd|secret(?:[_-]?key)?|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|security[_-]?salt|app[_-]?(?:key|secret)|db[_-]?password|ldap[_-]?password|encryption[_-]?key|signing[_-]?key|token|credential';
-        $patronAsignacion = "~(?i)([\"']?(?:{$claves})[\"']?\\s*[:=]\\s*)(\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;&]+)~";
+        $patronAsignacion = "~(?i)([\\x22']?(?:{$claves})[\\x22']?\\s*[:=]\\s*)(\\x22[^\\x22\\r\\n]*\\x22|'[^'\\r\\n]*'|[^\\s,;&]+)~";
         $valor = preg_replace($patronAsignacion, '$1[REDACTADO]', $valor) ?? $valor;
 
         // Secretos reconocibles por formato, aunque no estén asociados a una clave descriptiva.
