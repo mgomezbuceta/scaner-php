@@ -69,11 +69,14 @@ final class AsignacionMasiva extends ReglaBase
                     }
                     foreach ($this->args($nodo) as $arg) {
                         if ($this->esPeticionCompleta($ctx, $arg)) {
+                            $certeza = $severidad === Severidad::ALTA ? Certeza::PROBABLE : Certeza::POTENCIAL;
+                            $tipo = $severidad === Severidad::ALTA ? TipoHallazgo::VULNERABILIDAD : TipoHallazgo::RECOMENDACION;
                             $ctx->reportar($this, $severidad, $nodo,
                                 $severidad === Severidad::BAJA
                                     ? "->{$metodo}() recibe la petición completa, pero el modelo declara una allowlist literal; revisa que no incluya atributos sensibles."
                                     : "->{$metodo}() recibe la petición completa y la protección del modelo no excluye atributos sensibles.",
-                                'Pasa solo los campos validados y comprueba que $fillable/$guarded excluye atributos como role, is_admin, owner_id o balance.');
+                                'Pasa solo los campos validados y comprueba que $fillable/$guarded excluye atributos como role, is_admin, owner_id o balance.',
+                                $certeza, $tipo);
                             return;
                         }
                     }
@@ -86,11 +89,17 @@ final class AsignacionMasiva extends ReglaBase
 
             foreach ($this->args($nodo) as $arg) {
                 if ($this->esPeticionCompleta($ctx, $arg)) {
-                    $ctx->reportar($this, $forzado ? Severidad::ALTA : Severidad::MEDIA, $nodo,
+                    $ctx->reportar(
+                        $this,
+                        $forzado ? Severidad::ALTA : Severidad::MEDIA,
+                        $nodo,
                         $forzado
                             ? "->{$metodo}() recibe la petición completa e ignora \$fillable/\$guarded."
                             : "->{$metodo}() recibe la petición completa; no se ha podido resolver la protección efectiva del modelo.",
-                        'Pasa solo los campos validados: $request->validated() o $request->only([...]); revisa la allowlist del modelo.');
+                        'Pasa solo los campos validados: $request->validated() o $request->only([...]); revisa la allowlist del modelo.',
+                        $forzado ? Certeza::PROBABLE : Certeza::POTENCIAL,
+                        $forzado ? TipoHallazgo::VULNERABILIDAD : TipoHallazgo::RIESGO_CONFIGURACION
+                    );
                     return;
                 }
             }
@@ -113,9 +122,15 @@ final class AsignacionMasiva extends ReglaBase
             if ($opciones instanceof Expr\Array_ && $this->tieneListaCamposFija($opciones)) {
                 return;
             }
-            $ctx->reportar($this, Severidad::BAJA, $nodo,
-                "->{$metodo}() recibe todos los datos de la petición sin 'fields'; la protección depende de \$_accessible de la entidad.",
-                "Limita los campos con ['fields' => [...]] o asegúrate de que \$_accessible no marca campos sensibles (rol, is_admin, password...).");
+            $ctx->reportar(
+                $this,
+                Severidad::MEDIA,
+                $nodo,
+                "->{$metodo}() recibe todos los datos de la petición sin 'fields'; no se ha podido confirmar qué campos permite \$_accessible.",
+                "Limita los campos con ['fields' => [...]] y revisa \$_accessible en la entidad. La llamada aislada no demuestra que un atributo sensible sea asignable.",
+                Certeza::POTENCIAL,
+                TipoHallazgo::RIESGO_CONFIGURACION
+            );
         }
     }
 

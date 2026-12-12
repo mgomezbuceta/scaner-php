@@ -102,7 +102,21 @@ final class Contexto
     public function fragmento(int $linea): string
     {
         $texto = trim($this->lineas[$linea - 1] ?? '');
-        return mb_strlen($texto) > 180 ? mb_substr($texto, 0, 177) . '...' : $texto;
+        if (function_exists('mb_strlen') && function_exists('mb_substr')) {
+            return mb_strlen($texto, 'UTF-8') > 180
+                ? mb_substr($texto, 0, 177, 'UTF-8') . '...'
+                : $texto;
+        }
+
+        // mbstring es opcional: conserva el límite en caracteres sin romper UTF-8.
+        if (preg_match_all('/./us', $texto, $caracteres) !== false) {
+            return count($caracteres[0]) > 180
+                ? implode('', array_slice($caracteres[0], 0, 177)) . '...'
+                : $texto;
+        }
+
+        // Último recurso para una línea que no contiene UTF-8 válido.
+        return strlen($texto) > 180 ? substr($texto, 0, 177) . '...' : $texto;
     }
 
     public function reportar(
