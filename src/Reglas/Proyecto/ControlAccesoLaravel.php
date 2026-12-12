@@ -166,7 +166,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
      */
     private function expandirRutasResource(string $rutas): string
     {
-        $patron = '~Route::(apiResource|resource)\\s*\\(\\s*(["\\x27])([^"\\x27]+)\\2\\s*,\\s*ActividadController::class\\s*\\)~i';
+        $patron = "~Route::(apiResource|resource)\\s*\\(\\s*([\\\"']) ([^\\\"']+)\\2\\s*,\\s*ActividadController::class\\s*\\)~ix";
         if (!preg_match_all($patron, $rutas, $recursos, PREG_SET_ORDER)) return $rutas;
 
         foreach ($recursos as $recurso) {
@@ -193,7 +193,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
     private function singularizarParametro(string $recurso): string
     {
-        $segmento = basename(trim($recurso, '/'));
+        $segmento = str_replace('-', '_', basename(trim($recurso, '/')));
         if (str_ends_with($segmento, 'ies')) return substr($segmento, 0, -3) . 'y';
         if (str_ends_with($segmento, 's') && strlen($segmento) > 1) return substr($segmento, 0, -1);
         return $segmento;
