@@ -414,6 +414,7 @@ $sesionSinRegenerar = array_filter($hallazgosControlLaravel, fn ($h) =>
 if (count($ldapInjection) < 7) fwrite(STDOUT, '  LDAP debug: ' . count($ldapInjection) . ' hallazgos (' . implode(', ', array_column($ldapInjection, 'fichero')) . ")\n");
 comprobar(count($ldapInjection) >= 7, 'Laravel debe detectar filtros LDAP sin escape, parámetros, reasignaciones, .=, propiedades y ámbitos distintos; debe aceptar ldap_escape correcto');
 comprobar(count($ldapSinTls) >= 3, 'cada conexión LDAP por puerto 389 debe comprobarse de forma independiente, sin que TLS en otro handle la silencie');
+comprobar(count($ldapSinTls) >= 4, 'StartTLS dentro de un if opcional no debe proteger un bind fuera de la rama');
 comprobar($sesionSinRegenerar !== [], 'Auth::login sin regeneración visible debe advertir como riesgo potencial');
 $sesionCondicional = array_filter($sesionSinRegenerar, fn ($h) =>
     str_contains($h['descripcion'], "loginWithConditionalRegeneration")
