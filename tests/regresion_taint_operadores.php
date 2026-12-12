@@ -28,6 +28,11 @@ function comprobarOperadoresTaint(): bool
     '$resultado = $entrada === "admin";' => Nivel::SEGURO,
     '$resultado = $entrada > 0;' => Nivel::SEGURO,
     '$resultado = filter_var_int($entrada);' => Nivel::CONTAMINADO,
+    '$resultado = filter_var($entrada, FILTER_SANITIZE_NUMBER_INT);' => Nivel::CONTAMINADO,
+    '$resultado = number_format($entrada, 2, ".", $_GET["sep"]);' => Nivel::CONTAMINADO,
+    '$resultado = password_hash($entrada, PASSWORD_DEFAULT);' => Nivel::CONTAMINADO,
+    '$resultado = hash("sha256", $entrada);' => Nivel::SEGURO,
+    '$resultado = hash("sha256", $entrada, true);' => Nivel::CONTAMINADO,
 ];
 
     $fallos = 0;
@@ -40,6 +45,51 @@ function comprobarOperadoresTaint(): bool
         }
     }
     return $fallos === 0;
+}
+
+
+function comprobarXssBladeJsonEncode(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-blade-xss-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio . '/resources/views', 0700, true)) {
+        return false;
+    }
+
+    try {
+        file_put_contents($directorio . '/composer.json', json_encode([
+            'require' => ['laravel/framework' => '^12.0'],
+        ]));
+        file_put_contents($directorio . '/artisan', '<?php // Laravel application entry point');
+        $vista = <<<'BLADE'
+{!! json_encode(request('q')) !!}
+{!! Js::from(request('q')) !!}
+{{ json_encode(request('q')) }}
+{!! $content !!}
+{!! $header !!}
+{!! $view->render() !!}
+{!! $view->toHtml() !!}
+{!! $paginator->links() !!}
+{!! $slot !!}
+{!! $attributes !!}
+BLADE;
+        file_put_contents($directorio . '/resources/views/test.blade.php', $vista);
+
+        $hallazgos = analizar($directorio);
+        $xss = array_values(array_filter($hallazgos, fn ($h) => $h['regla'] === 'XSS_BLADE'));
+        $salidasNoConfiables = array_filter($xss, fn ($h) =>
+            str_contains($h['descripcion'], 'petición del usuario')
+        );
+        return count($xss) === 6 && count($salidasNoConfiables) === 1;
+    } finally {
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($directorio, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $elemento) {
+            $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname());
+        }
+        rmdir($directorio);
+    }
 }
 
 
@@ -107,6 +157,9 @@ function comprobarXssEscapadores(): bool
             'rawurlencode($_GET["q"])' => true,
             'date("Y", $_GET["q"])' => true,
             'nl2br_h($_GET["q"])' => true,
+            'number_format($_GET["q"], 2, ".", $_GET["sep"])' => true,
+            'hash("sha256", $_GET["q"], true)' => true,
+            'hash("sha256", $_GET["q"])' => false,
             'h($_GET["q"])' => false,
             'e($_GET["q"])' => false,
             'csrf_token()' => false,
@@ -118,10 +171,13 @@ function comprobarXssEscapadores(): bool
         ];
 
         foreach ($casos as $expresion => $debeDetectar) {
-            $codigo = "<?php echo {$expresion};";
+            $codigo = "<html><body><?php echo {$expresion};";
             $ast = $parser->parse($codigo);
+            $echo = (new \PhpParser\NodeFinder())->findFirstInstanceOf($ast, \PhpParser\Node\Stmt\Echo_::class);
             $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'salida.php', $codigo);
-            (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($ast[0], $contexto);
+            if ($echo !== null) {
+                (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($echo, $contexto);
+            }
             $detectado = $contexto->hallazgos() !== [];
             if ($detectado !== $debeDetectar) {
                 fwrite(STDERR, "FALLO XSS: {$expresion}, esperado=" . ($debeDetectar ? 'hallazgo' : 'seguro') . "\n");
@@ -129,11 +185,65 @@ function comprobarXssEscapadores(): bool
             }
         }
 
+
+
+        $contextos = [
+            '<script><?php echo h($_GET["q"]); ?></script>' => true,
+            '<a href="<?php echo e($_GET["url"]); ?>">enlace</a>' => true,
+            '<div style="<?php echo htmlspecialchars($_GET["css"], ENT_QUOTES); ?>"></div>' => true,
+            '<p><?php echo htmlspecialchars($_GET["q"], ENT_QUOTES); ?></p>' => false,
+        ];
+        foreach ($contextos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $echo = (new \PhpParser\NodeFinder())->findFirstInstanceOf($ast, \PhpParser\Node\Stmt\Echo_::class);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'contexto.php', $codigo);
+            if ($echo !== null) {
+                (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($echo, $contexto);
+            }
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO contexto XSS: {$codigo}\n");
+                return false;
+            }
+        }
         return true;
     } finally {
         @rmdir($directorio);
     }
 }
+
+function comprobarDeserializacionAllowedClasses(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-unserialize-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) return false;
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\Deserializacion();
+        $parser = new ParserFactory();
+        $casos = [
+            '<?php unserialize($_GET["data"]);' => true,
+            '<?php unserialize($_GET["data"], ["allowed_classes" => true]);' => true,
+            '<?php unserialize($_GET["data"], ["allowed_classes" => ["App\\\\Model"]]);' => true,
+            '<?php unserialize($_GET["data"], $opciones);' => true,
+            '<?php unserialize($_GET["data"], ["allowed_classes" => false]);' => false,
+            '<?php unserialize("a:0:{}", ["allowed_classes" => false]);' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->createForNewestSupportedVersion()->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'unserialize.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO unserialize: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
 function comprobarClavesCondicionCake(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-cake-sql-' . bin2hex(random_bytes(6));
@@ -184,6 +294,11 @@ function comprobarSqlConexionTaint(): bool
             '<?php $pdo->prepare($_GET["sql"]);' => true,
             '<?php $pdo->execute($_GET["sql"]);' => false,
             '<?php $pdo->execute(["id" => $_GET["id"]]);' => false,
+            '<?php pg_query($_GET["sql"]);' => true,
+            '<?php pg_query($connection, $_GET["sql"]);' => true,
+            '<?php pg_query("SELECT 1");' => false,
+            '<?php sqlite_query($_GET["sql"]);' => true,
+            '<?php mysqli_query($connection, $_GET["sql"]);' => true,
         ];
 
         foreach ($casos as $codigo => $debeDetectar) {
@@ -204,6 +319,71 @@ function comprobarSqlConexionTaint(): bool
         $regla->inspeccionar($astVariable[1]->expr, $contextoVariable);
         return $contextoVariable->hallazgos() !== [];
     } finally {
+        @rmdir($directorio);
+    }
+}
+
+
+function comprobarSqlIdentificadoresLaravel(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-sql-ident-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php DB::table($_GET["tabla"]);' => true,
+            '<?php DB::table("usuarios");' => false,
+            '<?php $query->from($_GET["tabla"]);' => true,
+            '<?php $query->join($_GET["tabla"], "usuarios.id", "=", "roles.user_id");' => true,
+            '<?php $connection->select($_GET["sql"]);' => true,
+            '<?php $query->select("nombre", "email");' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO SQL identificadores: {$codigo}\n");
+                return false;
+            }
+        }
+        $codigoTipado = <<<'PHP'
+<?php
+class ConsultaController {
+    public function ejecutar(\Illuminate\Database\Connection $connection, \Illuminate\Database\Query\Builder $query) {
+        $connection->select($_GET["sql"]);
+        $query->select($_GET["columna"]);
+    }
+}
+PHP;
+        file_put_contents($directorio . '/Consulta.php', $codigoTipado);
+        $proyectoTipado = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        $indice = new ScanerPhp\Analisis\IndiceMetodos($proyectoTipado, ['Consulta.php']);
+        $astTipado = $parser->parse($codigoTipado);
+        $finder = new \PhpParser\NodeFinder();
+        $llamadas = $finder->findInstanceOf($astTipado, \PhpParser\Node\Expr\MethodCall::class);
+        $contextoTipado = new ScanerPhp\Analisis\Contexto($proyectoTipado, 'Consulta.php', $codigoTipado, $indice);
+        $contextoTipado->entrarClase('ConsultaController', null);
+        $contextoTipado->entrarMetodo('ejecutar');
+        foreach ($llamadas as $llamada) {
+            $regla->inspeccionar($llamada, $contextoTipado);
+        }
+        $hallazgosTipados = $contextoTipado->hallazgos();
+        $conexionDetectada = count(array_filter($hallazgosTipados, fn ($h) =>
+            str_contains($h->descripcion, 'conexión') && $h->severidad === ScanerPhp\Nucleo\Severidad::CRITICA
+        )) === 1;
+        $builderDetectado = count(array_filter($hallazgosTipados, fn ($h) =>
+            str_contains($h->descripcion, 'nombre de columna') && $h->severidad === ScanerPhp\Nucleo\Severidad::MEDIA
+        )) === 1;
+        return $conexionDetectada && $builderDetectado;
+    } finally {
+        @unlink($directorio . '/Consulta.php');
         @rmdir($directorio);
     }
 }
@@ -283,6 +463,40 @@ function comprobarInclusionConBasename(): bool
         @rmdir($directorio);
     }
 }
+
+function comprobarSaneadoresRutaArchivo(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-path-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\RutaArchivo();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php file_get_contents("/srv/uploads/" . basename($_GET["file"]));' => true,
+            '<?php file_get_contents("/srv/uploads/" . pathinfo($_GET["file"], PATHINFO_DIRNAME));' => true,
+            '<?php file_get_contents("/srv/uploads/file.txt");' => false,
+            '<?php file_put_contents("/srv/uploads/" . $request->file("avatar")->getClientOriginalExtension(), $_POST["data"]);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'archivo.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO ruta: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
 
 function comprobarSsrfCurlSetoptArray(): bool
 {
@@ -377,6 +591,9 @@ function comprobarEjecucionProcesosArgv(): bool
             '<?php \Symfony\Component\Process\Process::fromShellCommandline($_GET["cmd"]);' => true,
             '<?php \Symfony\Component\Process\Process::run(["/usr/bin/grep", $_GET["pattern"]]);' => false,
             '<?php proc_open($_GET["cmd"], [], $pipes);' => true,
+            '<?php exec("grep " . escapeshellcmd($_GET["pattern"]));' => true,
+            '<?php exec("grep " . escapeshellarg($_GET["pattern"]));' => false,
+            '<?php exec(escapeshellcmd($_GET["cmd"]));' => true,
         ];
 
         foreach ($casos as $codigo => $esperado) {
