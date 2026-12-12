@@ -13,4 +13,8 @@ class ActividadController
         $this->authorize('update', $actividad);
         return $actividad;
     }
+    public function destroy($id)
+    {
+        return ActividadConsulta::findOrFail($id)->delete();
+    }
 }
