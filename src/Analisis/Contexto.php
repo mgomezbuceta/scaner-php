@@ -164,6 +164,7 @@ final class Contexto
         string $recomendacion,
         Certeza $certeza = Certeza::POTENCIAL,
         TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
+        ?Node $identidad = null,
     ): void {
         $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
         $nodoIdentidad = $identidad ?? ($ubicacion instanceof Node ? $ubicacion : null);
