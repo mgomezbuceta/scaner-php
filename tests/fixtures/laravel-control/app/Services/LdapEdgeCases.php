@@ -88,4 +88,21 @@ class LdapEdgeCases
         $conn = ldap_connect('ldap.example.test', 636);
         return ldap_search($conn, 'dc=example,dc=test', $filter);
     }
+    public function conditionalTls($enableTls)
+    {
+        $conn = ldap_connect('ldap.example.test', 389);
+        if ($enableTls) {
+            ldap_start_tls($conn);
+        }
+        ldap_bind($conn, 'cn=user', 'password');
+    }
+
+    public function guaranteedTls()
+    {
+        $conn = ldap_connect('ldap.example.test', 389);
+        ldap_start_tls($conn);
+        ldap_bind($conn, 'cn=user', 'password');
+        return ldap_search($conn, 'dc=example,dc=test', '(uid=demo)');
+    }
 }
+
