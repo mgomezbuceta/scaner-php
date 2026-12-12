@@ -535,7 +535,7 @@ final class Clasificador
     {
         $valor = $arg instanceof Node\Arg ? $arg->value : $arg;
         return $valor instanceof Expr\ConstFetch
-            && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL', 'FILTER_SANITIZE_NUMBER_INT'], true);
+            && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL'], true);
     }
 
     /** Ubicación estable para una dimensión de array con clave literal. */
