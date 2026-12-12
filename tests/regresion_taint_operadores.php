@@ -252,6 +252,7 @@ function comprobarSaneadoresRutaArchivo(): bool
             '<?php file_get_contents("/srv/uploads/" . basename($_GET["file"]));' => true,
             '<?php file_get_contents("/srv/uploads/" . pathinfo($_GET["file"], PATHINFO_DIRNAME));' => true,
             '<?php file_get_contents("/srv/uploads/file.txt");' => false,
+            '<?php file_put_contents("/srv/uploads/" . $request->file("avatar")->getClientOriginalExtension(), $_POST["data"]);' => true,
         ];
 
         foreach ($casos as $codigo => $esperado) {
