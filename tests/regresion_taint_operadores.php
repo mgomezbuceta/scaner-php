@@ -71,10 +71,13 @@ function comprobarXssEscapadores(): bool
         ];
 
         foreach ($casos as $expresion => $debeDetectar) {
-            $codigo = "<?php echo {$expresion};";
+            $codigo = "<html><body><?php echo {$expresion};";
             $ast = $parser->parse($codigo);
+            $echo = (new \PhpParser\NodeFinder())->findFirstInstanceOf($ast, \PhpParser\Node\Stmt\Echo_::class);
             $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'salida.php', $codigo);
-            (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($ast[0], $contexto);
+            if ($echo !== null) {
+                (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($echo, $contexto);
+            }
             $detectado = $contexto->hallazgos() !== [];
             if ($detectado !== $debeDetectar) {
                 fwrite(STDERR, "FALLO XSS: {$expresion}, esperado=" . ($debeDetectar ? 'hallazgo' : 'seguro') . "\n");
@@ -82,6 +85,26 @@ function comprobarXssEscapadores(): bool
             }
         }
 
+
+
+        $contextos = [
+            '<script><?php echo h($_GET["q"]); ?></script>' => true,
+            '<a href="<?php echo e($_GET["url"]); ?>">enlace</a>' => true,
+            '<div style="<?php echo htmlspecialchars($_GET["css"], ENT_QUOTES); ?>"></div>' => true,
+            '<p><?php echo htmlspecialchars($_GET["q"], ENT_QUOTES); ?></p>' => false,
+        ];
+        foreach ($contextos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $echo = (new \PhpParser\NodeFinder())->findFirstInstanceOf($ast, \PhpParser\Node\Stmt\Echo_::class);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'contexto.php', $codigo);
+            if ($echo !== null) {
+                (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($echo, $contexto);
+            }
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO contexto XSS: {$codigo}\n");
+                return false;
+            }
+        }
         return true;
     } finally {
         @rmdir($directorio);

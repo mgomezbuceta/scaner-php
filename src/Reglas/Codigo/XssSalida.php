@@ -41,15 +41,37 @@ final class XssSalida extends ReglaBase
         $plantilla = $ctx->esPlantilla();
         foreach ($expresiones as $expr) {
             $nivel = $ctx->clasificador->nivel($expr, self::ESCAPADORES, $plantilla);
+            $contextoSalida = $ctx->contextoSalida($nodo->getStartFilePos());
+            $escapeHtmlEnContextoInseguro = !in_array($contextoSalida, ['html', 'atributo'], true)
+                && $this->contieneEscapeHtmlConEntrada($expr, $ctx);
             $propiedadPersistidaDesconocida = $plantilla && $nivel === Nivel::DESCONOCIDO && $expr instanceof Expr\PropertyFetch;
-            if ($nivel === Nivel::CONTAMINADO || $propiedadPersistidaDesconocida) {
+            if ($nivel === Nivel::CONTAMINADO || $propiedadPersistidaDesconocida || $escapeHtmlEnContextoInseguro) {
                 $ctx->reportar($this, Severidad::ALTA, $nodo,
-                    $propiedadPersistidaDesconocida
-                        ? 'Se imprime una propiedad de objeto en una plantilla sin evidencia de escape. Si procede de una entidad o dato persistido controlable por usuarios, puede producir XSS almacenado.'
-                        : 'Se imprime sin escapar un dato que procede de la petición del usuario.',
+                    $escapeHtmlEnContextoInseguro
+                        ? "Se usa un escapador HTML en contexto {$contextoSalida}; htmlspecialchars()/e() no protegen por sí solos JavaScript, CSS ni esquemas URL."
+                        : ($propiedadPersistidaDesconocida
+                            ? 'Se imprime una propiedad de objeto en una plantilla sin evidencia de escape. Si procede de una entidad o dato persistido controlable por usuarios, puede producir XSS almacenado.'
+                            : 'Se imprime sin escapar un dato que procede de la petición del usuario.'),
                     $plantilla ? 'Envuélvelo con h().' : 'Escápalo con htmlspecialchars()/e() o devuélvelo a través de una vista que escape.',
-                    $propiedadPersistidaDesconocida ? Certeza::POTENCIAL : Certeza::PROBABLE);
+                    ($propiedadPersistidaDesconocida || $escapeHtmlEnContextoInseguro) ? Certeza::POTENCIAL : Certeza::PROBABLE);
             }
         }
     }
+    private function contieneEscapeHtmlConEntrada(Expr $expresion, Contexto $ctx): bool
+    {
+        $finder = new \PhpParser\NodeFinder();
+        foreach ($finder->findInstanceOf($expresion, Expr\FuncCall::class) as $llamada) {
+            $funcion = $this->funcion($llamada);
+            if (!in_array($funcion, ['h', 'e', 'htmlspecialchars', 'htmlentities'], true)) {
+                continue;
+            }
+            $argumento = $this->arg($llamada, 0);
+            if ($argumento !== null && $ctx->nivel($argumento) === Nivel::CONTAMINADO) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
 }
