@@ -28,6 +28,11 @@ function comprobarOperadoresTaint(): bool
     '$resultado = $entrada === "admin";' => Nivel::SEGURO,
     '$resultado = $entrada > 0;' => Nivel::SEGURO,
     '$resultado = filter_var_int($entrada);' => Nivel::CONTAMINADO,
+    '$resultado = filter_var($entrada, FILTER_SANITIZE_NUMBER_INT);' => Nivel::CONTAMINADO,
+    '$resultado = number_format($entrada, 2, ".", $_GET["sep"]);' => Nivel::CONTAMINADO,
+    '$resultado = password_hash($entrada, PASSWORD_DEFAULT);' => Nivel::CONTAMINADO,
+    '$resultado = hash("sha256", $entrada);' => Nivel::SEGURO,
+    '$resultado = hash("sha256", $entrada, true);' => Nivel::CONTAMINADO,
 ];
 
     $fallos = 0;
@@ -60,6 +65,9 @@ function comprobarXssEscapadores(): bool
             'rawurlencode($_GET["q"])' => true,
             'date("Y", $_GET["q"])' => true,
             'nl2br_h($_GET["q"])' => true,
+            'number_format($_GET["q"], 2, ".", $_GET["sep"])' => true,
+            'hash("sha256", $_GET["q"], true)' => true,
+            'hash("sha256", $_GET["q"])' => false,
             'h($_GET["q"])' => false,
             'e($_GET["q"])' => false,
             'csrf_token()' => false,
