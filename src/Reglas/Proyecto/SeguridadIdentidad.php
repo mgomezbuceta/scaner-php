@@ -309,38 +309,97 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         if ($contenido === null) return;
 
         try {
-            $ast = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
-        } catch (\Throwable) {
+            $ast = (new \\PhpParser\\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
+        } catch (\\Throwable) {
             return;
         }
         if ($ast === null) return;
 
-        foreach ((new \PhpParser\NodeFinder())->findInstanceOf($ast, \PhpParser\Node\Stmt\ClassMethod::class) as $metodo) {
-            $inicio = $metodo->getStartFilePos();
-            $fin = $metodo->getEndFilePos();
-            if ($inicio < 0 || $fin < $inicio) continue;
-            $cuerpo = substr($contenido, $inicio, $fin - $inicio + 1);
-            if (!preg_match('/Auth::login\s*\(/i', $cuerpo, $login, PREG_OFFSET_CAPTURE)) continue;
-            $posLogin = $login[0][1];
-            $regeneraciones = [];
-            preg_match_all('/(?:\$request\s*->\s*session\s*\(\s*\)|request\s*\(\s*\)\s*->\s*session\s*\(\s*\)|session\s*\(\s*\))\s*->\s*regenerate\s*\(/i', $cuerpo, $regeneraciones, PREG_OFFSET_CAPTURE);
-            $regeneraDespues = false;
-            foreach ($regeneraciones[0] as [$llamada, $posicion]) {
-                if ($posicion > $posLogin) {
-                    $regeneraDespues = true;
-                    break;
-                }
-            }
-            if ($regeneraDespues) continue;
+        foreach ((new \\PhpParser\\NodeFinder())->findInstanceOf($ast, \\PhpParser\\Node\\Stmt\\ClassMethod::class) as $metodo) {
+            if ($metodo->stmts === null) continue;
+            $posLogin = $this->loginSinRegeneracionEnSecuencia($metodo->stmts, $contenido);
+            if ($posLogin === null) continue;
 
-            $linea = substr_count(substr($contenido, 0, $inicio + $posLogin), "\n") + 1;
+            $linea = substr_count(substr($contenido, 0, $posLogin), "\\n") + 1;
             $this->reportar(
                 Severidad::MEDIA, $fichero, $linea,
-                'Se llama a Auth::login() sin detectar regeneración posterior de la sesión en la misma acción de autenticación. Una regeneración en otro método o antes del login no protege este flujo.',
-                'Regenera la sesión inmediatamente después de autenticar: $request->session()->regenerate(). Comprueba también middleware personalizado que pueda hacerlo en esta misma ruta.',
+                "El método '{$metodo->name->toString()}' llama a Auth::login() sin una regeneración incondicional posterior en la misma secuencia de ejecución. Una llamada dentro de una rama opcional no garantiza la rotación del identificador de sesión.",
+                'Regenera la sesión en una instrucción que se ejecute necesariamente después de Auth::login(): $request->session()->regenerate(). No basta con situar regenerate() en una rama condicional que puede no ejecutarse.',
                 null, Certeza::POTENCIAL, TipoHallazgo::RIESGO_CONFIGURACION
             );
         }
+    }
+
+    /**
+     * Busca un login sin una regeneración incondicional posterior dentro de
+     * la misma secuencia de sentencias. No acepta regenerate() dentro de un
+     * if/loop/closure posterior, porque esa rama puede no ejecutarse.
+     *
+     * @param list<\\PhpParser\\Node\\Stmt> $sentencias
+     */
+    private function loginSinRegeneracionEnSecuencia(array $sentencias, string $contenido): ?int
+    {
+        foreach ($sentencias as $indice => $sentencia) {
+            $inicio = $sentencia->getStartFilePos();
+            $fin = $sentencia->getEndFilePos();
+            if ($inicio < 0 || $fin < $inicio) continue;
+            $fragmento = substr($contenido, $inicio, $fin - $inicio + 1);
+
+            if (preg_match('/\\bAuth\\s*::\\s*login\\s*\\(/i', $fragmento, $login, PREG_OFFSET_CAPTURE)) {
+                $regenerada = false;
+                for ($siguiente = $indice + 1, $total = count($sentencias); $siguiente < $total; $siguiente++) {
+                    $posterior = $sentencias[$siguiente];
+                    if ($posterior instanceof \\PhpParser\\Node\\Stmt\\Return_
+                        || $posterior instanceof \\PhpParser\\Node\\Stmt\\Throw_) {
+                        break;
+                    }
+                    if ($this->esRegeneracionSesionDirecta($posterior, $contenido)) {
+                        $regenerada = true;
+                        break;
+                    }
+                }
+                if (!$regenerada) {
+                    $posicion = $inicio + $login[0][1];
+                    return $posicion;
+                }
+            }
+
+            // Revisar ramas y bloques internos. Se excluyen funciones/closures
+            // anidadas: su ejecución no forma parte del flujo del método actual.
+            foreach ($sentencia->getSubNodeNames() as $nombre) {
+                $subnodo = $sentencia->$nombre;
+                if ($subnodo instanceof \\PhpParser\\Node\\Expr\\Closure
+                    || $subnodo instanceof \\PhpParser\\Node\\Expr\\ArrowFunction
+                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\Function_
+                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\ClassLike) {
+                    continue;
+                }
+                if (is_array($subnodo)) {
+                    $hijo = array_values(array_filter($subnodo, static fn ($n) => $n instanceof \\PhpParser\\Node\\Stmt));
+                    if ($hijo !== []) {
+                        $posicion = $this->loginSinRegeneracionEnSecuencia($hijo, $contenido);
+                        if ($posicion !== null) return $posicion;
+                    }
+                } elseif ($subnodo instanceof \\PhpParser\\Node\\Stmt) {
+                    $posicion = $this->loginSinRegeneracionEnSecuencia([$subnodo], $contenido);
+                    if ($posicion !== null) return $posicion;
+                }
+            }
+        }
+        return null;
+    }
+
+    private function esRegeneracionSesionDirecta(\\PhpParser\\Node\\Stmt $sentencia, string $contenido): bool
+    {
+        if (!$sentencia instanceof \\PhpParser\\Node\\Stmt\\Expression) return false;
+        $inicio = $sentencia->getStartFilePos();
+        $fin = $sentencia->getEndFilePos();
+        if ($inicio < 0 || $fin < $inicio) return false;
+        $texto = substr($contenido, $inicio, $fin - $inicio + 1);
+        return preg_match(
+            '/^\\s*(?:(?:\\$[A-Za-z_]\\w*|request\\s*\\(\\s*\\))\\s*->\\s*session\\s*\\(\\s*\\)|session\\s*\\(\\s*\\))\\s*->\\s*regenerate\\s*\\(\\s*\\)\\s*;\\s*$/i',
+            $texto
+        ) === 1;
     }
 
     private function revisarEnvDistribuido(): void
