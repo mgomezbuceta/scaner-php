@@ -61,7 +61,15 @@ final class InformeJson
             ],
             'hallazgos' => array_map(function (Hallazgo $h) use ($r): array {
                 $datos = $h->aArray();
-                $datos['seguimiento'] = $r->seguimiento[$datos['id']] ?? null;
+                $seguimiento = $r->seguimiento[$datos['id']] ?? null;
+                if (is_array($seguimiento)) {
+                    // El informe no necesita duplicar el hallazgo persistido ni su fragmento.
+                    unset($seguimiento['hallazgo']);
+                    array_walk_recursive($seguimiento, static function (&$valor): void {
+                        if (is_string($valor)) $valor = SanitizadorSalida::texto($valor);
+                    });
+                }
+                $datos['seguimiento'] = $seguimiento;
                 return $datos;
             }, $r->hallazgos),
         ];
