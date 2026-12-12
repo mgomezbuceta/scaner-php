@@ -41,19 +41,19 @@ final class Deserializacion extends ReglaBase
             $contaminado
                 ? 'unserialize() recibe datos de la petición del usuario: permite inyección de objetos PHP (POP chains → RCE).'
                 : 'unserialize() sin la opción allowed_classes.',
-            "Usa json_decode() o, si necesitas unserialize(), pasa ['allowed_classes' => false] (o una lista explícita).");
+            "Usa json_decode() o, si necesitas unserialize(), pasa ['allowed_classes' => false] y valida el formato de los datos.");
     }
-    private function desactivaClasesPermitidas(?Node\\Expr $opciones): bool
+    private function desactivaClasesPermitidas(?Node\Expr $opciones): bool
     {
-        if (!$opciones instanceof Node\\Expr\\Array_) {
+        if (!$opciones instanceof Node\Expr\\Array_) {
             return false;
         }
         foreach ($opciones->items as $item) {
-            if ($item === null || !$item->key instanceof Node\\Scalar\\String_
+            if ($item === null || !$item->key instanceof Node\Scalar\\String_
                 || $item->key->value !== 'allowed_classes') {
                 continue;
             }
-            return $item->value instanceof Node\\Expr\\ConstFetch
+            return $item->value instanceof Node\Expr\\ConstFetch
                 && strtolower($item->value->name->toString()) === 'false';
         }
         // Sin la clave, PHP mantiene allowed_classes=true por defecto.
