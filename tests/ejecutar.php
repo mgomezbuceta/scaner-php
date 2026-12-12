@@ -47,6 +47,9 @@ $reglasFrameworkSinFramework = array_filter($hallazgosPhpGenerico, fn ($h) =>
 );
 comprobar($ldapPhpGenerico !== [], 'un proyecto PHP sin framework debe recibir las comprobaciones LDAP cuando utiliza LDAP');
 comprobar($reglasFrameworkSinFramework === [], 'un proyecto PHP sin framework no debe recibir hallazgos exclusivos de Laravel o CakePHP');
+$hallazgosPhpSinLdap = analizar(__DIR__ . '/fixtures/php-sin-ldap');
+$hallazgosIdentidadSinLdap = array_filter($hallazgosPhpSinLdap, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD');
+comprobar($hallazgosIdentidadSinLdap === [], 'un proyecto PHP sin LDAP ni framework no debe recibir alertas de LDAP o sesión específicas de frameworks');
 
 
 $proyectoFragmentos = ScanerPhp\Nucleo\Proyecto::detectar(dirname(__DIR__));
