@@ -230,6 +230,71 @@ function comprobarSqlConexionTaint(): bool
 }
 
 
+function comprobarSqlIdentificadoresLaravel(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-sql-ident-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php DB::table($_GET["tabla"]);' => true,
+            '<?php DB::table("usuarios");' => false,
+            '<?php $query->from($_GET["tabla"]);' => true,
+            '<?php $query->join($_GET["tabla"], "usuarios.id", "=", "roles.user_id");' => true,
+            '<?php $connection->select($_GET["sql"]);' => true,
+            '<?php $query->select("nombre", "email");' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO SQL identificadores: {$codigo}\n");
+                return false;
+            }
+        }
+        $codigoTipado = <<<'PHP'
+<?php
+class ConsultaController {
+    public function ejecutar(\Illuminate\Database\Connection $connection, \Illuminate\Database\Query\Builder $query) {
+        $connection->select($_GET["sql"]);
+        $query->select($_GET["columna"]);
+    }
+}
+PHP;
+        file_put_contents($directorio . '/Consulta.php', $codigoTipado);
+        $proyectoTipado = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        $indice = new ScanerPhp\Analisis\IndiceMetodos($proyectoTipado, ['Consulta.php']);
+        $astTipado = $parser->parse($codigoTipado);
+        $finder = new \PhpParser\NodeFinder();
+        $llamadas = $finder->findInstanceOf($astTipado, \PhpParser\Node\Expr\MethodCall::class);
+        $contextoTipado = new ScanerPhp\Analisis\Contexto($proyectoTipado, 'Consulta.php', $codigoTipado, $indice);
+        $contextoTipado->entrarClase('ConsultaController', null);
+        $contextoTipado->entrarMetodo('ejecutar');
+        foreach ($llamadas as $llamada) {
+            $regla->inspeccionar($llamada, $contextoTipado);
+        }
+        $hallazgosTipados = $contextoTipado->hallazgos();
+        $conexionDetectada = count(array_filter($hallazgosTipados, fn ($h) =>
+            str_contains($h->descripcion, 'conexión') && $h->severidad === ScanerPhp\Nucleo\Severidad::CRITICA
+        )) === 1;
+        $builderDetectado = count(array_filter($hallazgosTipados, fn ($h) =>
+            str_contains($h->descripcion, 'nombre de columna') && $h->severidad === ScanerPhp\Nucleo\Severidad::MEDIA
+        )) === 1;
+        return $conexionDetectada && $builderDetectado;
+    } finally {
+        @unlink($directorio . '/Consulta.php');
+        @rmdir($directorio);
+    }
+}
+
+
 function comprobarAsignacionMasivaCake(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-cake-mass-' . bin2hex(random_bytes(6));

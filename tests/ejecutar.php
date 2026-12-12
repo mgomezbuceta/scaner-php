@@ -558,6 +558,7 @@ comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores
 comprobar(comprobarXssBladeJsonEncode(), 'Blade no considera json_encode seguro en salida HTML sin escapar');
 comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
+comprobar(comprobarSqlIdentificadoresLaravel(), 'Laravel detecta tablas, columnas y consultas dinámicas no enlazables');
 comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields literales como restricción de asignación');
 comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
 comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
