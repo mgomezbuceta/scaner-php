@@ -20,7 +20,7 @@ final class Clasificador
         // Laravel
         'input', 'get', 'query', 'post', 'all', 'only', 'except', 'json', 'cookie', 'header',
         'file', 'allfiles', 'route', 'string', 'str', 'collect', 'validated', 'safe', 'getcontent',
-        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname',
+        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname', 'getclientoriginalextension',
         // CakePHP / PSR-7
         'getdata', 'getquery', 'getparam', 'getqueryparams', 'getparsedbody', 'getcookie',
         'getcookieparams', 'getuploadedfile', 'getuploadedfiles', 'getheaderline', 'getheader',
