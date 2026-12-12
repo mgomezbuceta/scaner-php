@@ -140,11 +140,11 @@ final class Seguimiento
             return ['schema' => 1, 'proyecto_id' => $this->proyectoId, 'alcance' => null, 'alcance_completo' => null, 'ultima_auditoria' => null, 'auditoria_completa' => false, 'hallazgos' => []];
         }
         if (is_link($this->fichero)) {
-            throw new \\RuntimeException('El registro de seguimiento no puede ser un enlace simbólico.');
+            throw new \RuntimeException('El registro de seguimiento no puede ser un enlace simbólico.');
         }
         $handle = @fopen($this->fichero, 'rb');
         if ($handle === false) {
-            throw new \\RuntimeException('No se pudo abrir el registro de seguimiento.');
+            throw new \RuntimeException('No se pudo abrir el registro de seguimiento.');
         }
         try {
             // Compara el fichero abierto con lstat para detectar sustituciones por symlink
@@ -156,14 +156,14 @@ final class Seguimiento
                 || (($ruta['mode'] & 0170000) !== 0100000)
                 || $abierto['dev'] !== $ruta['dev'] || $abierto['ino'] !== $ruta['ino']
                 || $abierto['size'] > self::MAX_BYTES) {
-                throw new \\RuntimeException('El registro de seguimiento no es un fichero regular válido o supera el tamaño permitido.');
+                throw new \RuntimeException('El registro de seguimiento no es un fichero regular válido o supera el tamaño permitido.');
             }
             if (!@chmod($this->fichero, 0600) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
-                throw new \\RuntimeException('El registro de seguimiento no tiene permisos privados.');
+                throw new \RuntimeException('El registro de seguimiento no tiene permisos privados.');
             }
             $contenido = stream_get_contents($handle, self::MAX_BYTES + 1);
             if ($contenido === false || strlen($contenido) > self::MAX_BYTES) {
-                throw new \\RuntimeException('No se pudo leer el registro de seguimiento dentro del límite permitido.');
+                throw new \RuntimeException('No se pudo leer el registro de seguimiento dentro del límite permitido.');
             }
         } finally {
             fclose($handle);
@@ -207,7 +207,7 @@ final class Seguimiento
             }
             if (!@rename($temporal, $this->fichero) || is_link($this->fichero)
                 || !is_file($this->fichero) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
-                throw new \\RuntimeException('No se pudo publicar el registro de seguimiento con permisos privados.');
+                throw new \RuntimeException('No se pudo publicar el registro de seguimiento con permisos privados.');
             }
         } finally {
             if (is_file($temporal)) {
@@ -230,7 +230,7 @@ final class Seguimiento
         }
         $lock = @fopen($lockPath, 'c+b');
         if ($lock === false) {
-            throw new \\RuntimeException('No se pudo abrir el bloqueo del seguimiento.');
+            throw new \RuntimeException('No se pudo abrir el bloqueo del seguimiento.');
         }
         $abierto = fstat($lock);
         $ruta = lstat($lockPath);
@@ -239,11 +239,11 @@ final class Seguimiento
             || (($ruta['mode'] & 0170000) !== 0100000)
             || $abierto['dev'] !== $ruta['dev'] || $abierto['ino'] !== $ruta['ino']) {
             fclose($lock);
-            throw new \\RuntimeException('El bloqueo no es un fichero regular seguro.');
+            throw new \RuntimeException('El bloqueo no es un fichero regular seguro.');
         }
         if (!@chmod($lockPath, 0600) || ((fileperms($lockPath) ?: 0) & 0077) !== 0) {
             fclose($lock);
-            throw new \\RuntimeException('No se pudieron asegurar los permisos del bloqueo de seguimiento.');
+            throw new \RuntimeException('No se pudieron asegurar los permisos del bloqueo de seguimiento.');
         }
         try {
             if (!flock($lock, LOCK_EX)) {
