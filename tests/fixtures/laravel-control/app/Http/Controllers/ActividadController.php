@@ -17,4 +17,8 @@ class ActividadController
     {
         return ActividadConsulta::findOrFail($id)->delete();
     }
+    public function deleteFromGroup($id)
+    {
+        return ActividadConsulta::findOrFail($id)->delete();
+    }
 }
