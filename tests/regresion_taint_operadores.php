@@ -94,13 +94,13 @@ function comprobarDeserializacionAllowedClasses(): bool
     if (!mkdir($directorio, 0700, true)) return false;
 
     try {
-        $proyecto = new ScanerPhp\Nucleo\\Proyecto($directorio, ScanerPhp\Nucleo\\TipoFramework::DESCONOCIDO, null);
-        $regla = new ScanerPhp\Reglas\\Codigo\\Deserializacion();
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\Deserializacion();
         $parser = new ParserFactory();
         $casos = [
             '<?php unserialize($_GET["data"]);' => true,
             '<?php unserialize($_GET["data"], ["allowed_classes" => true]);' => true,
-            '<?php unserialize($_GET["data"], ["allowed_classes" => ["App\\Model"]]);' => true,
+            '<?php unserialize($_GET["data"], ["allowed_classes" => ["App\\\\Model"]]);' => true,
             '<?php unserialize($_GET["data"], $opciones);' => true,
             '<?php unserialize($_GET["data"], ["allowed_classes" => false]);' => false,
             '<?php unserialize($datosLocales, ["allowed_classes" => false]);' => false,
@@ -108,10 +108,10 @@ function comprobarDeserializacionAllowedClasses(): bool
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->createForNewestSupportedVersion()->parse($codigo);
-            $contexto = new ScanerPhp\Analisis\\Contexto($proyecto, 'unserialize.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'unserialize.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
-                fwrite(STDERR, "FALLO unserialize: {$codigo}\\n");
+                fwrite(STDERR, "FALLO unserialize: {$codigo}\n");
                 return false;
             }
         }
@@ -120,7 +120,8 @@ function comprobarDeserializacionAllowedClasses(): bool
         @rmdir($directorio);
     }
 }
-\nfunction comprobarClavesCondicionCake(): bool
+
+function comprobarClavesCondicionCake(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-cake-sql-' . bin2hex(random_bytes(6));
     if (!mkdir($directorio, 0700, true)) {
