@@ -170,8 +170,8 @@ function comprobarSqlIdentificadoresLaravel(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::LARAVEL, null);
-        $regla = new ScanerPhp\\Reglas\\Codigo\\InyeccionSql();
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::LARAVEL, null);
+        $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
             '<?php DB::table($_GET["tabla"]);' => true,
@@ -184,10 +184,10 @@ function comprobarSqlIdentificadoresLaravel(): bool
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->parse($codigo);
-            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'consulta.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
-                fwrite(STDERR, "FALLO SQL identificadores: {$codigo}\\n");
+                fwrite(STDERR, "FALLO SQL identificadores: {$codigo}\n");
                 return false;
             }
         }
