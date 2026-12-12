@@ -127,8 +127,16 @@ final class Contexto
         string $recomendacion,
         Certeza $certeza = Certeza::POTENCIAL,
         TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
+        ?Node $identidad = null,
     ): void {
         $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
+        $nodoIdentidad = $identidad ?? ($ubicacion instanceof Node ? $ubicacion : null);
+        $impresora = new \PhpParser\PrettyPrinter\Standard();
+        $codigoIdentidad = $nodoIdentidad instanceof Expr
+            ? $impresora->prettyPrintExpr($nodoIdentidad)
+            : ($nodoIdentidad === null ? '' : $impresora->prettyPrint([$nodoIdentidad]));
+        $huella = $nodoIdentidad === null ? '' : get_class($nodoIdentidad) . '|' . $codigoIdentidad;
+        $huella = preg_replace('/\s+/', ' ', trim($huella)) ?? trim($huella);
         $this->hallazgos[] = new Hallazgo(
             $regla->id(),
             $regla->titulo(),
@@ -140,6 +148,9 @@ final class Contexto
             $this->fragmento($linea),
             $certeza,
             $tipo,
+            '',
+            '',
+            $huella,
         );
     }
 
