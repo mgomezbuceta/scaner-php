@@ -49,7 +49,7 @@ final class EjecucionComandos extends ReglaBase
         // escapeshellcmd() neutraliza metacaracteres de shell, pero no convierte
         // el valor en un argumento único: espacios y opciones siguen permitiendo
         // inyección de argumentos. No equivale a escapeshellarg().
-        if ($comando instanceof Expr\\FuncCall && $this->funcion($comando) === 'escapeshellcmd') {
+        if ($comando instanceof Expr\FuncCall && $this->funcion($comando) === 'escapeshellcmd') {
             $ctx->reportar($this, Severidad::MEDIA, $nodo,
                 "Se construye {$donde} con escapeshellcmd() aplicado a datos externos; puede persistir una inyección de argumentos.",
                 'No interpolar datos del usuario en una cadena de shell. Usa argv (proc_open/Process con array) y valida cada argumento; si necesitas una cadena, escapa cada argumento individualmente con escapeshellarg().');
