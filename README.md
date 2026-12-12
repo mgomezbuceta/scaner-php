@@ -154,7 +154,8 @@ cierran hallazgos. Para que el análisis pueda considerarse completo debe habili
 ## Privacidad de informes
 
 - Los informes no incluyen fragmentos literales del código fuente ni rutas absolutas del proyecto.
-- Se sanea el texto exportado para retirar controles de terminal y patrones habituales de credenciales.
+- Se sanea el texto exportado para retirar controles de terminal y patrones habituales de credenciales, incluidas URLs MySQL/PostgreSQL con usuario y contraseña.
+- La alerta de `.env` distribuido exige que Git tenga el fichero en su índice; un `.env` local ignorado no se considera publicado.
 - Los informes guardados con `--salida` se publican de forma atómica y con permisos `0600`.
 - El JSON sustituye secuencias UTF-8 inválidas para evitar que un hallazgo impida generar el informe.
 
