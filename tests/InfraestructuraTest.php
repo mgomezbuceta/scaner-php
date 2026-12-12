@@ -353,6 +353,16 @@ function comprobarSeguimientoPersistente(): array
         $resultados['sanitiza secretos y controles de terminal'] =
             !str_contains($sanitizado, 'secreto123') && !str_contains($sanitizado, chr(27));
 
+        $sanitizadoComplejo = ScanerPhp\\Nucleo\\SanitizadorSalida::texto(
+            'password="frase secreta larga" token=abc1234567890123456789 https://usuario:clave@example.test '
+            . "-----BEGIN PRIVATE KEY-----\\nCLAVE_PRIVADA_PRUEBA\\n-----END PRIVATE KEY-----"
+        );
+        $resultados['redacta credenciales entrecomilladas, URL y claves privadas'] =
+            !str_contains($sanitizadoComplejo, 'frase secreta larga')
+            && !str_contains($sanitizadoComplejo, 'abc1234567890123456789')
+            && !str_contains($sanitizadoComplejo, 'usuario:clave')
+            && !str_contains($sanitizadoComplejo, 'CLAVE_PRIVADA_PRUEBA');
+
         $proyectoInforme = new Proyecto($base . '/proyecto-privado', TipoFramework::DESCONOCIDO, null);
         $resultado = new ScanerPhp\Informe\Resultado($proyectoInforme, [$hallazgo], 1, 0, 0, [], 0.1, $recargado->registros(), true);
         $json = (new ScanerPhp\Informe\InformeJson())->generar($resultado);
