@@ -20,7 +20,8 @@ final class SanitizadorSalida
         // Cabeceras de autenticación y valores asignados, incluidos valores entrecomillados con espacios.
         $valor = preg_replace('/(?i)\\b(authorization\\s*:\\s*(?:bearer|basic)\\s+)\\S+/', '$1[REDACTADO]', $valor) ?? $valor;
         $claves = 'password|passwd|pwd|secret(?:[_-]?key)?|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|security[_-]?salt|app[_-]?(?:key|secret)|db[_-]?password|ldap[_-]?password|encryption[_-]?key|signing[_-]?key|token|credential';
-        $valor = preg_replace('/(?i)(["\\']?(?:' . $claves . ')["\\']?\\s*[:=]\\s*)(?:"[^"\\r\\n]*"|\\'[^\\'\\r\\n]*\\'|[^\\s,;&]+)/', '$1[REDACTADO]', $valor) ?? $valor;
+        $patronAsignacion = "~(?i)([\"']?(?:{$claves})[\"']?\\s*[:=]\\s*)(\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;&]+)~";
+        $valor = preg_replace($patronAsignacion, '$1[REDACTADO]', $valor) ?? $valor;
 
         // Secretos reconocibles por formato, aunque no estén asociados a una clave descriptiva.
         $valor = preg_replace('/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/', '[CLAVE_PRIVADA_REDACTADA]', $valor) ?? $valor;
