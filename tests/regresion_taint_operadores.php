@@ -330,6 +330,9 @@ function comprobarEjecucionProcesosArgv(): bool
             '<?php \Symfony\Component\Process\Process::fromShellCommandline($_GET["cmd"]);' => true,
             '<?php \Symfony\Component\Process\Process::run(["/usr/bin/grep", $_GET["pattern"]]);' => false,
             '<?php proc_open($_GET["cmd"], [], $pipes);' => true,
+            '<?php exec("grep " . escapeshellcmd($_GET["pattern"]));' => true,
+            '<?php exec("grep " . escapeshellarg($_GET["pattern"]));' => false,
+            '<?php exec(escapeshellcmd($_GET["cmd"]));' => true,
         ];
 
         foreach ($casos as $codigo => $esperado) {
