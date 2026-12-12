@@ -57,7 +57,14 @@ final class InyeccionSql extends ReglaBase
 
         $funcion = $this->funcion($nodo);
         if ($funcion !== null && isset(self::FUNCIONES[$funcion])) {
-            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, self::FUNCIONES[$funcion]), $funcion . '()');
+            $indiceSql = match ($funcion) {
+                // pg_query() admite tanto pg_query($sql) como pg_query($connection, $sql).
+                'pg_query' => count($nodo->args) === 1 ? 0 : 1,
+                // En la extensión SQLite antigua, la consulta es siempre el primer argumento.
+                'sqlite_query' => 0,
+                default => self::FUNCIONES[$funcion],
+            };
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, $indiceSql), $funcion . '()');
             return;
         }
 
