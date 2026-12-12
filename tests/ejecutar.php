@@ -536,6 +536,7 @@ comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
 comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields literales como restricción de asignación');
 comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
+comprobar(comprobarSaneadoresRutaArchivo(), 'basename y pathinfo no neutralizan rutas controladas por el usuario');
 comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
 comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
 comprobar(comprobarSsrfTiposLocales(), 'SSRF resuelve clientes Guzzle en variables locales y propiedades tipadas');
