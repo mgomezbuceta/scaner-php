@@ -54,6 +54,7 @@ function comprobarXssBladeJsonEncode(): bool
         file_put_contents($directorio . '/composer.json', json_encode([
             'require' => ['laravel/framework' => '^12.0'],
         ]));
+        file_put_contents($directorio . '/artisan', '<?php // Laravel application entry point');
         $vista = <<<'BLADE'
 {!! json_encode(request('q')) !!}
 {!! Js::from(request('q')) !!}
