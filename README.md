@@ -149,8 +149,7 @@ que se cambie expresamente su estado.
 La ausencia de un hallazgo solo permite marcarlo como corregido cuando se ejecuta una auditoría
 completa con el mismo alcance que la última auditoría completa. Los análisis con reglas filtradas,
 exclusiones, comprobación de dependencias desactivada, errores de análisis o recorrido truncado no
-cierran hallazgos. Para que el análisis pueda considerarse completo también debe habilitarse `--con-red`
-cuando el proyecto tenga dependencias que deban comprobarse; el envío de nombres de paquetes es explícito. El filtro `--minima` y la baseline no impiden que el registro recoja los hallazgos.
+cierran hallazgos. Para que el análisis pueda considerarse completo debe habilitarse `--con-red`; el envío de nombres de paquetes es explícito. El filtro `--minima` y la baseline no impiden que el registro recoja los hallazgos.
 
 ## Privacidad de informes
 
