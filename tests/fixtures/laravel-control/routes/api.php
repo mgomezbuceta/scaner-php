@@ -1,5 +1,5 @@
 <?php
-use App\Http\Controllers\ActividadController;
+use App\Http\Controllers\ActividadController as ApiActividadController;
 
 Route::put('/api/actividad/{id}', [ApiActividadController::class, 'delete']);
 Route::put('/api/actividad/{id}/segura', [ApiActividadController::class, 'update'])->middleware('can:update,actividad');
