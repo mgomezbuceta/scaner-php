@@ -170,7 +170,7 @@ function comprobarSqlIdentificadoresLaravel(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::LARAVEL, null);
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
         $regla = new ScanerPhp\Reglas\Codigo\InyeccionSql();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
