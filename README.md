@@ -1,6 +1,12 @@
 # scaner-php
 
-Detector de vulnerabilidades por análisis estático para proyectos **Laravel 11–13** y **CakePHP 4–5**.
+Analizador estático de seguridad para proyectos **PHP**, independiente del framework.
+
+Incluye reglas genéricas aplicables a PHP y reglas especializadas que se activan cuando se detectan
+tecnologías o frameworks compatibles. Laravel y CakePHP cuentan con comprobaciones específicas
+(Laravel 11–13 y CakePHP 4–5); los proyectos PHP puros, heredados o basados en otros frameworks
+siguen recibiendo el análisis genérico y las comprobaciones tecnológicas que correspondan, sin
+necesitar instalar ni declarar un framework concreto.
 
 Analiza el código PHP con un AST (`nikic/php-parser`) y sigue la entrada del usuario desde
 `$request->input()`, `$this->request->getQuery()`, `$_GET`, los parámetros de las acciones de los
@@ -222,6 +228,8 @@ las credenciales). Si no quieres revelar siquiera esos metadatos, no actives esa
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - El análisis de dependencias exige un `composer.lock` legible y con estructura válida; si está corrupto o contiene entradas mal formadas, se emite un aviso y no se presenta el análisis como completo. La consulta a Packagist solo acepta respuestas HTTP 200 y limita las redirecciones a HTTPS.
+
+- La detección de framework no limita el análisis general: las reglas de código y las reglas de proyecto independientes (por ejemplo, exposición pública, secretos versionados y LDAP) se ejecutan también cuando no se reconoce Laravel o CakePHP. Las comprobaciones ligadas a una plataforma concreta deben activarse solo si esa plataforma está presente; la ausencia de LDAP, por ejemplo, no genera hallazgos por sí misma.
 
 - En Laravel, el índice de clases recoge `$fillable` y `$guarded` literales, incluida la herencia y traits inequívocos. Para llamadas estáticas, variables locales y parámetros con tipo inequívoco, y propiedades `$this->modelo` tipadas, comprueba si la allowlist incluye nombres sensibles habituales (`is_admin`, `role`, `owner_id`, `balance`, etc.). Una lista literal sin esos nombres baja el hallazgo a BAJA; una lista dinámica queda en MEDIA. Si un modelo Eloquent no declara protección, se respeta el `guarded=['*']` predeterminado. `forceFill` sigue siendo de ALTA porque omite esa protección. No se resuelven todavía tipos de variables locales/parametrizadas ni configuración de fillable realizada dinámicamente en runtime.
 - La regla SSRF resuelve clientes creados mediante `new`, variables locales con tipo inequívoco y propiedades `$this->cliente` tipadas, además de fachadas/factories reconocidas. No infiere tipos por nombres genéricos (`$client`, `$http`) ni resuelve alias, factories arbitrarias o dependencias inyectadas sin tipo.
