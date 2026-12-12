@@ -37,6 +37,17 @@ function comprobar(bool $condicion, string $mensaje): void
     }
 }
 
+$hallazgosPhpGenerico = analizar(__DIR__ . '/fixtures/php-generico');
+$ldapPhpGenerico = array_filter($hallazgosPhpGenerico, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'ldap_search')
+);
+$reglasFrameworkSinFramework = array_filter($hallazgosPhpGenerico, fn ($h) =>
+    in_array($h['regla'], ['CONFIG_LARAVEL', 'CONFIG_CAKEPHP', 'CONTROL_ACCESO_LARAVEL', 'CONTROL_ACCESO_CAKE'], true)
+);
+comprobar($ldapPhpGenerico !== [], 'un proyecto PHP sin framework debe recibir las comprobaciones LDAP cuando utiliza LDAP');
+comprobar($reglasFrameworkSinFramework === [], 'un proyecto PHP sin framework no debe recibir hallazgos exclusivos de Laravel o CakePHP');
+
 
 $proyectoFragmentos = ScanerPhp\Nucleo\Proyecto::detectar(dirname(__DIR__));
 $contextoFragmentos = new ScanerPhp\Analisis\Contexto(
