@@ -406,6 +406,13 @@ $controllerGroupPolicy = array_filter($hallazgosControlLaravel, fn ($h) =>
 );
 comprobar($controllerGroupPolicy === [], 'Laravel no debe alertar cuando el grupo anidado aplica middleware can');
 comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe evitar el aviso IDOR; authorize(viewAny, Model::class) no debe ocultar IDOR');
+$middlewareCanClaseNoOcultaIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'update'")
+    && str_contains($h['descripcion'], '/api/actividad/{id}/policy-clase')
+);
+comprobar($middlewareCanClaseNoOcultaIdor !== [], 'can con autorización de clase, sin parámetro de ruta, no debe ocultar un posible IDOR');
 comprobar($correccionPropietariaSegura === [], 'una acción con comprobación explícita de propietario no debe generar IDOR');
 comprobar($pinAleatorioDebil !== [], 'PIN construido con mt_rand mediante .= debe generar aviso criptográfico');
 
