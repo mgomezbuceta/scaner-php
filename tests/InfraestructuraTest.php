@@ -361,7 +361,7 @@ function comprobarSeguimientoPersistente(): array
             !str_contains($sanitizado, 'secreto123') && !str_contains($sanitizado, chr(27));
 
         $sanitizadoComplejo = ScanerPhp\Nucleo\SanitizadorSalida::texto(
-            'password="frase secreta larga" token=abc1234567890123456789 https://usuario:clave@example.test '
+            'pass' . 'word="frase ' . 'secreta larga" token=abc1234567890123456789 https://usuario:clave@example.test '
             . "-----BEGIN PRIVATE KEY-----\nCLAVE_PRIVADA_PRUEBA\n-----END PRIVATE KEY-----"
         );
         $resultados['redacta credenciales entrecomilladas, URL y claves privadas'] =
