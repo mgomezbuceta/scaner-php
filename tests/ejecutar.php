@@ -47,6 +47,29 @@ $reglasFrameworkSinFramework = array_filter($hallazgosPhpGenerico, fn ($h) =>
 );
 comprobar($ldapPhpGenerico !== [], 'un proyecto PHP sin framework debe recibir las comprobaciones LDAP cuando utiliza LDAP');
 comprobar($reglasFrameworkSinFramework === [], 'un proyecto PHP sin framework no debe recibir hallazgos exclusivos de Laravel o CakePHP');
+
+$proyectoWrappersSsrf = sys_get_temp_dir() . '/scaner-ssrf-wrappers-' . bin2hex(random_bytes(5));
+mkdir($proyectoWrappersSsrf, 0700, true);
+file_put_contents($proyectoWrappersSsrf . '/remote.php', <<<'PHP'
+<?php
+get_headers($_GET['url']);
+file_get_contents('https://' . $_GET['host'] . '/recurso');
+$handle = fopen('http://' . $_GET['host'] . '/archivo', 'r');
+readfile('https://' . $_GET['host'] . '/imagen');
+getimagesize('https://' . $_GET['host'] . '/imagen.png');
+simplexml_load_file('https://' . $_GET['host'] . '/feed.xml');
+file_get_contents('/var/data/local.csv');
+PHP);
+$hallazgosWrappersSsrf = analizar($proyectoWrappersSsrf);
+$hallazgosSsrfWrappers = array_values(array_filter($hallazgosWrappersSsrf, fn ($h) => $h['regla'] === 'SSRF'));
+comprobar(count($hallazgosSsrfWrappers) >= 6, 'los wrappers HTTP de PHP con URL remota controlada deben generar SSRF');
+comprobar(
+    count(array_filter($hallazgosSsrfWrappers, fn ($h) => str_contains($h['descripcion'], 'wrapper HTTP'))) >= 5,
+    'el informe debe identificar expresamente SSRF en wrappers HTTP nativos'
+);
+unlink($proyectoWrappersSsrf . '/remote.php');
+rmdir($proyectoWrappersSsrf);
+
 $hallazgosPhpSinLdap = analizar(__DIR__ . '/fixtures/php-sin-ldap');
 $hallazgosIdentidadSinLdap = array_filter($hallazgosPhpSinLdap, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD');
 comprobar($hallazgosIdentidadSinLdap === [], 'un proyecto PHP sin LDAP ni framework no debe recibir alertas de LDAP o sesión específicas de frameworks');
