@@ -26,7 +26,7 @@ final class InyeccionSql extends ReglaBase
     ];
 
     /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
-    private const METODOS_CONEXION = ['execute', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'select', 'selectone', 'rawquery'];
+    private const METODOS_CONEXION = ['execute', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
 
     /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
@@ -86,6 +86,24 @@ final class InyeccionSql extends ReglaBase
             return;
         }
 
+        if ($metodo === 'select') {
+            $esConexion = $this->esConexionSql($nodo->var, $ctx);
+            if ($esConexion === true) {
+                $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), '->select() de conexión');
+                return;
+            }
+            if ($esConexion === null && $ctx->nivel($this->arg($nodo, 0)) === Nivel::CONTAMINADO) {
+                $ctx->reportar(
+                    $this,
+                    Severidad::MEDIA,
+                    $nodo,
+                    'El argumento de ->select() está controlado por el usuario, pero no se ha podido determinar si el receptor es una conexión SQL o un query builder.',
+                    'Comprueba el tipo del receptor. Si es una conexión, utiliza bindings; si es un query builder, valida las columnas contra una lista blanca.'
+                );
+                return;
+            }
+        }
+
         if (in_array($metodo, self::METODOS_CONEXION, true)) {
             $sql = $this->arg($nodo, 0);
             // $query->execute() / $tabla->query() sin argumentos o con arrays de parámetros no son SQL.
@@ -131,6 +149,41 @@ final class InyeccionSql extends ReglaBase
                 );
             }
         }
+    }
+
+    /** Devuelve true para conexiones SQL, false para query builders y null si el tipo no se conoce. */
+    private function esConexionSql(Node $receptor, Contexto $ctx): ?bool
+    {
+        $tipo = null;
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
+            $tipo = $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $receptor->name);
+        } elseif ($receptor instanceof Expr\PropertyFetch
+            && $receptor->var instanceof Expr\Variable && $receptor->var->name === 'this'
+            && $receptor->name instanceof Node\Identifier
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
+            $tipo = $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $receptor->name->toString());
+        }
+        if ($tipo === null) {
+            return null;
+        }
+        $tipo = strtolower(ltrim($tipo, chr(92)));
+        if (in_array($tipo, [
+            'pdo',
+            'mysqli',
+            'illuminate\database\connection',
+            'illuminate\database\connectioninterface',
+            'illuminate\database\mysqlconnection',
+            'illuminate\database\postgresgresconnection',
+            'illuminate\database\sqliteconnection',
+        ], true)) {
+            return true;
+        }
+        if (str_contains($tipo, '\query\builder') || str_contains($tipo, '\eloquent\builder')
+            || str_contains($tipo, '\cake\orm\query')) {
+            return false;
+        }
+        return null;
     }
 
     private function nombreOriginal(Node $nodo): string
