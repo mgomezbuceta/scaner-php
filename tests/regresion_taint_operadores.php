@@ -103,7 +103,7 @@ function comprobarDeserializacionAllowedClasses(): bool
             '<?php unserialize($_GET["data"], ["allowed_classes" => ["App\\\\Model"]]);' => true,
             '<?php unserialize($_GET["data"], $opciones);' => true,
             '<?php unserialize($_GET["data"], ["allowed_classes" => false]);' => false,
-            '<?php unserialize($datosLocales, ["allowed_classes" => false]);' => false,
+            '<?php unserialize("a:0:{}", ["allowed_classes" => false]);' => false,
         ];
 
         foreach ($casos as $codigo => $esperado) {
