@@ -50,7 +50,7 @@ final class Hallazgo
     public function ficheroInforme(): string
     {
         $fichero = SanitizadorSalida::texto($this->fichero);
-        if ($fichero === '' || str_starts_with($fichero, '/') || str_starts_with($fichero, '\\\\')
+        if ($fichero === '' || str_starts_with($fichero, '/') || str_starts_with($fichero, '\\')
             || preg_match('/^[A-Za-z]:/', $fichero)
             || preg_match('#(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)#', $fichero)) {
             return '[ruta omitida]';
