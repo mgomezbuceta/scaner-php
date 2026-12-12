@@ -46,6 +46,18 @@ final class Hallazgo
         };
     }
 
+    /** Devuelve solo una ubicación relativa apta para exportar. */
+    public function ficheroInforme(): string
+    {
+        $fichero = SanitizadorSalida::texto($this->fichero);
+        if ($fichero === '' || str_starts_with($fichero, '/') || str_starts_with($fichero, '\\\\')
+            || preg_match('/^[A-Za-z]:/', $fichero)
+            || preg_match('#(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)#', $fichero)) {
+            return '[ruta omitida]';
+        }
+        return $fichero;
+    }
+
     public function aArray(): array
     {
         return [
@@ -55,7 +67,7 @@ final class Hallazgo
             'severidad' => strtolower($this->severidad->name),
             'certeza' => $this->certeza->value,
             'tipo' => $this->tipo->value,
-            'fichero' => SanitizadorSalida::texto($this->fichero),
+            'fichero' => $this->ficheroInforme(),
             'linea' => $this->linea,
             'descripcion' => SanitizadorSalida::texto($this->descripcion),
             'escenario' => SanitizadorSalida::texto($this->descripcion),
