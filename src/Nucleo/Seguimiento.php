@@ -139,15 +139,34 @@ final class Seguimiento
         if (!file_exists($this->fichero)) {
             return ['schema' => 1, 'proyecto_id' => $this->proyectoId, 'alcance' => null, 'alcance_completo' => null, 'ultima_auditoria' => null, 'auditoria_completa' => false, 'hallazgos' => []];
         }
-        if (is_link($this->fichero) || !is_file($this->fichero) || (filesize($this->fichero) ?: 0) > self::MAX_BYTES) {
-            throw new \RuntimeException('El registro de seguimiento no es un fichero regular válido o supera el tamaño permitido.');
+        if (is_link($this->fichero)) {
+            throw new \\RuntimeException('El registro de seguimiento no puede ser un enlace simbólico.');
         }
-        if (!@chmod($this->fichero, 0600) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
-            throw new \RuntimeException('El registro de seguimiento no tiene permisos privados.');
+        $handle = @fopen($this->fichero, 'rb');
+        if ($handle === false) {
+            throw new \\RuntimeException('No se pudo abrir el registro de seguimiento.');
         }
-        $contenido = file_get_contents($this->fichero);
-        if ($contenido === false) {
-            throw new \RuntimeException('No se pudo leer el registro de seguimiento.');
+        try {
+            // Compara el fichero abierto con lstat para detectar sustituciones por symlink
+            // entre la comprobación inicial y fopen().
+            $abierto = fstat($handle);
+            $ruta = lstat($this->fichero);
+            if ($abierto === false || $ruta === false
+                || (($abierto['mode'] & 0170000) !== 0100000)
+                || (($ruta['mode'] & 0170000) !== 0100000)
+                || $abierto['dev'] !== $ruta['dev'] || $abierto['ino'] !== $ruta['ino']
+                || $abierto['size'] > self::MAX_BYTES) {
+                throw new \\RuntimeException('El registro de seguimiento no es un fichero regular válido o supera el tamaño permitido.');
+            }
+            if (!@chmod($this->fichero, 0600) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+                throw new \\RuntimeException('El registro de seguimiento no tiene permisos privados.');
+            }
+            $contenido = stream_get_contents($handle, self::MAX_BYTES + 1);
+            if ($contenido === false || strlen($contenido) > self::MAX_BYTES) {
+                throw new \\RuntimeException('No se pudo leer el registro de seguimiento dentro del límite permitido.');
+            }
+        } finally {
+            fclose($handle);
         }
         try {
             $datos = json_decode($contenido, true, 512, JSON_THROW_ON_ERROR);
@@ -186,8 +205,9 @@ final class Seguimiento
             if (@chmod($temporal, 0600) === false || file_put_contents($temporal, $json, LOCK_EX) === false || !@chmod($temporal, 0600)) {
                 throw new \RuntimeException('No se pudo escribir el registro de seguimiento con permisos privados.');
             }
-            if (!@rename($temporal, $this->fichero)) {
-                throw new \RuntimeException('No se pudo actualizar el registro de seguimiento.');
+            if (!@rename($temporal, $this->fichero) || is_link($this->fichero)
+                || !is_file($this->fichero) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+                throw new \\RuntimeException('No se pudo publicar el registro de seguimiento con permisos privados.');
             }
         } finally {
             if (is_file($temporal)) {
@@ -210,11 +230,20 @@ final class Seguimiento
         }
         $lock = @fopen($lockPath, 'c+b');
         if ($lock === false) {
-            throw new \RuntimeException('No se pudo abrir el bloqueo del seguimiento.');
+            throw new \\RuntimeException('No se pudo abrir el bloqueo del seguimiento.');
+        }
+        $abierto = fstat($lock);
+        $ruta = lstat($lockPath);
+        if ($abierto === false || $ruta === false
+            || (($abierto['mode'] & 0170000) !== 0100000)
+            || (($ruta['mode'] & 0170000) !== 0100000)
+            || $abierto['dev'] !== $ruta['dev'] || $abierto['ino'] !== $ruta['ino']) {
+            fclose($lock);
+            throw new \\RuntimeException('El bloqueo no es un fichero regular seguro.');
         }
         if (!@chmod($lockPath, 0600) || ((fileperms($lockPath) ?: 0) & 0077) !== 0) {
             fclose($lock);
-            throw new \RuntimeException('No se pudieron asegurar los permisos del bloqueo de seguimiento.');
+            throw new \\RuntimeException('No se pudieron asegurar los permisos del bloqueo de seguimiento.');
         }
         try {
             if (!flock($lock, LOCK_EX)) {
