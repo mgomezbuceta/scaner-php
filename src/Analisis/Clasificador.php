@@ -415,12 +415,16 @@ final class Clasificador
         // Debe evaluarse antes del resumen interprocedimental: hash() es una función nativa
         // y su tercer argumento determina si devuelve bytes binarios o texto hexadecimal.
         if ($funcion === 'hash') {
-            return $this->hashDevuelveHexadecimal($llamada)
-                ? Nivel::SEGURO
-                : Nivel::max(...array_map(
-                    fn (Node\\Arg $arg): Nivel => $this->nivel($arg->value, $saneadores, $metodosThisSeguros),
-                    $llamada->args
-                ));
+            if ($this->hashDevuelveHexadecimal($llamada)) {
+                return Nivel::SEGURO;
+            }
+            $niveles = [];
+            foreach ($llamada->args as $arg) {
+                if ($arg instanceof Node\\Arg) {
+                    $niveles[] = $this->nivel($arg->value, $saneadores, $metodosThisSeguros);
+                }
+            }
+            return $niveles === [] ? Nivel::DESCONOCIDO : Nivel::max(...$niveles);
         }
 
         $indice = $this->indiceMetodos;
