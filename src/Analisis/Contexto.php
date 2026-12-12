@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Analisis;
 
 use PhpParser\Node;
+use PhpParser\Node\Expr;
 use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
@@ -29,7 +30,7 @@ final class Contexto
     public function __construct(
         public readonly Proyecto $proyecto,
         public readonly string $fichero,
-        string $codigo,
+        private readonly string $codigo,
         public readonly ?IndiceMetodos $indiceMetodos = null,
     ) {
         $this->lineas = preg_split('/\R/', $codigo) ?: [];
@@ -99,6 +100,42 @@ final class Contexto
         return $this->clasificador->nivel($nodo, $saneadores);
     }
 
+    /**
+     * Clasifica el contexto de salida usando únicamente el marcado previo al nodo.
+     * No interpreta HTML completo: devuelve desconocido cuando no hay evidencia suficiente.
+     */
+    public function contextoSalida(int $posicion): string
+    {
+        $antes = $posicion >= 0 ? substr($this->codigo, 0, $posicion) : '';
+        $script = strripos($antes, '<script');
+        $finScript = strripos($antes, '</script');
+        if ($script !== false && ($finScript === false || $script > $finScript)) {
+            return 'javascript';
+        }
+        $style = strripos($antes, '<style');
+        $finStyle = strripos($antes, '</style');
+        if ($style !== false && ($finStyle === false || $style > $finStyle)) {
+            return 'css';
+        }
+
+        $apertura = strrpos($antes, '<');
+        $cierre = strrpos($antes, '>');
+        if ($apertura !== false && ($cierre === false || $apertura > $cierre)) {
+            $atributo = substr($antes, $apertura);
+            if (preg_match('/\b(?:href|src|action|formaction|xlink:href)\s*=\s*["\'][^"\']*$/i', $atributo)) {
+                return 'url';
+            }
+            if (preg_match('/\bstyle\s*=\s*["\'][^"\']*$/i', $atributo)) {
+                return 'css';
+            }
+            if (preg_match('/\b[a-z_:][a-z0-9_:.-]*\s*=\s*["\'][^"\']*$/i', $atributo)) {
+                return 'atributo';
+            }
+        }
+
+        return preg_match('/<\/?[a-z][^>]*>/i', $antes) === 1 ? 'html' : 'desconocido';
+    }
+
     public function fragmento(int $linea): string
     {
         $texto = trim($this->lineas[$linea - 1] ?? '');
@@ -127,7 +164,6 @@ final class Contexto
         string $recomendacion,
         Certeza $certeza = Certeza::POTENCIAL,
         TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
-        ?Node $identidad = null,
     ): void {
         $linea = is_int($ubicacion) ? $ubicacion : $ubicacion->getStartLine();
         $nodoIdentidad = $identidad ?? ($ubicacion instanceof Node ? $ubicacion : null);
