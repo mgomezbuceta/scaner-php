@@ -16,6 +16,8 @@ final class Hallazgo
         public readonly string $fragmento = '',
         public readonly Certeza $certeza = Certeza::POTENCIAL,
         public readonly TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
+        public readonly string $impacto = '',
+        public readonly string $validacion = '',
     ) {
     }
 
@@ -26,20 +28,43 @@ final class Hallazgo
         return sha1($this->regla . '|' . $this->fichero . '|' . $fragmento . '|' . $this->descripcion);
     }
 
+    public function impactoInforme(): string
+    {
+        return match ($this->tipo) {
+            TipoHallazgo::RECOMENDACION => 'Medida preventiva de defensa en profundidad; este aviso no demuestra por sí mismo una vulnerabilidad explotable.',
+            TipoHallazgo::RIESGO_CONFIGURACION => 'La configuración puede debilitar una defensa y ampliar la superficie de ataque. El impacto depende de que esté activa y expuesta en el entorno real.',
+            TipoHallazgo::VULNERABILIDAD => 'Si el flujo es alcanzable y controlable por un atacante, puede afectar a la confidencialidad, integridad o disponibilidad. La consecuencia concreta depende del contexto y los permisos.',
+        };
+    }
+
+    public function validacionInforme(): string
+    {
+        return match ($this->tipo) {
+            TipoHallazgo::RECOMENDACION => 'Comprueba si la medida ya está aplicada en el framework, proxy o servidor antes de cerrar el aviso.',
+            TipoHallazgo::RIESGO_CONFIGURACION => 'Confirma la configuración efectiva en el entorno desplegado y verifica si existe una defensa equivalente en otra capa.',
+            TipoHallazgo::VULNERABILIDAD => 'Revisa la alcanzabilidad, el origen de los datos y los controles previos. Valida con una prueba controlada en un entorno no productivo.',
+        };
+    }
+
     public function aArray(): array
     {
         return [
-            'regla' => $this->regla,
-            'titulo' => $this->titulo,
+            'id' => Seguimiento::idHallazgo($this),
+            'regla' => SanitizadorSalida::texto($this->regla),
+            'titulo' => SanitizadorSalida::texto($this->titulo),
             'severidad' => strtolower($this->severidad->name),
             'certeza' => $this->certeza->value,
             'tipo' => $this->tipo->value,
-            'fichero' => $this->fichero,
+            'fichero' => SanitizadorSalida::texto($this->fichero),
             'linea' => $this->linea,
-            'descripcion' => $this->descripcion,
-            'recomendacion' => $this->recomendacion,
-            'fragmento' => $this->fragmento,
-            'huella' => $this->huella(),
+            'descripcion' => SanitizadorSalida::texto($this->descripcion),
+            'escenario' => SanitizadorSalida::texto($this->descripcion),
+            'impacto' => SanitizadorSalida::texto($this->impacto !== '' ? $this->impacto : $this->impactoInforme()),
+            'validacion' => SanitizadorSalida::texto($this->validacion !== '' ? $this->validacion : $this->validacionInforme()),
+            'recomendacion' => SanitizadorSalida::texto($this->recomendacion),
+            'solucion' => SanitizadorSalida::texto($this->recomendacion),
+            'fragmento' => '',
+            'huella' => Seguimiento::idHallazgo($this),
         ];
     }
 }

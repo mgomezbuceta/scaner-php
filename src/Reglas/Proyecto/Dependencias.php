@@ -44,7 +44,7 @@ final class Dependencias extends ReglaProyectoBase
             return;
         }
         if (!$this->conRed) {
-            $this->avisos[] = 'Comprobación de dependencias desactivada (--sin-red).';
+            $this->avisos[] = 'Comprobación de dependencias desactivada; usa --con-red para consultar Packagist.';
             return;
         }
         foreach (array_chunk(array_keys($paquetes), self::LOTE) as $lote) {

@@ -13,19 +13,22 @@ use ScanerPhp\Nucleo\ExploradorArchivos;
 use ScanerPhp\Nucleo\Hallazgo;
 use ScanerPhp\Nucleo\Proyecto;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\Seguimiento;
+use ScanerPhp\Nucleo\SanitizadorSalida;
+use ScanerPhp\Informe\EscritorSeguro;
 use ScanerPhp\Nucleo\TipoFramework;
 use ScanerPhp\Reglas\Registro;
 
 final class Aplicacion
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.1.0';
 
     public const SALIDA_OK = 0;
     public const SALIDA_HALLAZGOS = 1;
     public const SALIDA_ERROR = 2;
 
-    private const OPCIONES_VALOR = ['formato', 'salida', 'umbral', 'minima', 'baseline', 'excluir', 'reglas', 'omitir-reglas'];
-    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'sin-red', 'incluir-tests', 'sin-color', 'ayuda', 'version'];
+    private const OPCIONES_VALOR = ['formato', 'salida', 'umbral', 'minima', 'baseline', 'excluir', 'reglas', 'omitir-reglas', 'id', 'estado', 'nota', 'responsable'];
+    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'con-red', 'sin-red', 'incluir-tests', 'sin-color', 'ayuda', 'version'];
 
     /** @param list<string> $argv */
     public function ejecutar(array $argv): int
@@ -39,14 +42,12 @@ final class Aplicacion
             return match ($comando) {
                 'analizar' => $this->analizar($posicionales[0] ?? '.', $opciones),
                 'reglas' => $this->listarReglas(),
+                'seguimiento' => $this->gestionarSeguimiento($posicionales[0] ?? '.', $opciones),
                 null, 'ayuda' => $this->ayuda(),
                 default => throw new \InvalidArgumentException("Comando desconocido: {$comando}"),
             };
         } catch (\Throwable $e) {
-            fwrite(STDERR, "Error: {$e->getMessage()}\n");
-            if (getenv('SCANER_DEBUG')) {
-                fwrite(STDERR, $e->getTraceAsString() . "\n");
-            }
+            fwrite(STDERR, "Error: " . SanitizadorSalida::texto($e->getMessage()) . "\n");
             return self::SALIDA_ERROR;
         }
     }
@@ -85,7 +86,9 @@ final class Aplicacion
         }
 
         // 2. Reglas de proyecto
-        foreach (Registro::reglasProyecto(!isset($opciones['sin-red'])) as $regla) {
+        $conRed = isset($opciones['con-red']) && !isset($opciones['sin-red']);
+        $reglasProyecto = Registro::reglasProyecto($conRed);
+        foreach ($reglasProyecto as $regla) {
             if (!$activa($regla->id())) {
                 continue;
             }
@@ -94,13 +97,40 @@ final class Aplicacion
                 array_push($avisos, ...$regla->avisos);
             }
         }
+        array_push($avisos, ...$proyecto->avisos());
         $hallazgos = $this->deduplicar($hallazgos);
+
+        // 3. Seguimiento persistente: registra todos los hallazgos antes de filtros y baseline.
+        $idsReglas = array_merge(
+            array_map(fn ($r) => $r->id(), $reglasCodigo),
+            array_map(fn ($r) => $r->id(), array_filter($reglasProyecto, fn ($r) => $activa($r->id())))
+        );
+        sort($idsReglas);
+        $exclusiones = $this->lista($opciones['excluir'] ?? null);
+        sort($exclusiones);
+        $alcance = hash('sha256', json_encode([
+            'reglas' => $idsReglas,
+            'exclusiones' => $exclusiones,
+            'tests' => isset($opciones['incluir-tests']),
+            'con_red' => $conRed,
+        ], JSON_THROW_ON_ERROR));
+        $auditoriaCompleta = $filtroReglas === [] && $omitidas === [] && $exclusiones === [] && $conRed
+            && $ficheros !== []
+            && $analizador->analizados === count($ficheros)
+            && $explorador->avisos() === []
+            && $analizador->errores === []
+            && $avisos === [];
+        $seguimiento = new Seguimiento(
+            Seguimiento::rutaPorDefecto($proyecto->ruta),
+            hash('sha256', $proyecto->ruta)
+        );
+        $registrosSeguimiento = $seguimiento->sincronizar($hallazgos, $alcance, $auditoriaCompleta);
 
         // 3. Baseline
         $baseline = new Baseline(is_string($opciones['baseline'] ?? null) ? $opciones['baseline'] : Baseline::rutaPorDefecto($proyecto->ruta));
         if (isset($opciones['generar-baseline'])) {
             $baseline->guardar($hallazgos, $proyecto->ruta);
-            fwrite(STDERR, sprintf("Baseline guardada con %d hallazgos en %s\n", count($hallazgos), $baseline->fichero));
+            fwrite(STDERR, sprintf("Baseline guardada con %d hallazgos.\n", count($hallazgos)));
             return self::SALIDA_OK;
         }
         $ocultosBaseline = 0;
@@ -116,7 +146,7 @@ final class Aplicacion
         $hallazgos = array_values(array_filter($hallazgos, fn (Hallazgo $h) => $h->severidad->value >= $minima->value));
         $ocultosSeveridad = $antes - count($hallazgos);
 
-        $resultado = new Resultado($proyecto, $hallazgos, $analizador->analizados, $ocultosBaseline, $ocultosSeveridad, $avisos, microtime(true) - $inicio);
+        $resultado = new Resultado($proyecto, $hallazgos, $analizador->analizados, $ocultosBaseline, $ocultosSeveridad, $avisos, microtime(true) - $inicio, $registrosSeguimiento, $auditoriaCompleta);
 
         // 5. Informe
         $formato = (string) ($opciones['formato'] ?? 'consola');
@@ -127,10 +157,8 @@ final class Aplicacion
             default => throw new \InvalidArgumentException("Formato desconocido: {$formato} (usa consola o json)"),
         };
         if ($destino !== null) {
-            if (@file_put_contents($destino, $informe, LOCK_EX) === false) {
-                throw new \RuntimeException("No se pudo escribir el informe en {$destino}");
-            }
-            fwrite(STDERR, "Informe guardado en {$destino}\n");
+            EscritorSeguro::escribir($destino, $informe);
+            fwrite(STDERR, "Informe guardado correctamente (permisos 0600).\n");
         } else {
             fwrite(STDOUT, $informe);
         }
@@ -160,6 +188,61 @@ final class Aplicacion
         return array_values($unicos);
     }
 
+    /** Lista o actualiza el seguimiento persistente de un proyecto. */
+    private function gestionarSeguimiento(string $ruta, array $opciones): int
+    {
+        $proyecto = Proyecto::detectar($ruta);
+        $seguimiento = new Seguimiento(
+            Seguimiento::rutaPorDefecto($proyecto->ruta),
+            hash('sha256', $proyecto->ruta)
+        );
+        $id = $opciones['id'] ?? null;
+        $estado = $opciones['estado'] ?? null;
+        if ($id !== null && (!is_string($id) || !preg_match('/^[a-f0-9]{24}$/D', $id))) {
+            throw new \InvalidArgumentException('El identificador del hallazgo no tiene un formato válido.');
+        }
+        if ($id !== null && $estado === null) {
+            $registro = $seguimiento->registros()[$id] ?? null;
+            if (!is_array($registro)) throw new \InvalidArgumentException('No existe un hallazgo con ese identificador en el registro del proyecto.');
+            fwrite(STDOUT, sprintf("%s  %s  %s\n", $id, $registro['estado'], $registro['hallazgo']['titulo'] ?? ''));
+            foreach ($registro['historial'] as $evento) {
+                fwrite(STDOUT, sprintf("  %s  %-10s  %s\n", $evento['fecha'] ?? '', $evento['estado'] ?? '', $evento['evento'] ?? ''));
+                if (!empty($evento['nota'])) fwrite(STDOUT, "    Nota: " . SanitizadorSalida::texto((string) $evento['nota']) . "\n");
+                if (!empty($evento['responsable'])) fwrite(STDOUT, "    Responsable: " . SanitizadorSalida::texto((string) $evento['responsable']) . "\n");
+            }
+            return self::SALIDA_OK;
+        }
+        if ($id !== null || $estado !== null) {
+            if (!is_string($id) || !is_string($estado)) {
+                throw new \InvalidArgumentException('Para cambiar un estado debes indicar --id=ID y --estado=ESTADO.');
+            }
+            $registro = $seguimiento->cambiarEstado(
+                $id,
+                $estado,
+                is_string($opciones['nota'] ?? null) ? $opciones['nota'] : null,
+                is_string($opciones['responsable'] ?? null) ? $opciones['responsable'] : null
+            );
+            fwrite(STDOUT, sprintf("Hallazgo %s: %s\n", $id, $registro['estado']));
+            return self::SALIDA_OK;
+        }
+        $registros = $seguimiento->registros();
+        if ($registros === []) {
+            fwrite(STDOUT, "No hay hallazgos registrados. Ejecuta primero scaner analizar <ruta-proyecto>.\n");
+            return self::SALIDA_OK;
+        }
+        foreach ($registros as $registro) {
+            $hallazgo = $registro['hallazgo'] ?? [];
+            fwrite(STDOUT, sprintf(
+                "%s  %-10s  %s  %s\n",
+                $registro['id'],
+                $registro['estado'],
+                SanitizadorSalida::texto((string) ($hallazgo['regla'] ?? '')),
+                SanitizadorSalida::texto((string) ($hallazgo['titulo'] ?? ''))
+            ));
+        }
+        return self::SALIDA_OK;
+    }
+
     private function listarReglas(): int
     {
         fwrite(STDOUT, "Reglas de código:\n");
@@ -181,21 +264,28 @@ final class Aplicacion
         Uso:
           scaner analizar <ruta-proyecto> [opciones]
           scaner reglas
+          scaner seguimiento <ruta-proyecto> [--id=ID --estado=ESTADO] [--nota=TEXTO] [--responsable=PERSONA]
 
         Opciones:
           --formato=consola|json     Formato del informe (por defecto: consola)
           --salida=FICHERO           Guarda el informe en un fichero
           --minima=SEVERIDAD         Oculta hallazgos por debajo (baja|media|alta|critica; por defecto: baja)
           --umbral=SEVERIDAD         Devuelve código 1 si hay hallazgos de esta severidad o mayor (por defecto: alta)
-          --generar-baseline         Guarda los hallazgos actuales como aceptados y no vuelve a mostrarlos
+          --generar-baseline         Silencia los hallazgos actuales en los informes
           --sin-baseline             Muestra también los hallazgos de la baseline
           --baseline=FICHERO         Ruta de la baseline (por defecto: ~/.config/scaner-php/baselines/)
           --reglas=ID,ID             Ejecuta solo estas reglas
           --omitir-reglas=ID,ID      No ejecuta estas reglas
           --excluir=dir,dir          Directorios adicionales a excluir (relativos al proyecto)
           --incluir-tests            Analiza también tests/
-          --sin-red                  No consulta la API de avisos de seguridad de Packagist
+          --con-red                  Consulta Packagist para comprobar dependencias (opt-in; envía nombres de paquetes)
+          --sin-red                  Desactiva la consulta de red (comportamiento por defecto)
           --sin-color                Desactiva los colores
+
+        Seguimiento persistente:
+          Estados: abierto, en_curso, corregido, aceptado, reabierto
+          Sin --id lista los hallazgos registrados; con --id y --estado cambia su estado.
+          El historial se guarda fuera del proyecto en XDG_STATE_HOME (permisos 0700/0600).
 
         Códigos de salida: 0 sin hallazgos ≥ umbral · 1 hay hallazgos ≥ umbral · 2 error
 
@@ -264,6 +354,9 @@ final class Aplicacion
         }
         if (count($posicionales) > 1) {
             throw new \InvalidArgumentException('El comando analizar solo admite una ruta de proyecto');
+        }
+        if (isset($opciones['con-red'], $opciones['sin-red'])) {
+            throw new \InvalidArgumentException('--con-red y --sin-red son opciones incompatibles');
         }
         if (isset($opciones['generar-baseline'], $opciones['sin-baseline'])) {
             throw new \InvalidArgumentException('--generar-baseline y --sin-baseline son opciones incompatibles');

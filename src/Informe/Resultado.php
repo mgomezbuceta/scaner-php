@@ -20,6 +20,8 @@ final class Resultado
         public readonly int $ocultosPorSeveridad,
         public readonly array $avisos,
         public readonly float $segundos,
+        public readonly array $seguimiento = [],
+        public readonly bool $auditoriaCompleta = true,
     ) {
     }
 }
