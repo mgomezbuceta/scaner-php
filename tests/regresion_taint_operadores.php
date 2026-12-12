@@ -245,8 +245,8 @@ function comprobarSaneadoresRutaArchivo(): bool
     }
 
     try {
-        $proyecto = new ScanerPhp\\Nucleo\\Proyecto($directorio, ScanerPhp\\Nucleo\\TipoFramework::DESCONOCIDO, null);
-        $regla = new ScanerPhp\\Reglas\\Codigo\\RutaArchivo();
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\RutaArchivo();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
             '<?php file_get_contents("/srv/uploads/" . basename($_GET["file"]));' => true,
@@ -256,10 +256,10 @@ function comprobarSaneadoresRutaArchivo(): bool
 
         foreach ($casos as $codigo => $esperado) {
             $ast = $parser->parse($codigo);
-            $contexto = new ScanerPhp\\Analisis\\Contexto($proyecto, 'archivo.php', $codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'archivo.php', $codigo);
             $regla->inspeccionar($ast[0]->expr, $contexto);
             if (($contexto->hallazgos() !== []) !== $esperado) {
-                fwrite(STDERR, "FALLO ruta: {$codigo}\\n");
+                fwrite(STDERR, "FALLO ruta: {$codigo}\n");
                 return false;
             }
         }
