@@ -48,8 +48,7 @@ final class Clasificador
         'intval', 'floatval', 'boolval', 'abs', 'round', 'floor', 'ceil', 'count', 'sizeof',
         'strlen', 'mb_strlen', 'is_numeric', 'is_int', 'is_string', 'is_array', 'is_null',
         'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'hash', 'crc32',
-        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
-        'number_format',
+        'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
     ];
 
     /** Funciones de la entrada del usuario (helpers globales). */
@@ -454,6 +453,11 @@ final class Clasificador
         if ($funcion === 'filter_var' && isset($llamada->args[1]) && $this->esFiltroValidacionNumerica($llamada->args[1])) {
             return Nivel::SEGURO;
         }
+        // hash() solo devuelve un digest hexadecimal seguro cuando binary=false (valor por defecto).
+        // Con binary=true el resultado contiene bytes arbitrarios y conserva la contaminación.
+        if ($funcion === 'hash' && $this->hashDevuelveHexadecimal($llamada)) {
+            return Nivel::SEGURO;
+        }
         // Sin ENT_QUOTES no se puede asumir seguridad en atributos HTML entre comillas simples.
         if (in_array($funcion, ['htmlspecialchars', 'htmlentities'], true) && $this->usaEntQuotes($llamada)) {
             return Nivel::SEGURO;
@@ -480,6 +484,24 @@ final class Clasificador
         $arg = $llamada->args[0] ?? null;
         return $arg instanceof Node\Arg && $arg->value instanceof Scalar\String_
             && in_array(strtolower($arg->value->value), $permitidos, true);
+    }
+
+    private function hashDevuelveHexadecimal(Expr\FuncCall $llamada): bool
+    {
+        foreach ($llamada->args as $indice => $arg) {
+            if (!$arg instanceof Node\Arg) {
+                continue;
+            }
+            $esBinary = $arg->name instanceof Node\Identifier
+                ? $arg->name->toLowerString() === 'binary'
+                : $indice === 2;
+            if (!$esBinary) {
+                continue;
+            }
+            return $arg->value instanceof Expr\ConstFetch
+                && strtolower($arg->value->name->toString()) === 'false';
+        }
+        return true;
     }
 
     private function usaEntQuotes(Expr\FuncCall $llamada): bool
