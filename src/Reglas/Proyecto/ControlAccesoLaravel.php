@@ -118,6 +118,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         if ($controlador === '') return;
 
         $rutas = $this->expandirRutasResource($rutas);
+        $rutas = $this->expandirRutasController($rutas);
 
         $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)(?:\\s*->middleware\\s*\\([^;]*\\))?~i";
         preg_match_all($patron, $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
@@ -187,6 +188,47 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 $generadas[] = "Route::get('{$base}/{$id}/edit', [ActividadController::class, 'edit']);";
             }
             $rutas = str_replace($recurso[0], implode("\\n", $generadas), $rutas);
+        }
+        return $rutas;
+    }
+
+    /**
+     * Convierte acciones abreviadas dentro de Route::controller() en
+     * declaraciones explícitas. Se usa tokenización para localizar el cierre
+     * real de la closure, incluso cuando contiene grupos anidados.
+     */
+    private function expandirRutasController(string $rutas): string
+    {
+        $patron = '~Route::controller\\s*\\(\\s*ActividadController::class\\s*\\)\\s*->\\s*group\\s*\\(\\s*function\\s*\\([^)]*\\)\\s*\\{~i';
+        if (!preg_match_all($patron, $rutas, $grupos, PREG_OFFSET_CAPTURE)) return $rutas;
+
+        for ($i = count($grupos[0]) - 1; $i >= 0; $i--) {
+            $declaracion = $grupos[0][$i][0];
+            $inicio = $grupos[0][$i][1] + strlen($declaracion) - 1;
+            $tokens = token_get_all('<?php ' . substr($rutas, $inicio));
+            $profundidad = 0;
+            $desplazamiento = 0;
+            $fin = null;
+            foreach ($tokens as $token) {
+                $texto = is_array($token) ? $token[1] : $token;
+                if ($texto === '{') $profundidad++;
+                elseif ($texto === '}') {
+                    $profundidad--;
+                    if ($profundidad === 0) {
+                        $fin = $inicio + $desplazamiento;
+                        break;
+                    }
+                }
+                $desplazamiento += strlen($texto);
+            }
+            if ($fin === null) continue;
+
+            $cuerpo = substr($rutas, $inicio + 1, $fin - $inicio - 1);
+            $acciones = '~Route::(get|post|put|patch|delete|options|any)\\s*\\(\\s*(["\\x27])([^"\\x27]+)\\2\\s*,\\s*(["\\x27])([A-Za-z_]\\w*)\\4\\s*\\)~i';
+            $cuerpo = preg_replace_callback($acciones, static function (array $m): string {
+                return "Route::{$m[1]}('{$m[3]}', [ActividadController::class, '{$m[5]}'])";
+            }, $cuerpo) ?? $cuerpo;
+            $rutas = substr_replace($rutas, $cuerpo, $inicio + 1, $fin - $inicio - 1);
         }
         return $rutas;
     }
