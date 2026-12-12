@@ -386,6 +386,11 @@ $idorControllerGroup = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], "acción 'destroy'") && str_contains($h['descripcion'], "/api/actividad-grupo/{id}")
 );
 comprobar($idorControllerGroup !== [], 'Laravel debe resolver acciones abreviadas dentro de Route::controller, incluso en grupos anidados');
+$controllerGroupPolicy = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], '/api/actividad-grupo-segura/{id}')
+);
+comprobar($controllerGroupPolicy === [], 'Laravel no debe alertar cuando el grupo anidado aplica middleware can');
 comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe evitar el aviso IDOR; authorize(viewAny, Model::class) no debe ocultar IDOR');
 comprobar($correccionPropietariaSegura === [], 'una acción con comprobación explícita de propietario no debe generar IDOR');
 comprobar($pinAleatorioDebil !== [], 'PIN construido con mt_rand mediante .= debe generar aviso criptográfico');
