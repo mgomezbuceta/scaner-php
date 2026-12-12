@@ -409,7 +409,7 @@ comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe ev
 $middlewareCanClaseNoOcultaIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
     && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
-    && str_contains($h['descripcion'], "acción 'update'")
+    && str_contains($h['descripcion'], "acción 'destroy'")
     && str_contains($h['descripcion'], '/api/actividad/{id}/policy-clase')
 );
 comprobar($middlewareCanClaseNoOcultaIdor !== [], 'can con autorización de clase, sin parámetro de ruta, no debe ocultar un posible IDOR');
