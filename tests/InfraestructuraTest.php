@@ -83,6 +83,13 @@ function comprobarInfraestructura(): array
             && ($jsonInforme['hallazgos'][1]['certeza'] ?? null) === 'confirmada'
             && ($jsonInforme['hallazgos'][2]['tipo'] ?? null) === 'riesgo_configuracion'
             && ($jsonInforme['resumen_tipo']['riesgo_configuracion'] ?? null) === 1;
+
+        $hallazgoRutaAbsoluta = new Hallazgo(
+            'PRUEBA_RUTA', 'Ruta absoluta', Severidad::BAJA, $directorio . '/secreto.php', 1,
+            'Prueba de privacidad', 'No exportar rutas absolutas.'
+        );
+        $resultados['hallazgo no exporta rutas absolutas'] =
+            $hallazgoRutaAbsoluta->aArray()['fichero'] === '[ruta omitida]';
         $consola = (new InformeConsola(false))->generar($resultadoInforme);
         $resultados['consola muestra severidad y certeza por separado'] = str_contains($consola, 'Severidad: ALTA')
             && str_contains($consola, 'Certeza:   POTENCIAL (requiere validación)')
