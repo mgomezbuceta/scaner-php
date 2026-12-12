@@ -353,9 +353,9 @@ function comprobarSeguimientoPersistente(): array
         $resultados['sanitiza secretos y controles de terminal'] =
             !str_contains($sanitizado, 'secreto123') && !str_contains($sanitizado, chr(27));
 
-        $sanitizadoComplejo = ScanerPhp\\Nucleo\\SanitizadorSalida::texto(
+        $sanitizadoComplejo = ScanerPhp\Nucleo\SanitizadorSalida::texto(
             'password="frase secreta larga" token=abc1234567890123456789 https://usuario:clave@example.test '
-            . "-----BEGIN PRIVATE KEY-----\\nCLAVE_PRIVADA_PRUEBA\\n-----END PRIVATE KEY-----"
+            . "-----BEGIN PRIVATE KEY-----\nCLAVE_PRIVADA_PRUEBA\n-----END PRIVATE KEY-----"
         );
         $resultados['redacta credenciales entrecomilladas, URL y claves privadas'] =
             !str_contains($sanitizadoComplejo, 'frase secreta larga')
