@@ -235,15 +235,14 @@ final class SeguridadIdentidad extends ReglaProyectoBase
     private function ldapTlsAntesDelPrimerUso(string $contenido, string $handle, int $offsetConexion): bool
     {
         try {
-            $ast = (new \\PhpParser\\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
+            $ast = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
             if ($ast === null) return false;
             $tipos = [
-                \\PhpParser\\Node\\Stmt\\ClassMethod::class,
-                \\PhpParser\\Node\\Stmt\\Function_::class,
-                \\PhpParser\\Node\\Expr\\Closure::class,
-                \\PhpParser\\Node\\Expr\\ArrowFunction::class,
+                \PhpParser\Node\Stmt\ClassMethod::class,
+                \PhpParser\Node\Stmt\Function_::class,
+                \PhpParser\Node\Expr\Closure::class,
             ];
-            $candidatos = (new \\PhpParser\\NodeFinder())->find($ast, static function ($n) use ($tipos, $offsetConexion): bool {
+            $candidatos = (new \PhpParser\NodeFinder())->find($ast, static function ($n) use ($tipos, $offsetConexion): bool {
                 foreach ($tipos as $tipo) {
                     if ($n instanceof $tipo && $n->getStartFilePos() <= $offsetConexion && $n->getEndFilePos() >= $offsetConexion) return true;
                 }
@@ -254,10 +253,9 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 ($a->getEndFilePos() - $a->getStartFilePos()) <=> ($b->getEndFilePos() - $b->getStartFilePos())
             );
             $scope = $candidatos[0];
-            if ($scope instanceof \\PhpParser\\Node\\Expr\\ArrowFunction) return false;
             [$hayUso, $seguro] = $this->analizarSecuenciaTls($scope->stmts ?? [], $handle, $contenido);
             return $hayUso && $seguro;
-        } catch (\\Throwable) {
+        } catch (\Throwable) {
             return false;
         }
     }
@@ -280,20 +278,19 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 return [true, $tls];
             }
 
-            // Las ramas se evalúan con el estado TLS previo. No se propaga al
-            // flujo exterior una negociación que solo puede ejecutarse a veces.
+            // La negociación realizada solo en una rama no se propaga al flujo exterior.
             foreach ($sentencia->getSubNodeNames() as $nombre) {
                 $subnodo = $sentencia->$nombre;
-                if ($subnodo instanceof \\PhpParser\\Node\\Expr\\Closure
-                    || $subnodo instanceof \\PhpParser\\Node\\Expr\\ArrowFunction
-                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\Function_
-                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\ClassLike) continue;
+                if ($subnodo instanceof \PhpParser\Node\Expr\Closure
+                    || $subnodo instanceof \PhpParser\Node\Expr\ArrowFunction
+                    || $subnodo instanceof \PhpParser\Node\Stmt\Function_
+                    || $subnodo instanceof \PhpParser\Node\Stmt\ClassLike) continue;
                 if (is_array($subnodo)) {
-                    $hijos = array_values(array_filter($subnodo, static fn ($n) => $n instanceof \\PhpParser\\Node\\Stmt));
+                    $hijos = array_values(array_filter($subnodo, static fn ($n) => $n instanceof \PhpParser\Node\Stmt));
                     if ($hijos === []) continue;
                     [$hayUso, $seguro] = $this->analizarSecuenciaTls($hijos, $handle, $contenido, $tls);
                     if ($hayUso && !$seguro) return [true, false];
-                } elseif ($subnodo instanceof \\PhpParser\\Node\\Stmt) {
+                } elseif ($subnodo instanceof \PhpParser\Node\Stmt) {
                     [$hayUso, $seguro] = $this->analizarSecuenciaTls([$subnodo], $handle, $contenido, $tls);
                     if ($hayUso && !$seguro) return [true, false];
                 }
@@ -302,217 +299,12 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         return [false, $tls];
     }
 
-    private function esLlamadaLdapDirecta(\\PhpParser\\Node\\Stmt $sentencia, string $funcion, string $handle, string $texto): bool
+    private function esLlamadaLdapDirecta(\PhpParser\Node\Stmt $sentencia, string $funcion, string $handle, string $texto): bool
     {
-        if (!$sentencia instanceof \\PhpParser\\Node\\Stmt\\Expression
-            && !$sentencia instanceof \\PhpParser\\Node\\Stmt\\Return_) return false;
+        if (!$sentencia instanceof \PhpParser\Node\Stmt\Expression
+            && !$sentencia instanceof \PhpParser\Node\Stmt\Return_) return false;
         return preg_match(
-            '/\\b' . preg_quote($funcion, '/') . '\\s*\\(\\s*\\    {
-        if (!$this->proyecto->esCake()) return;
-        $env = $this->leerEnv('config/.env');
-        if ($env === null || !isset($env['LDAP_BYPASS_USERS'])) return;
-
-        $fichero = 'src/Controller/Admin/UsersController.php';
-        $contenido = $this->proyecto->leer($fichero) ?? '';
-        // La lectura de LDAP_BYPASS_USERS no demuestra un bypass. Se inspecciona
-        // cada rama y se descartan las acciones que ya identificaron al usuario.
-        if (!preg_match_all('/if\s*\([^)]*(?:LDAP_BYPASS_USERS|\$bypass)[^)]*\)\s*\{([^{}]*)\}/is', $contenido, $ramas, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
-            return;
-        }
-
-        foreach ($ramas as $rama) {
-            $cuerpo = $rama[1][0];
-            if (!preg_match('/Auth\s*->\s*setUser\s*\(/i', $cuerpo)
-                || preg_match('/Auth\s*->\s*(?:identify|setConfig)\s*\(|ldap_bind\s*\(|password_verify\s*\(/i', $cuerpo)) {
-                continue;
-            }
-
-            $offset = $rama[0][1];
-            try {
-                $ast = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
-                $tipos = [
-                    \PhpParser\Node\Stmt\ClassMethod::class,
-                    \PhpParser\Node\Stmt\Function_::class,
-                    \PhpParser\Node\Expr\Closure::class,
-                ];
-                $metodos = $ast === null ? [] : (new \PhpParser\NodeFinder())->find($ast, static function ($n) use ($tipos, $offset): bool {
-                    foreach ($tipos as $tipo) {
-                        if ($n instanceof $tipo && $n->getStartFilePos() <= $offset && $n->getEndFilePos() >= $offset) return true;
-                    }
-                    return false;
-                });
-                if ($metodos !== []) {
-                    usort($metodos, static fn ($x, $y) =>
-                        ($x->getEndFilePos() - $x->getStartFilePos()) <=> ($y->getEndFilePos() - $y->getStartFilePos())
-                    );
-                    $inicioMetodo = $metodos[0]->getStartFilePos();
-                    $prefijo = substr($contenido, $inicioMetodo, $offset - $inicioMetodo);
-                    if (preg_match('/Auth\s*->\s*identify\s*\(|ldap_bind\s*\(|password_verify\s*\(/i', $prefijo)) {
-                        continue;
-                    }
-                }
-            } catch (\Throwable) {
-                // Si no se puede analizar el método, se conserva el aviso potencial.
-            }
-
-            $linea = substr_count(substr($contenido, 0, $offset), "\n") + 1;
-            $this->reportar(
-                Severidad::CRITICA,
-                $fichero,
-                $linea,
-                'Una rama condicionada por LDAP_BYPASS_USERS crea una sesión mediante Auth->setUser() sin evidencia de validación previa de contraseña en esa acción.',
-                'Elimina el bypass de producción. Cualquier cuenta de prueba debe estar aislada por entorno y nunca debe crear una sesión autenticada sin validar una credencial.',
-                'LDAP_BYPASS_USERS',
-                Certeza::PROBABLE
-            );
-        }
-    }
-
-    private function revisarRegeneracionSesion(): void
-    {
-        if (!$this->proyecto->esLaravel()) return;
-        $fichero = 'app/Http/Controllers/Auth/AuthController.php';
-        $contenido = $this->proyecto->leer($fichero);
-        if ($contenido === null) return;
-
-        try {
-            $ast = (new \\PhpParser\\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
-        } catch (\\Throwable) {
-            return;
-        }
-        if ($ast === null) return;
-
-        foreach ((new \\PhpParser\\NodeFinder())->findInstanceOf($ast, \\PhpParser\\Node\\Stmt\\ClassMethod::class) as $metodo) {
-            if ($metodo->stmts === null) continue;
-            $posLogin = $this->loginSinRegeneracionEnSecuencia($metodo->stmts, $contenido);
-            if ($posLogin === null) continue;
-
-            $linea = substr_count(substr($contenido, 0, $posLogin), "\\n") + 1;
-            $this->reportar(
-                Severidad::MEDIA, $fichero, $linea,
-                "El método '{$metodo->name->toString()}' llama a Auth::login() sin una regeneración incondicional posterior en la misma secuencia de ejecución. Una llamada dentro de una rama opcional no garantiza la rotación del identificador de sesión.",
-                'Regenera la sesión en una instrucción que se ejecute necesariamente después de Auth::login(): $request->session()->regenerate(). No basta con situar regenerate() en una rama condicional que puede no ejecutarse.',
-                null, Certeza::POTENCIAL, TipoHallazgo::RIESGO_CONFIGURACION
-            );
-        }
-    }
-
-    /**
-     * Busca un login sin una regeneración incondicional posterior dentro de
-     * la misma secuencia de sentencias. No acepta regenerate() dentro de un
-     * if/loop/closure posterior, porque esa rama puede no ejecutarse.
-     *
-     * @param list<\\PhpParser\\Node\\Stmt> $sentencias
-     */
-    private function loginSinRegeneracionEnSecuencia(array $sentencias, string $contenido): ?int
-    {
-        foreach ($sentencias as $indice => $sentencia) {
-            $inicio = $sentencia->getStartFilePos();
-            $fin = $sentencia->getEndFilePos();
-            if ($inicio < 0 || $fin < $inicio) continue;
-            $fragmento = substr($contenido, $inicio, $fin - $inicio + 1);
-
-            if (preg_match('/\\bAuth\\s*::\\s*login\\s*\\(/i', $fragmento, $login, PREG_OFFSET_CAPTURE)) {
-                $regenerada = false;
-                for ($siguiente = $indice + 1, $total = count($sentencias); $siguiente < $total; $siguiente++) {
-                    $posterior = $sentencias[$siguiente];
-                    if ($posterior instanceof \\PhpParser\\Node\\Stmt\\Return_
-                        || $posterior instanceof \\PhpParser\\Node\\Stmt\\Throw_) {
-                        break;
-                    }
-                    if ($this->esRegeneracionSesionDirecta($posterior, $contenido)) {
-                        $regenerada = true;
-                        break;
-                    }
-                }
-                if (!$regenerada) {
-                    $posicion = $inicio + $login[0][1];
-                    return $posicion;
-                }
-                // Si la secuencia exterior garantiza la regeneración tras este
-                // bloque, no hace falta volver a evaluar el login anidado.
-                continue;
-            }
-
-            // Revisar ramas y bloques internos. Se excluyen funciones/closures
-            // anidadas: su ejecución no forma parte del flujo del método actual.
-            foreach ($sentencia->getSubNodeNames() as $nombre) {
-                $subnodo = $sentencia->$nombre;
-                if ($subnodo instanceof \\PhpParser\\Node\\Expr\\Closure
-                    || $subnodo instanceof \\PhpParser\\Node\\Expr\\ArrowFunction
-                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\Function_
-                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\ClassLike) {
-                    continue;
-                }
-                if (is_array($subnodo)) {
-                    $hijo = array_values(array_filter($subnodo, static fn ($n) => $n instanceof \\PhpParser\\Node\\Stmt));
-                    if ($hijo !== []) {
-                        $posicion = $this->loginSinRegeneracionEnSecuencia($hijo, $contenido);
-                        if ($posicion !== null) return $posicion;
-                    }
-                } elseif ($subnodo instanceof \\PhpParser\\Node\\Stmt) {
-                    $posicion = $this->loginSinRegeneracionEnSecuencia([$subnodo], $contenido);
-                    if ($posicion !== null) return $posicion;
-                }
-            }
-        }
-        return null;
-    }
-
-    private function esRegeneracionSesionDirecta(\\PhpParser\\Node\\Stmt $sentencia, string $contenido): bool
-    {
-        if (!$sentencia instanceof \\PhpParser\\Node\\Stmt\\Expression) return false;
-        $inicio = $sentencia->getStartFilePos();
-        $fin = $sentencia->getEndFilePos();
-        if ($inicio < 0 || $fin < $inicio) return false;
-        $texto = substr($contenido, $inicio, $fin - $inicio + 1);
-        return preg_match(
-            '/^\\s*(?:(?:\\$[A-Za-z_]\\w*|request\\s*\\(\\s*\\))\\s*->\\s*session\\s*\\(\\s*\\)|session\\s*\\(\\s*\\))\\s*->\\s*regenerate\\s*\\(\\s*\\)\\s*;\\s*$/i',
-            $texto
-        ) === 1;
-    }
-
-    private function revisarEnvDistribuido(): void
-    {
-        $rutas = $this->proyecto->esCake() ? ['config/.env', '.env'] : ['.env'];
-        $claves = 'APP_KEY|APP_SECRET|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|STRIPE_SECRET_KEY|SMTP_PASSWORD|SMTP_PASS|MAILER_DSN|DATABASE_URL|REDIS_PASSWORD|SENTRY_AUTH_TOKEN|GITHUB_TOKEN|PRIVATE_KEY';
-        foreach ($rutas as $ruta) {
-            if (!$this->proyecto->existe($ruta) || !$this->estaVersionado($ruta)) continue;
-            $contenido = $this->proyecto->leer($ruta) ?? '';
-            if (!preg_match('/^\s*(?:export\s+)?(?:' . $claves . ')\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
-                continue;
-            }
-            $linea = substr_count(substr($contenido, 0, $m[0][1]), "\n") + 1;
-            $this->reportar(
-                Severidad::ALTA, $ruta, $linea,
-                'Se ha encontrado un fichero .env versionado con variables sensibles. Sus credenciales quedan expuestas a quienes puedan acceder al repositorio.',
-                'Retira el fichero del control de versiones, invalida y rota todas las credenciales afectadas y distribuye solo un .env.example sin valores secretos.',
-                '.env versionado con variables sensibles', Certeza::PROBABLE, TipoHallazgo::RIESGO_CONFIGURACION
-            );
-            break;
-        }
-    }
-
-    /** Comprueba el índice Git; la mera presencia local de .env no prueba distribución. */
-    private function estaVersionado(string $relativa): bool
-    {
-        if (!function_exists('proc_open')) return false;
-        $proceso = @proc_open(
-            ['git', '-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes
-        );
-        if (!is_resource($proceso)) return false;
-        fclose($pipes[0]);
-        stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
-        stream_get_contents($pipes[2]);
-        fclose($pipes[2]);
-        return proc_close($proceso) === 0;
-    }
-
-}
- . preg_quote($handle, '/') . '\\s*[,)]/i',
+            '/\b' . preg_quote($funcion, '/') . '\s*\(\s*\$' . preg_quote($handle, '/') . '\s*[,)]/i',
             $texto
         ) === 1;
     }
