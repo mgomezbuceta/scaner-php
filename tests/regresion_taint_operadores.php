@@ -43,6 +43,51 @@ function comprobarOperadoresTaint(): bool
 }
 
 
+function comprobarXssBladeJsonEncode(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-blade-xss-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio . '/resources/views', 0700, true)) {
+        return false;
+    }
+
+    try {
+        file_put_contents($directorio . '/composer.json', json_encode([
+            'require' => ['laravel/framework' => '^12.0'],
+        ]));
+        file_put_contents($directorio . '/artisan', '<?php // Laravel application entry point');
+        $vista = <<<'BLADE'
+{!! json_encode(request('q')) !!}
+{!! Js::from(request('q')) !!}
+{{ json_encode(request('q')) }}
+{!! $content !!}
+{!! $header !!}
+{!! $view->render() !!}
+{!! $view->toHtml() !!}
+{!! $paginator->links() !!}
+{!! $slot !!}
+{!! $attributes !!}
+BLADE;
+        file_put_contents($directorio . '/resources/views/test.blade.php', $vista);
+
+        $hallazgos = analizar($directorio);
+        $xss = array_values(array_filter($hallazgos, fn ($h) => $h['regla'] === 'XSS_BLADE'));
+        $salidasNoConfiables = array_filter($xss, fn ($h) =>
+            str_contains($h['descripcion'], 'petición del usuario')
+        );
+        return count($xss) === 6 && count($salidasNoConfiables) === 1;
+    } finally {
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($directorio, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $elemento) {
+            $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname());
+        }
+        rmdir($directorio);
+    }
+}
+
+
 function comprobarXssEscapadores(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-xss-' . bin2hex(random_bytes(6));
