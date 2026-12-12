@@ -425,6 +425,12 @@ $sesionGarantizada = array_filter($hallazgosControlLaravel, fn ($h) =>
 );
 comprobar($sesionCondicional !== [], 'regenerate() dentro de una rama opcional no debe considerarse garantía de rotación de sesión');
 comprobar($sesionGarantizada === [], 'una regeneración incondicional posterior a un login condicional debe considerarse segura');
+$sesionMismaRama = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], "loginAndRegenerateInsideBranch")
+);
+comprobar($sesionMismaRama === [], 'login y regeneración incondicional dentro de la misma rama deben considerarse seguros');
+
 
 
 $identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control');
