@@ -381,16 +381,31 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         return preg_match('/\$' . $variable . '\s*=\s*[^;]*(?:findOrFail|firstOrFail|find|where)\s*\([^;]*\$(?:id|userId)\b/is', $texto) === 1;
     }
 
-    /** Reconoce middleware can aplicado directamente o en un grupo de rutas. */
+    /** Un middleware can solo protege propiedad si autoriza el parámetro del recurso de esa ruta. */
     private function rutaTieneMiddlewareCan(string $rutas, string $declaracion): bool
     {
-        if (preg_match('/->middleware\s*\(\s*[\'"][^\'"]*\bcan:/i', $declaracion)) return true;
-        $patronGrupo = '/Route::middleware\s*\(\s*(?:[\'"]([^\'"]*\bcan:[^\'"]*)[\'"]|\[([^\]]*\bcan:[^\]]*)\])\s*\)\s*->group\s*\(\s*function\s*\([^)]*\)\s*\{([\s\S]*?)^\s*\}\s*\);/im';
+        if (preg_match('/->middleware\\s*\\(\\s*[\'"]([^\'"]*)[\'"]/', $declaracion, $directo)
+            && $this->middlewareCanVinculaParametro($directo[1], $declaracion)) {
+            return true;
+        }
+
+        $patronGrupo = '/Route::middleware\\s*\\(\\s*(?:[\'"]([^\'"]*)[\'"]|\\[([^\\]]*)\\])\\s*\\)\\s*->group\\s*\\(\\s*function\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^\\s*\\}\\s*\\);/im';
         if (!preg_match_all($patronGrupo, $rutas, $grupos, PREG_SET_ORDER)) return false;
         foreach ($grupos as $grupo) {
-            if (str_contains($grupo[3], trim($declaracion))) return true;
+            if (!str_contains($grupo[3], trim($declaracion))) continue;
+            $middleware = $grupo[1] !== '' ? $grupo[1] : $grupo[2];
+            if ($this->middlewareCanVinculaParametro($middleware, $declaracion)) return true;
         }
         return false;
+    }
+
+    private function middlewareCanVinculaParametro(string $middleware, string $declaracion): bool
+    {
+        if (!preg_match('/(?:^|[,\\s])can:[A-Za-z_]\\w*\\s*,\\s*([A-Za-z_]\\w*)/', $middleware, $m)) {
+            return false;
+        }
+        $parametro = preg_quote($m[1], '/');
+        return preg_match('/\\{\\s*' . $parametro . '(?:\\s*:[^}]+)?\\s*\\}/', $declaracion) === 1;
     }
 
     private function buscarMetodo(string $contenido, string $nombre): ?ClassMethod
