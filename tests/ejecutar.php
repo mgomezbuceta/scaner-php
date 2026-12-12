@@ -415,6 +415,16 @@ if (count($ldapInjection) < 7) fwrite(STDOUT, '  LDAP debug: ' . count($ldapInje
 comprobar(count($ldapInjection) >= 7, 'Laravel debe detectar filtros LDAP sin escape, parámetros, reasignaciones, .=, propiedades y ámbitos distintos; debe aceptar ldap_escape correcto');
 comprobar(count($ldapSinTls) >= 3, 'cada conexión LDAP por puerto 389 debe comprobarse de forma independiente, sin que TLS en otro handle la silencie');
 comprobar($sesionSinRegenerar !== [], 'Auth::login sin regeneración visible debe advertir como riesgo potencial');
+$sesionCondicional = array_filter($sesionSinRegenerar, fn ($h) =>
+    str_contains($h['descripcion'], "loginWithConditionalRegeneration")
+);
+$sesionGarantizada = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], "loginWithGuaranteedRegeneration")
+);
+comprobar($sesionCondicional !== [], 'regenerate() dentro de una rama opcional no debe considerarse garantía de rotación de sesión');
+comprobar($sesionGarantizada === [], 'una regeneración incondicional posterior a un login condicional debe considerarse segura');
+
 
 $identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 $bypassCake = array_filter($identidadCake, fn ($h) =>
