@@ -370,6 +370,40 @@ function comprobarInclusionConBasename(): bool
     }
 }
 
+function comprobarSaneadoresRutaArchivo(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-path-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\RutaArchivo();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php file_get_contents("/srv/uploads/" . basename($_GET["file"]));' => true,
+            '<?php file_get_contents("/srv/uploads/" . pathinfo($_GET["file"], PATHINFO_DIRNAME));' => true,
+            '<?php file_get_contents("/srv/uploads/file.txt");' => false,
+            '<?php file_put_contents("/srv/uploads/" . $request->file("avatar")->getClientOriginalExtension(), $_POST["data"]);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'archivo.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO ruta: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+
 function comprobarSsrfCurlSetoptArray(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-ssrf-' . bin2hex(random_bytes(6));
