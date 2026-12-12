@@ -58,9 +58,7 @@ final class Aplicacion
         $inicio = microtime(true);
         $proyecto = Proyecto::detectar($ruta);
         $avisos = [];
-        if ($proyecto->framework === TipoFramework::DESCONOCIDO) {
-            $avisos[] = 'No se ha detectado Laravel ni CakePHP: solo se aplican las reglas genéricas.';
-        } elseif (!$proyecto->versionSoportada()) {
+        if ($proyecto->framework !== TipoFramework::DESCONOCIDO && !$proyecto->versionSoportada()) {
             $avisos[] = "Versión {$proyecto->framework->value} {$proyecto->versionFramework} fuera del rango probado (Laravel 11-13, CakePHP 4-5).";
         }
 
@@ -259,7 +257,7 @@ final class Aplicacion
     private function ayuda(): int
     {
         fwrite(STDOUT, <<<TXT
-        scaner-php {$this->version()} — detector de vulnerabilidades para Laravel 11-13 y CakePHP 4-5
+        scaner-php {$this->version()} — analizador estático de seguridad para proyectos PHP
 
         Uso:
           scaner analizar <ruta-proyecto> [opciones]

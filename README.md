@@ -1,6 +1,12 @@
 # scaner-php
 
-Detector de vulnerabilidades por análisis estático para proyectos **Laravel 11–13** y **CakePHP 4–5**.
+Analizador estático de seguridad para proyectos **PHP**, independiente del framework.
+
+Incluye reglas genéricas aplicables a PHP y reglas especializadas que se activan cuando se detectan
+tecnologías o frameworks compatibles. Laravel y CakePHP cuentan con comprobaciones específicas
+(Laravel 11–13 y CakePHP 4–5); los proyectos PHP puros, heredados o basados en otros frameworks
+siguen recibiendo el análisis genérico y las comprobaciones tecnológicas que correspondan, sin
+necesitar instalar ni declarar un framework concreto.
 
 Analiza el código PHP con un AST (`nikic/php-parser`) y sigue la entrada del usuario desde
 `$request->input()`, `$this->request->getQuery()`, `$_GET`, los parámetros de las acciones de los
@@ -154,7 +160,8 @@ cierran hallazgos. Para que el análisis pueda considerarse completo debe habili
 ## Privacidad de informes
 
 - Los informes no incluyen fragmentos literales del código fuente ni rutas absolutas del proyecto.
-- Se sanea el texto exportado para retirar controles de terminal y patrones habituales de credenciales.
+- Se sanea el texto exportado para retirar controles de terminal y patrones habituales de credenciales, incluidas URLs MySQL/PostgreSQL con usuario y contraseña.
+- La alerta de `.env` distribuido exige que Git tenga el fichero en su índice; un `.env` local ignorado no se considera publicado.
 - Los informes guardados con `--salida` se publican de forma atómica y con permisos `0600`.
 - El JSON sustituye secuencias UTF-8 inválidas para evitar que un hallazgo impida generar el informe.
 
@@ -178,12 +185,14 @@ las credenciales). Si no quieres revelar siquiera esos metadatos, no actives esa
 | `RUTA_TRAVERSAL` | Funciones de ficheros, `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario |
 | `SSRF` | `Http::get()`, `Http::withOptions(['base_uri' => ...])`, clientes Guzzle/CakePHP/Symfony reconocidos por clase, tipo local o propiedad tipada, y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
-| `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, salida de plantilla sin `h()` |
+| `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, propiedades de entidades sin escape se notifican como riesgo potencial de XSS almacenado |
 | `XSS_BLADE` | `{!! !!}` en Blade |
 | `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `forceFill`, `create/fill/update` con petición completa; en modelos Eloquent resueltos inspecciona `$fillable` y `$guarded` literales, marca atributos sensibles permitidos y respeta el `guarded=['*']` por defecto. También revisa `$_accessible['*' => true]` y `patchEntity` sin lista literal de `fields` en CakePHP |
 | `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y salts escritos en el código |
-| `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid` para tokens, cifrados ECB/DES/RC4, `mcrypt` |
+| `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid/mt_rand` para tokens y PIN, cifrados ECB/DES/RC4, `mcrypt` |
 | `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `debug`, `phpinfo` |
+| `SEGURIDAD_IDENTIDAD` | Filtros LDAP dinámicos sin escape verificable, transporte LDAP sin TLS, bypass de autenticación CakePHP, regeneración de sesión y secretos `.env` versionados |
+| `CONTROL_ACCESO_LARAVEL` | Rutas y acciones sensibles, comprobaciones de propiedad/IDOR y autorización por Policy/Gate o middleware `can` |
 | `CONFIG_LARAVEL` | `APP_DEBUG`, `APP_KEY`, `.env` en git, exclusiones de CSRF, CORS, cookies de sesión, paquetes de depuración en producción |
 | `CONFIG_CAKEPHP` | `debug`, `Security.salt`, middleware CSRF/cabeceras/HTTPS, `app_local.php` y `.env` en git, `debug_kit` en producción |
 | `EXPOSICION_PUBLICA` | `.env`, `.git`, volcados SQL, copias de seguridad, logs y claves dentro de `public/` o `webroot/` |
@@ -219,6 +228,8 @@ las credenciales). Si no quieres revelar siquiera esos metadatos, no actives esa
 - Los resúmenes son conservadores: pueden producir falsos positivos cuando una variable se reasigna o
   cuando existen ramas de ejecución distintas.
 - El análisis de dependencias exige un `composer.lock` legible y con estructura válida; si está corrupto o contiene entradas mal formadas, se emite un aviso y no se presenta el análisis como completo. La consulta a Packagist solo acepta respuestas HTTP 200 y limita las redirecciones a HTTPS.
+
+- La detección de framework no limita el análisis general: las reglas de código y las reglas de proyecto independientes (por ejemplo, exposición pública, secretos versionados y LDAP) se ejecutan también cuando no se reconoce Laravel o CakePHP. Las comprobaciones ligadas a una plataforma concreta deben activarse solo si esa plataforma está presente; la ausencia de LDAP, por ejemplo, no genera hallazgos por sí misma.
 
 - En Laravel, el índice de clases recoge `$fillable` y `$guarded` literales, incluida la herencia y traits inequívocos. Para llamadas estáticas, variables locales y parámetros con tipo inequívoco, y propiedades `$this->modelo` tipadas, comprueba si la allowlist incluye nombres sensibles habituales (`is_admin`, `role`, `owner_id`, `balance`, etc.). Una lista literal sin esos nombres baja el hallazgo a BAJA; una lista dinámica queda en MEDIA. Si un modelo Eloquent no declara protección, se respeta el `guarded=['*']` predeterminado. `forceFill` sigue siendo de ALTA porque omite esa protección. No se resuelven todavía tipos de variables locales/parametrizadas ni configuración de fillable realizada dinámicamente en runtime.
 - La regla SSRF resuelve clientes creados mediante `new`, variables locales con tipo inequívoco y propiedades `$this->cliente` tipadas, además de fachadas/factories reconocidas. No infiere tipos por nombres genéricos (`$client`, `$http`) ni resuelve alias, factories arbitrarias o dependencias inyectadas sin tipo.

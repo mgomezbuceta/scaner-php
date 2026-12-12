@@ -13,6 +13,58 @@ use ScanerPhp\Nucleo\TipoFramework;
 use ScanerPhp\Nucleo\TipoHallazgo;
 use ScanerPhp\Nucleo\ExploradorArchivos;
 
+function comprobarEnvVersionado(): array
+{
+    $resultados = [];
+    $base = sys_get_temp_dir() . '/scaner-env-versionado-' . bin2hex(random_bytes(6));
+    if (!mkdir($base, 0700, true)) return ['crear proyecto temporal' => false];
+    try {
+        file_put_contents($base . '/.env', "AWS_SECRET_ACCESS_KEY=fixture-secret\nSMTP_PASSWORD=fixture-password\n");
+        file_put_contents($base . '/.gitignore', ".env\n");
+        $proyecto = new Proyecto($base, TipoFramework::LARAVEL, null);
+        $regla = new ScanerPhp\Reglas\Proyecto\SeguridadIdentidad();
+        $hallazgosLocales = $regla->analizar($proyecto);
+        $resultados['no confunde .env local ignorado con distribución'] = !array_filter(
+            $hallazgosLocales,
+            fn ($h) => str_contains($h->descripcion, '.env versionado')
+        );
+
+        $iniciar = @proc_open(['git', '-C', $base, 'init', '-q'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!is_resource($iniciar)) {
+            $resultados['detecta .env versionado con claves proveedor'] = false;
+            return $resultados;
+        }
+        fclose($pipes[0]); stream_get_contents($pipes[1]); fclose($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[2]);
+        $estado = proc_close($iniciar);
+        $agregar = @proc_open(['git', '-C', $base, 'add', '-f', '--', '.env'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!is_resource($agregar)) {
+            $resultados['detecta .env versionado con claves proveedor'] = false;
+            return $resultados;
+        }
+        fclose($pipes[0]); stream_get_contents($pipes[1]); fclose($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[2]);
+        $estado += proc_close($agregar);
+        $hallazgosVersionados = $regla->analizar(new Proyecto($base, TipoFramework::LARAVEL, null));
+        $resultados['detecta .env versionado con claves proveedor'] = $estado === 0 && (bool) array_filter(
+            $hallazgosVersionados,
+            fn ($h) => str_contains($h->descripcion, '.env versionado')
+        );
+    } finally {
+        foreach (glob($base . '/.git/*') ?: [] as $ruta) {
+            if (is_file($ruta)) @unlink($ruta);
+            elseif (is_dir($ruta)) {
+                $iterador = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ruta, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+                foreach ($iterador as $elemento) $elemento->isDir() ? @rmdir($elemento->getPathname()) : @unlink($elemento->getPathname());
+                @rmdir($ruta);
+            }
+        }
+        @rmdir($base . '/.git');
+        @unlink($base . '/.env');
+        @unlink($base . '/.gitignore');
+        @rmdir($base);
+    }
+    return $resultados;
+}
+
 function comprobarInfraestructura(): array
 {
     $resultados = [];

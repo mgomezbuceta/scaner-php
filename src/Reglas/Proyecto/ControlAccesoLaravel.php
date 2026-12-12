@@ -27,7 +27,9 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $this->bloquesRol = $this->extraerBloquesRol($rutas);
         $this->revisarBypassLdap();
         $this->revisarRutasActividad($rutas);
-        $this->revisarPropiedadActividad($rutas);
+        $this->revisarPropiedadActividad('routes/web.php', $rutas);
+        $rutasApi = $this->proyecto->leer('routes/api.php') ?? '';
+        if ($rutasApi !== '') $this->revisarPropiedadActividad('routes/api.php', $rutasApi);
         $this->revisarPinesPublicos($rutas);
         $this->revisarAsignacionRol($rutas);
         $this->revisarSeeder();
@@ -95,25 +97,34 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
      * En particular, una ruta admin/responsable puede seguir siendo IDOR si
      * el controlador acepta un identificador ajeno sin aplicar una policy.
      */
-    private function revisarPropiedadActividad(string $rutas): void
+    private function revisarPropiedadActividad(string $ficheroRutas, string $rutas): void
     {
-        $candidatos = [
-            'app/Http/Controllers/Admin/ActividadController.php',
-            'app/Http/Controllers/ActividadController.php',
-        ];
-        $rutaControlador = null;
-        $controlador = '';
-        foreach ($candidatos as $candidato) {
-            $contenido = $this->proyecto->leer($candidato);
-            if ($contenido !== null) {
-                $rutaControlador = $candidato;
-                $controlador = $contenido;
-                break;
-            }
+        $admin = 'app/Http/Controllers/Admin/ActividadController.php';
+        $raiz = 'app/Http/Controllers/ActividadController.php';
+        $usaAdmin = preg_match('/use\\s+App\\\\Http\\\\Controllers\\\\Admin\\\\ActividadController(?:\\s+as\\s+([A-Za-z_]\\w*))?\\s*;/i', $rutas, $importAdmin) === 1;
+        $usaRaiz = preg_match('/use\\s+App\\\\Http\\\\Controllers\\\\ActividadController(?:\\s+as\\s+([A-Za-z_]\\w*))?\\s*;/i', $rutas, $importRaiz) === 1;
+        $aliasControlador = $usaAdmin ? ($importAdmin[1] ?? '') : ($importRaiz[1] ?? '');
+        if ($aliasControlador !== '') {
+            $rutas = preg_replace('/\\b' . preg_quote($aliasControlador, '/') . '::class\\b/', 'ActividadController::class', $rutas) ?? $rutas;
         }
-        if ($rutaControlador === null || $controlador === '') return;
+        if ($usaAdmin && !$usaRaiz) {
+            $rutaControlador = $admin;
+        } elseif ($usaRaiz && !$usaAdmin) {
+            $rutaControlador = $raiz;
+        } else {
+            // Sin import inequívoco solo se analiza si existe un único candidato.
+            $existeAdmin = $this->proyecto->leer($admin);
+            $existeRaiz = $this->proyecto->leer($raiz);
+            if (($existeAdmin !== null) === ($existeRaiz !== null)) return;
+            $rutaControlador = $existeAdmin !== null ? $admin : $raiz;
+        }
+        $controlador = $this->proyecto->leer($rutaControlador) ?? '';
+        if ($controlador === '') return;
 
-        $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)~i";
+        $rutas = $this->expandirRutasResource($rutas);
+        $rutas = $this->expandirRutasController($rutas);
+
+        $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)(?:\\s*->middleware\\s*\\([^;]*\\))?~i";
         preg_match_all($patron, $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
         foreach ($coincidencias as $coincidencia) {
@@ -121,7 +132,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             $accion = $coincidencia[4][0];
             $metodosSensibles = ['correct', 'correctOwned', 'delete', 'destroy', 'update', 'exportUserPdf'];
             if (!in_array($accion, $metodosSensibles, true)) continue;
-            if (!preg_match('/\\{(?:id|userId)\\}/i', $ruta)) continue;
+            if (!preg_match('/\\{[A-Za-z_]\\w*\\}/i', $ruta)) continue;
 
             $metodo = $this->buscarMetodo($controlador, $accion);
             if ($metodo === null || $metodo->stmts === null) continue;
@@ -129,9 +140,10 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             // Aceptar controles explícitos de propietario o policies/gates.
             $compruebaPropietario =
-                preg_match('/(?:user_id|owner_id|created_by|userId)\\s*(?:===?|!==?)\\s*(?:auth\\(\\)->user\\(\\)->id|auth\\(\\)->id\\(\\)|Auth::id\\(\\)|\\$request->user\\(\\)->id)/i', $texto)
-                || preg_match('/(?:where|whereHas)\\s*\\([^;]*(?:user_id|owner_id|created_by)[^;]*(?:auth\\(\\)->id\\(\\)|Auth::id\\(\\)|request\\(\\)->user\\(\\)->id)/is', $texto)
-                || preg_match('/(?:authorize|Gate::authorize|can)\\s*\\(/i', $texto);
+                preg_match('/(?:user_id|owner_id|created_by|userId)\s*(?:===?|!==?)\s*(?:auth\(\)->user\(\)->id|auth\(\)->id\(\)|Auth::id\(\)|\$request->user\(\)->id)/i', $texto)
+                || preg_match('/(?:where|whereHas)\s*\([^;]*(?:user_id|owner_id|created_by)[^;]*(?:auth\(\)->id\(\)|Auth::id\(\)|request\(\)->user\(\)->id)/is', $texto)
+                || $this->policyAutorizaRegistro($texto)
+                || $this->rutaTieneMiddlewareCan($rutas, $coincidencia[0][0]);
 
             if ($compruebaPropietario) continue;
 
@@ -150,6 +162,87 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 $certeza,
             );
         }
+    }
+
+    /**
+     * Expande Route::resource/apiResource para que las acciones convencionales
+     * entren en el mismo análisis IDOR que las rutas declaradas individualmente.
+     * Solo se expanden controladores explícitos; no se adivina el destino.
+     */
+    private function expandirRutasResource(string $rutas): string
+    {
+        $patron = "~Route::(apiResource|resource)\\s*\\(\\s*([\\\"']) ([^\\\"']+)\\2\\s*,\\s*ActividadController::class\\s*\\)~ix";
+        if (!preg_match_all($patron, $rutas, $recursos, PREG_SET_ORDER)) return $rutas;
+
+        foreach ($recursos as $recurso) {
+            $api = strtolower($recurso[1]) === 'apiresource';
+            $base = '/' . trim($recurso[3], '/');
+            $parametro = $this->singularizarParametro($recurso[3]);
+            $id = '{' . $parametro . '}';
+            $generadas = [
+                "Route::get('{$base}', [ActividadController::class, 'index']);",
+                "Route::post('{$base}', [ActividadController::class, 'store']);",
+                "Route::get('{$base}/{$id}', [ActividadController::class, 'show']);",
+                "Route::put('{$base}/{$id}', [ActividadController::class, 'update']);",
+                "Route::patch('{$base}/{$id}', [ActividadController::class, 'update']);",
+                "Route::delete('{$base}/{$id}', [ActividadController::class, 'destroy']);",
+            ];
+            if (!$api) {
+                array_unshift($generadas, "Route::get('{$base}/create', [ActividadController::class, 'create']);");
+                $generadas[] = "Route::get('{$base}/{$id}/edit', [ActividadController::class, 'edit']);";
+            }
+            $rutas = str_replace($recurso[0], implode("\\n", $generadas), $rutas);
+        }
+        return $rutas;
+    }
+
+    /**
+     * Convierte acciones abreviadas dentro de Route::controller() en
+     * declaraciones explícitas. Se usa tokenización para localizar el cierre
+     * real de la closure, incluso cuando contiene grupos anidados.
+     */
+    private function expandirRutasController(string $rutas): string
+    {
+        $patron = '~Route::controller\\s*\\(\\s*ActividadController::class\\s*\\)\\s*->\\s*group\\s*\\(\\s*function\\s*\\([^)]*\\)\\s*\\{~i';
+        if (!preg_match_all($patron, $rutas, $grupos, PREG_OFFSET_CAPTURE)) return $rutas;
+
+        for ($i = count($grupos[0]) - 1; $i >= 0; $i--) {
+            $declaracion = $grupos[0][$i][0];
+            $inicio = $grupos[0][$i][1] + strlen($declaracion) - 1;
+            $tokens = token_get_all('<?php ' . substr($rutas, $inicio));
+            $profundidad = 0;
+            $desplazamiento = -6;
+            $fin = null;
+            foreach ($tokens as $token) {
+                $texto = is_array($token) ? $token[1] : $token;
+                if ($texto === '{') $profundidad++;
+                elseif ($texto === '}') {
+                    $profundidad--;
+                    if ($profundidad === 0) {
+                        $fin = $inicio + $desplazamiento;
+                        break;
+                    }
+                }
+                $desplazamiento += strlen($texto);
+            }
+            if ($fin === null) continue;
+
+            $cuerpo = substr($rutas, $inicio + 1, $fin - $inicio - 1);
+            $acciones = '~Route::(get|post|put|patch|delete|options|any)\\s*\\(\\s*(["\\x27])([^"\\x27]+)\\2\\s*,\\s*(["\\x27])([A-Za-z_]\\w*)\\4\\s*\\)~i';
+            $cuerpo = preg_replace_callback($acciones, static function (array $m): string {
+                return "Route::{$m[1]}('{$m[3]}', [ActividadController::class, '{$m[5]}'])";
+            }, $cuerpo) ?? $cuerpo;
+            $rutas = substr_replace($rutas, $cuerpo, $inicio + 1, $fin - $inicio - 1);
+        }
+        return $rutas;
+    }
+
+    private function singularizarParametro(string $recurso): string
+    {
+        $segmento = str_replace('-', '_', basename(trim($recurso, '/')));
+        if (str_ends_with($segmento, 'ies')) return substr($segmento, 0, -3) . 'y';
+        if (str_ends_with($segmento, 's') && strlen($segmento) > 1) return substr($segmento, 0, -1);
+        return $segmento;
     }
 
     private function revisarPinesPublicos(string $rutas): void
@@ -276,6 +369,43 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             if (str_contains($grupo[2], $ruta) && preg_match('/\bresponsable\b/i', $grupo[1])) return true;
         }
         return false;
+    }
+
+    /** Un Gate/Policy solo cuenta si autoriza un registro cargado, no cualquier permiso. */
+    private function policyAutorizaRegistro(string $texto): bool
+    {
+        if (!preg_match('/(?:->|::)?(?:authorize|can)\s*\(\s*[^,]+,\s*\$([A-Za-z_]\w*)/i', $texto, $m)) {
+            return false;
+        }
+        $variable = preg_quote($m[1], '/');
+        return preg_match('/\$' . $variable . '\s*=\s*[^;]*(?:findOrFail|firstOrFail|find|where)\s*\([^;]*\$(?:id|userId)\b/is', $texto) === 1;
+    }
+
+    /** Un middleware can solo protege propiedad si autoriza el parámetro del recurso de esa ruta. */
+    private function rutaTieneMiddlewareCan(string $rutas, string $declaracion): bool
+    {
+        if (preg_match('/->middleware\\s*\\(\\s*[\'"]([^\'"]*)[\'"]/', $declaracion, $directo)
+            && $this->middlewareCanVinculaParametro($directo[1], $declaracion)) {
+            return true;
+        }
+
+        $patronGrupo = '/Route::middleware\\s*\\(\\s*(?:[\'"]([^\'"]*)[\'"]|\\[([^\\]]*)\\])\\s*\\)\\s*->group\\s*\\(\\s*function\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^\\s*\\}\\s*\\);/im';
+        if (!preg_match_all($patronGrupo, $rutas, $grupos, PREG_SET_ORDER)) return false;
+        foreach ($grupos as $grupo) {
+            if (!str_contains($grupo[3], trim($declaracion))) continue;
+            $middleware = $grupo[1] !== '' ? $grupo[1] : $grupo[2];
+            if ($this->middlewareCanVinculaParametro($middleware, $declaracion)) return true;
+        }
+        return false;
+    }
+
+    private function middlewareCanVinculaParametro(string $middleware, string $declaracion): bool
+    {
+        if (!preg_match('/(?:^|[,\\s])can:[A-Za-z_]\\w*\\s*,\\s*([A-Za-z_]\\w*)/', $middleware, $m)) {
+            return false;
+        }
+        $parametro = preg_quote($m[1], '/');
+        return preg_match('/\\{\\s*' . $parametro . '(?:\\s*:[^}]+)?\\s*\\}/', $declaracion) === 1;
     }
 
     private function buscarMetodo(string $contenido, string $nombre): ?ClassMethod

@@ -41,11 +41,14 @@ final class XssSalida extends ReglaBase
         $plantilla = $ctx->esPlantilla();
         foreach ($expresiones as $expr) {
             $nivel = $ctx->clasificador->nivel($expr, self::ESCAPADORES, $plantilla);
-            if ($nivel === Nivel::CONTAMINADO) {
+            $propiedadPersistidaDesconocida = $plantilla && $nivel === Nivel::DESCONOCIDO && $expr instanceof Expr\PropertyFetch;
+            if ($nivel === Nivel::CONTAMINADO || $propiedadPersistidaDesconocida) {
                 $ctx->reportar($this, Severidad::ALTA, $nodo,
-                    'Se imprime sin escapar un dato que procede de la petición del usuario.',
+                    $propiedadPersistidaDesconocida
+                        ? 'Se imprime una propiedad de objeto en una plantilla sin evidencia de escape. Si procede de una entidad o dato persistido controlable por usuarios, puede producir XSS almacenado.'
+                        : 'Se imprime sin escapar un dato que procede de la petición del usuario.',
                     $plantilla ? 'Envuélvelo con h().' : 'Escápalo con htmlspecialchars()/e() o devuélvelo a través de una vista que escape.',
-                    Certeza::PROBABLE);
+                    $propiedadPersistidaDesconocida ? Certeza::POTENCIAL : Certeza::PROBABLE);
             }
         }
     }

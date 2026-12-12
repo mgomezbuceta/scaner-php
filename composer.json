@@ -1,6 +1,6 @@
 {
     "name": "mgomezbuceta/scaner-php",
-    "description": "Detector de vulnerabilidades para proyectos Laravel (11-13) y CakePHP (4-5)",
+    "description": "Analizador estático de seguridad para proyectos PHP, con reglas genéricas y específicas por framework",
     "type": "project",
     "license": "MIT",
     "require": {

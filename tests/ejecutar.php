@@ -37,6 +37,20 @@ function comprobar(bool $condicion, string $mensaje): void
     }
 }
 
+$hallazgosPhpGenerico = analizar(__DIR__ . '/fixtures/php-generico');
+$ldapPhpGenerico = array_filter($hallazgosPhpGenerico, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], 'ldap_search')
+);
+$reglasFrameworkSinFramework = array_filter($hallazgosPhpGenerico, fn ($h) =>
+    in_array($h['regla'], ['CONFIG_LARAVEL', 'CONFIG_CAKEPHP', 'CONTROL_ACCESO_LARAVEL', 'CONTROL_ACCESO_CAKE'], true)
+);
+comprobar($ldapPhpGenerico !== [], 'un proyecto PHP sin framework debe recibir las comprobaciones LDAP cuando utiliza LDAP');
+comprobar($reglasFrameworkSinFramework === [], 'un proyecto PHP sin framework no debe recibir hallazgos exclusivos de Laravel o CakePHP');
+$hallazgosPhpSinLdap = analizar(__DIR__ . '/fixtures/php-sin-ldap');
+$hallazgosIdentidadSinLdap = array_filter($hallazgosPhpSinLdap, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD');
+comprobar($hallazgosIdentidadSinLdap === [], 'un proyecto PHP sin LDAP ni framework no debe recibir alertas de LDAP o sesión específicas de frameworks');
+
 
 $proyectoFragmentos = ScanerPhp\Nucleo\Proyecto::detectar(dirname(__DIR__));
 $contextoFragmentos = new ScanerPhp\Analisis\Contexto(
@@ -50,6 +64,35 @@ comprobar(
     count($caracteresFragmento[0]) === 180 && str_ends_with($fragmentoUnicode, '...'),
     'el recorte de fragmentos debe funcionar en UTF-8 incluso sin mbstring'
 );
+
+$scriptSinMbstring = <<<'PHP'
+require $argv[1];
+$proyecto = new \ScanerPhp\Nucleo\Proyecto(sys_get_temp_dir(), \ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+$contexto = new \ScanerPhp\Analisis\Contexto($proyecto, 'fragmento.php', str_repeat('ñ', 200));
+if (function_exists('mb_strlen')) exit(3);
+echo $contexto->fragmento(1);
+PHP;
+$procesoSinMbstring = @proc_open(
+    [PHP_BINARY, '-n', '-r', $scriptSinMbstring, '--', dirname(__DIR__) . '/vendor/autoload.php'],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $pipesSinMbstring
+);
+$salidaSinMbstring = '';
+$estadoSinMbstring = -1;
+if (is_resource($procesoSinMbstring)) {
+    fclose($pipesSinMbstring[0]);
+    $salidaSinMbstring = stream_get_contents($pipesSinMbstring[1]) ?: '';
+    fclose($pipesSinMbstring[1]);
+    stream_get_contents($pipesSinMbstring[2]);
+    fclose($pipesSinMbstring[2]);
+    $estadoSinMbstring = proc_close($procesoSinMbstring);
+}
+preg_match_all('/./us', $salidaSinMbstring, $caracteresSinMbstring);
+comprobar(
+    $estadoSinMbstring === 0 && count($caracteresSinMbstring[0]) === 180 && str_ends_with($salidaSinMbstring, '...'),
+    'la rama UTF-8 alternativa debe probarse en un proceso sin mbstring'
+);
+
 
 /** @param list<array{0:string,1:string,2?:int}> $esperados  [regla, fichero, linea?] */
 function verificar(string $proyecto, array $esperados): void
@@ -120,13 +163,14 @@ verificar('cakephp', [
 
 $hallazgosCakeBase = analizar(__DIR__ . '/fixtures/cakephp');
 
-$avisoXssSoloConTaint = array_filter(
+$avisoXssPropiedadPersistida = array_filter(
     $hallazgosCakeBase,
     fn ($h) => $h['regla'] === 'XSS_SALIDA'
         && $h['fichero'] === 'templates/Users/index.php'
         && $h['linea'] === 7
+        && ($h['certeza'] ?? null) === 'potencial'
 );
-comprobar($avisoXssSoloConTaint === [], 'una propiedad de entidad sin origen contaminado no debe marcarse automáticamente como XSS');
+comprobar($avisoXssPropiedadPersistida !== [], 'una propiedad de entidad sin origen conocido debe generar aviso potencial de posible XSS almacenado');
 
 $massAssignmentCake = array_filter(
     $hallazgosCakeBase,
@@ -333,6 +377,42 @@ $pinAleatorioDebil = array_filter($hallazgosControlLaravel, fn ($h) =>
 );
 comprobar($idorCorreccion !== [], 'corrección dentro de middleware de rol sin ownership debe detectar posible IDOR');
 comprobar($idorExportacion !== [], 'exportación por userId sin ownership debe detectar posible IDOR');
+$idorApi = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'delete'")
+);
+$apiPolicyNoIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'routes/api.php'
+    && str_contains($h['descripcion'], "acción 'update'")
+);
+comprobar($idorApi !== [], 'Laravel debe revisar rutas api.php y resolver el controlador importado aunque exista otro candidato');
+$idorResource = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'destroy'")
+);
+comprobar($idorResource !== [], 'Laravel debe expandir apiResource y detectar IDOR en destroy sin policy');
+$idorControllerGroup = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'destroy'") && str_contains($h['descripcion'], "/api/actividad-grupo/{id}")
+);
+comprobar($idorControllerGroup !== [], 'Laravel debe resolver acciones abreviadas dentro de Route::controller, incluso en grupos anidados');
+$controllerGroupPolicy = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], '/api/actividad-grupo-segura/{id}')
+);
+comprobar($controllerGroupPolicy === [], 'Laravel no debe alertar cuando el grupo anidado aplica middleware can');
+comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe evitar el aviso IDOR; authorize(viewAny, Model::class) no debe ocultar IDOR');
+$middlewareCanClaseNoOcultaIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'destroy'")
+    && str_contains($h['descripcion'], '/api/actividad/{id}/policy-clase')
+);
+comprobar($middlewareCanClaseNoOcultaIdor !== [], 'can con autorización de clase, sin parámetro de ruta, no debe ocultar un posible IDOR');
 comprobar($correccionPropietariaSegura === [], 'una acción con comprobación explícita de propietario no debe generar IDOR');
 comprobar($pinAleatorioDebil !== [], 'PIN construido con mt_rand mediante .= debe generar aviso criptográfico');
 
@@ -352,9 +432,27 @@ $sesionSinRegenerar = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], 'Auth::login')
     && ($h['certeza'] ?? null) === 'potencial'
 );
-comprobar(count($ldapInjection) === 1, 'Laravel debe detectar el filtro indirecto y aceptar el filtro construido con ldap_escape');
-comprobar($ldapSinTls !== [], 'LDAP por puerto 389 sin StartTLS debe advertir como riesgo de configuración');
+if (count($ldapInjection) < 7) fwrite(STDOUT, '  LDAP debug: ' . count($ldapInjection) . ' hallazgos (' . implode(', ', array_column($ldapInjection, 'fichero')) . ")\n");
+comprobar(count($ldapInjection) >= 7, 'Laravel debe detectar filtros LDAP sin escape, parámetros, reasignaciones, .=, propiedades y ámbitos distintos; debe aceptar ldap_escape correcto');
+comprobar(count($ldapSinTls) >= 3, 'cada conexión LDAP por puerto 389 debe comprobarse de forma independiente, sin que TLS en otro handle la silencie');
+comprobar(count($ldapSinTls) >= 4, 'StartTLS dentro de un if opcional no debe proteger un bind fuera de la rama');
 comprobar($sesionSinRegenerar !== [], 'Auth::login sin regeneración visible debe advertir como riesgo potencial');
+$sesionCondicional = array_filter($sesionSinRegenerar, fn ($h) =>
+    str_contains($h['descripcion'], "loginWithConditionalRegeneration")
+);
+$sesionGarantizada = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], "loginWithGuaranteedRegeneration")
+);
+comprobar($sesionCondicional !== [], 'regenerate() dentro de una rama opcional no debe considerarse garantía de rotación de sesión');
+comprobar($sesionGarantizada === [], 'una regeneración incondicional posterior a un login condicional debe considerarse segura');
+$sesionMismaRama = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'SEGURIDAD_IDENTIDAD'
+    && str_contains($h['descripcion'], "loginAndRegenerateInsideBranch")
+);
+comprobar($sesionMismaRama === [], 'login y regeneración incondicional dentro de la misma rama deben considerarse seguros');
+
+
 
 $identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control');
 $bypassCake = array_filter($identidadCake, fn ($h) =>
@@ -452,6 +550,9 @@ foreach (['exposición pública truncada' => comprobarExposicionPublicaTruncada(
 }
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
+}
+foreach (comprobarEnvVersionado() as $nombre => $correcta) {
+    comprobar($correcta, "secretos .env: {$nombre}");
 }
 foreach (comprobarSeguimientoPersistente() as $nombre => $correcta) {
     comprobar($correcta, "seguimiento: {$nombre}");
