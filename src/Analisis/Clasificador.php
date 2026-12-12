@@ -420,7 +420,7 @@ final class Clasificador
             }
             $niveles = [];
             foreach ($llamada->args as $arg) {
-                if ($arg instanceof Node\\Arg) {
+                if ($arg instanceof Node\Arg) {
                     $niveles[] = $this->nivel($arg->value, $saneadores, $metodosThisSeguros);
                 }
             }
