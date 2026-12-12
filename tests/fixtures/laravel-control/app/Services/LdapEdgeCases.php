@@ -39,6 +39,28 @@ class LdapEdgeCases
         return ldap_search($conn, 'dc=example,dc=test', $filter);
     }
 
+    public function incrementalEscaped($username)
+    {
+        $filter = '(uid=';
+        $escaped = ldap_escape($username, '', LDAP_ESCAPE_FILTER);
+        $filter .= $escaped . ')';
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', $filter); // seguro
+    }
+
+    public function tlsAfterBind()
+    {
+        $conn = ldap_connect('ldap.example.test', 389);
+        ldap_bind($conn, 'cn=user', 'password');
+        ldap_start_tls($conn);
+    }
+
+    public function defaultPort()
+    {
+        $conn = ldap_connect('ldap.example.test');
+        ldap_bind($conn, 'cn=user', 'password');
+    }
+
     public function correctlyEscaped($username)
     {
         $escaped = ldap_escape($username, '', LDAP_ESCAPE_FILTER);

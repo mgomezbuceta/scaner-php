@@ -7,5 +7,6 @@ class AuthController
             $user = User::where('username', $username)->first();
         }
         Auth::login($user);
+        $user->regenerate();
     }
 }

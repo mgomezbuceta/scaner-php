@@ -133,17 +133,31 @@ final class SeguridadIdentidad extends ReglaProyectoBase
             if (!preg_match_all($patronAsignacion, $contenido, $asignaciones, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
                 return false; // parámetro de método u origen desconocido
             }
-            $ultima = null;
+            $validas = [];
             foreach ($asignaciones as $asignacion) {
                 if ($asignacion[0][1] < $rango[0]) continue;
                 if ($asignacion[0][1] >= $offset || $asignacion[0][1] > $rango[1]) break;
-                $ultima = $asignacion;
+                $validas[] = $asignacion;
             }
-            if ($ultima === null || $ultima[1][0] === '.=') {
-                return false;
+            // Se toma la última asignación completa y se comprueba cada append
+            // posterior. Así se acepta .= con valores ya escapados, pero no un
+            // append crudo ni una cadena inicial sin asignación demostrable.
+            $inicio = -1;
+            foreach ($validas as $i => $asignacion) {
+                if ($asignacion[1][0] === '=') $inicio = $i;
             }
-            if (!$this->filtroLdapSeguro(trim($ultima[2][0]), $contenido, $ultima[0][1], [...$visitadas, $nombre], $rango)) {
-                return false;
+            if ($inicio < 0) return false;
+            for ($i = $inicio, $n = count($validas); $i < $n; $i++) {
+                $asignacion = $validas[$i];
+                if (!$this->filtroLdapSeguro(
+                    trim($asignacion[2][0]),
+                    $contenido,
+                    $asignacion[0][1],
+                    [...$visitadas, $nombre],
+                    $rango
+                )) {
+                    return false;
+                }
             }
         }
         return true;
@@ -280,7 +294,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
             if (!preg_match('/Auth::login\s*\(/i', $cuerpo, $login, PREG_OFFSET_CAPTURE)) continue;
             $posLogin = $login[0][1];
             $regeneraciones = [];
-            preg_match_all('/(?:session\s*\(\s*\)\s*->\s*regenerate|->\s*regenerate)\s*\(/i', $cuerpo, $regeneraciones, PREG_OFFSET_CAPTURE);
+            preg_match_all('/(?:\$request\s*->\s*session\s*\(\s*\)|request\s*\(\s*\)\s*->\s*session\s*\(\s*\)|session\s*\(\s*\))\s*->\s*regenerate\s*\(/i', $cuerpo, $regeneraciones, PREG_OFFSET_CAPTURE);
             $regeneraDespues = false;
             foreach ($regeneraciones[0] as [$llamada, $posicion]) {
                 if ($posicion > $posLogin) {
