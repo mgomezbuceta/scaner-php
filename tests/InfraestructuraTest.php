@@ -426,6 +426,40 @@ function comprobarSeguimientoPersistente(): array
         $resultados['identidad AST distingue dos expresiones del mismo fichero'] =
             ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstA) !== ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstDistinto);
 
+        $idLegado = substr(hash('sha256', implode('|', [
+            'XSS_SALIDA', 'src/Controller.php', 'Salida sin escapar (XSS)',
+            'Se imprime un dato de usuario.', 'vulnerabilidad',
+        ])), 0, 24);
+        $ficheroLegado = $directorio . '/seguimiento-legado.json';
+        file_put_contents($ficheroLegado, json_encode([
+            'schema' => 1,
+            'proyecto_id' => $proyectoId,
+            'alcance' => 'alcance-a',
+            'alcance_completo' => null,
+            'ultima_auditoria' => null,
+            'auditoria_completa' => false,
+            'hallazgos' => [
+                $idLegado => [
+                    'id' => $idLegado,
+                    'estado' => 'en_curso',
+                    'creado' => date(DATE_ATOM),
+                    'actualizado' => date(DATE_ATOM),
+                    'responsable' => 'equipo',
+                    'hallazgo' => ['regla' => 'XSS_SALIDA', 'fichero' => 'src/Controller.php'],
+                    'historial' => [['fecha' => date(DATE_ATOM), 'estado' => 'en_curso', 'evento' => 'anterior']],
+                ],
+            ],
+        ]));
+        $seguimientoLegado = new ScanerPhp\Nucleo\Seguimiento($ficheroLegado, $proyectoId);
+        $idNuevo = ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstA);
+        $registrosLegados = $seguimientoLegado->sincronizar([$hallazgoAstA], 'alcance-a', false);
+        $resultados['migra ID anterior sin perder estado ni historial'] =
+            isset($registrosLegados[$idNuevo])
+            && !isset($registrosLegados[$idLegado])
+            && ($registrosLegados[$idNuevo]['estado'] ?? null) === 'en_curso'
+            && count($registrosLegados[$idNuevo]['historial'] ?? []) === 1;
+
+
 
         $nombreCampo = 'pass' . 'word';
         $valorPrueba = 'secreto' . '123';
