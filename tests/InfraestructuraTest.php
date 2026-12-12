@@ -387,7 +387,7 @@ function comprobarSeguimientoPersistente(): array
         $rutaEnlazada = $base . '/seguimiento-enlazado.json';
         if (@symlink($externo, $rutaEnlazada)) {
             try {
-                new ScanerPhp\\Nucleo\\Seguimiento($rutaEnlazada, $proyectoId);
+                new ScanerPhp\Nucleo\Seguimiento($rutaEnlazada, $proyectoId);
                 $resultados['rechaza registro de seguimiento enlazado'] = false;
             } catch (RuntimeException) {
                 $resultados['rechaza registro de seguimiento enlazado'] = true;
@@ -399,7 +399,7 @@ function comprobarSeguimientoPersistente(): array
         $rutaBloqueo = $base . '/registro-bloqueado.json';
         if (@symlink($externo, $rutaBloqueo . '.lock')) {
             try {
-                (new ScanerPhp\\Nucleo\\Seguimiento($rutaBloqueo, $proyectoId))->sincronizar([$hallazgo], 'alcance', false);
+                (new ScanerPhp\Nucleo\Seguimiento($rutaBloqueo, $proyectoId))->sincronizar([$hallazgo], 'alcance', false);
                 $resultados['rechaza bloqueo enlazado'] = false;
             } catch (RuntimeException) {
                 $resultados['rechaza bloqueo enlazado'] = file_get_contents($externo) === '{"no_tocar":true}';
