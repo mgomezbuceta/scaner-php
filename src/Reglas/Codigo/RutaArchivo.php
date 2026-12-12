@@ -73,11 +73,11 @@ final class RutaArchivo extends ReglaBase
 
     private function evaluar(Contexto $ctx, Node $nodo, ?Expr $ruta, string $donde): void
     {
-        if ($ruta === null || $ctx->nivel($ruta, ['basename', 'pathinfo', 'hashname', 'getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
+        if ($ruta === null || $ctx->nivel($ruta, ['getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
             return;
         }
         $ctx->reportar($this, Severidad::ALTA, $nodo,
             "{$donde} usa una ruta o nombre de fichero procedente de la petición del usuario (path traversal / sobrescritura de ficheros; si es URL, también SSRF).",
-            'Normaliza con basename() o, mejor, genera el nombre en el servidor (hashName(), UUID) y comprueba con realpath() que la ruta final queda dentro del directorio permitido.');
+            'No confíes en basename() ni pathinfo() como control de acceso. Genera el nombre en el servidor (UUID/hashName) y comprueba con realpath() que la ruta final queda dentro del directorio permitido.');
     }
 }

@@ -40,7 +40,18 @@ final class Ssrf extends ReglaBase
     {
         $url = null;
         $funcion = $this->funcion($nodo);
-        if ($funcion === 'curl_init') {
+        $wrapperHttp = false;
+        if ($funcion === 'get_headers') {
+            // get_headers() siempre opera sobre una URL remota.
+            $url = $this->arg($nodo, 0);
+            $wrapperHttp = true;
+        } elseif (in_array($funcion, ['file_get_contents', 'fopen', 'readfile', 'getimagesize', 'simplexml_load_file', 'file', 'copy'], true)) {
+            $candidato = $this->arg($nodo, 0);
+            if ($candidato !== null && $this->prefijoUrlRemota($candidato)) {
+                $url = $candidato;
+                $wrapperHttp = true;
+            }
+        } elseif ($funcion === 'curl_init') {
             $url = $this->arg($nodo, 0);
         } elseif ($funcion === 'curl_setopt') {
             $opcion = $this->arg($nodo, 1);
@@ -93,9 +104,28 @@ final class Ssrf extends ReglaBase
 
         if ($url !== null && $ctx->nivel($url) === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::ALTA, $nodo,
-                'Se hace una petición HTTP a una URL que procede de la petición del usuario.',
-                'Valida el host contra una lista blanca y bloquea IPs internas (127.0.0.0/8, 10/8, 169.254.169.254...).');
+                $wrapperHttp
+                    ? 'Un wrapper HTTP de PHP realiza una petición remota con una URL controlada por el usuario (posible SSRF).'
+                    : 'Se hace una petición HTTP a una URL que procede de la petición del usuario.',
+                'Aplica una lista blanca estricta de destinos; valida IPv4 e IPv6 públicas después de resolver DNS, fija la IP validada al conectar, desactiva o revalida cada redirección y bloquea destinos locales, privados y de metadatos.');
         }
+    }
+
+    /** Reconoce únicamente esquemas HTTP(S) explícitos en el prefijo estático de una URL. */
+    private function prefijoUrlRemota(Expr $expresion): bool
+    {
+        if ($expresion instanceof Node\Scalar\String_) {
+            return preg_match('#^\s*https?://#i', $expresion->value) === 1;
+        }
+        if ($expresion instanceof Expr\BinaryOp\Concat) {
+            if ($this->prefijoUrlRemota($expresion->left)) {
+                return true;
+            }
+            return $expresion->left instanceof Node\Scalar\String_
+                && trim($expresion->left->value) === ''
+                && $this->prefijoUrlRemota($expresion->right);
+        }
+        return false;
     }
 
     /** Devuelve la clase real del cliente HTTP, resolviendo cadenas, tipos locales y propiedades tipadas. */
