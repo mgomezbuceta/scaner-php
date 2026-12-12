@@ -247,29 +247,58 @@ final class SeguridadIdentidad extends ReglaProyectoBase
 
         $fichero = 'src/Controller/Admin/UsersController.php';
         $contenido = $this->proyecto->leer($fichero) ?? '';
-        // La mera lectura de LDAP_BYPASS_USERS junto a identify()/setUser() no
-        // demuestra un bypass. Exigimos una rama condicionada por esa lista que
-        // cree una sesión sin validar la contraseña en esa misma rama.
-        if (!preg_match('/if\s*\([^)]*(?:LDAP_BYPASS_USERS|\$bypass)[^)]*\)\s*\{([^{}]*)\}/is', $contenido, $rama, PREG_OFFSET_CAPTURE)) {
-            return;
-        }
-        $cuerpo = $rama[1][0];
-        if (!preg_match('/Auth\s*->\s*setUser\s*\(/i', $cuerpo)
-            || preg_match('/Auth\s*->\s*(?:identify|setConfig)\s*\(|ldap_bind\s*\(|password_verify\s*\(/i', $cuerpo)) {
+        // La lectura de LDAP_BYPASS_USERS no demuestra un bypass. Se inspecciona
+        // cada rama y se descartan las acciones que ya identificaron al usuario.
+        if (!preg_match_all('/if\s*\([^)]*(?:LDAP_BYPASS_USERS|\$bypass)[^)]*\)\s*\{([^{}]*)\}/is', $contenido, $ramas, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
             return;
         }
 
-        $offset = $rama[0][1];
-        $linea = substr_count(substr($contenido, 0, $offset), "\n") + 1;
-        $this->reportar(
-            Severidad::CRITICA,
-            $fichero,
-            $linea,
-            'Una rama condicionada por LDAP_BYPASS_USERS crea una sesión mediante Auth->setUser() sin evidencia de validación de contraseña en esa rama.',
-            'Elimina el bypass de producción. Cualquier cuenta de prueba debe estar aislada por entorno y nunca debe crear una sesión autenticada sin validar una credencial.',
-            'LDAP_BYPASS_USERS',
-            Certeza::PROBABLE
-        );
+        foreach ($ramas as $rama) {
+            $cuerpo = $rama[1][0];
+            if (!preg_match('/Auth\s*->\s*setUser\s*\(/i', $cuerpo)
+                || preg_match('/Auth\s*->\s*(?:identify|setConfig)\s*\(|ldap_bind\s*\(|password_verify\s*\(/i', $cuerpo)) {
+                continue;
+            }
+
+            $offset = $rama[0][1];
+            try {
+                $ast = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
+                $tipos = [
+                    \PhpParser\Node\Stmt\ClassMethod::class,
+                    \PhpParser\Node\Stmt\Function_::class,
+                    \PhpParser\Node\Expr\Closure::class,
+                ];
+                $metodos = $ast === null ? [] : (new \PhpParser\NodeFinder())->find($ast, static function ($n) use ($tipos, $offset): bool {
+                    foreach ($tipos as $tipo) {
+                        if ($n instanceof $tipo && $n->getStartFilePos() <= $offset && $n->getEndFilePos() >= $offset) return true;
+                    }
+                    return false;
+                });
+                if ($metodos !== []) {
+                    usort($metodos, static fn ($x, $y) =>
+                        ($x->getEndFilePos() - $x->getStartFilePos()) <=> ($y->getEndFilePos() - $y->getStartFilePos())
+                    );
+                    $inicioMetodo = $metodos[0]->getStartFilePos();
+                    $prefijo = substr($contenido, $inicioMetodo, $offset - $inicioMetodo);
+                    if (preg_match('/Auth\s*->\s*identify\s*\(|ldap_bind\s*\(|password_verify\s*\(/i', $prefijo)) {
+                        continue;
+                    }
+                }
+            } catch (\Throwable) {
+                // Si no se puede analizar el método, se conserva el aviso potencial.
+            }
+
+            $linea = substr_count(substr($contenido, 0, $offset), "\n") + 1;
+            $this->reportar(
+                Severidad::CRITICA,
+                $fichero,
+                $linea,
+                'Una rama condicionada por LDAP_BYPASS_USERS crea una sesión mediante Auth->setUser() sin evidencia de validación previa de contraseña en esa acción.',
+                'Elimina el bypass de producción. Cualquier cuenta de prueba debe estar aislada por entorno y nunca debe crear una sesión autenticada sin validar una credencial.',
+                'LDAP_BYPASS_USERS',
+                Certeza::PROBABLE
+            );
+        }
     }
 
     private function revisarRegeneracionSesion(): void

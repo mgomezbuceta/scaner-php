@@ -26,6 +26,15 @@ class UsersController extends AppController
         }
     }
 
+    public function ldapLoginValidated($user)
+    {
+        $user = $this->Auth->identify();
+        $bypass = env('LDAP_BYPASS_USERS');
+        if ($bypass && $user) {
+            $this->Auth->setUser($user);
+        }
+    }
+
     public function ldapAuthenticate($LDAPUser, $LDAPUserPassword)
     {
         $LDAPHost = env('LDAP_HOST');
