@@ -207,7 +207,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             $inicio = $grupos[0][$i][1] + strlen($declaracion) - 1;
             $tokens = token_get_all('<?php ' . substr($rutas, $inicio));
             $profundidad = 0;
-            $desplazamiento = 0;
+            $desplazamiento = -6;
             $fin = null;
             foreach ($tokens as $token) {
                 $texto = is_array($token) ? $token[1] : $token;
