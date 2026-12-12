@@ -26,13 +26,13 @@ final class InyeccionSql extends ReglaBase
     ];
 
     /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
-    private const METODOS_CONEXION = ['execute', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
+    private const METODOS_CONEXION = ['execute', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'select', 'selectone', 'rawquery'];
 
     /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
 
     /** Métodos de Laravel donde un argumento se usa como identificador (columna). */
-    private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby'];
+    private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby', 'table', 'from', 'join', 'leftjoin', 'rightjoin'];
 
     /** Funciones nativas de bases de datos. */
     private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0];
@@ -49,6 +49,21 @@ final class InyeccionSql extends ReglaBase
 
     public function inspeccionar(Node $nodo, Contexto $ctx): void
     {
+        // Los nombres de tabla en DB::table() son identificadores, no valores enlazables.
+        if ($this->claseEstatica($nodo) === 'db' && $this->metodo($nodo) === 'table') {
+            $tabla = $this->arg($nodo, 0);
+            if ($ctx->nivel($tabla) === Nivel::CONTAMINADO) {
+                $ctx->reportar(
+                    $this,
+                    Severidad::MEDIA,
+                    $nodo,
+                    'El nombre de tabla de DB::table() procede de la entrada del usuario. Los identificadores no se pueden enlazar como parámetros.',
+                    'Valida el nombre de tabla contra una lista blanca fija antes de pasarlo al query builder.'
+                );
+            }
+            return;
+        }
+
         // DB::raw(), DB::select(), DB::statement()...
         if ($this->claseEstatica($nodo) === 'db' && in_array($this->metodo($nodo), self::ESTATICOS_DB, true)) {
             $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), 'DB::' . ($nodo->name instanceof Node\Identifier ? $nodo->name->toString() : '') . '()');
