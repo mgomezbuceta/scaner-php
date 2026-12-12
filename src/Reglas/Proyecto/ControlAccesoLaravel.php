@@ -127,7 +127,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             $accion = $coincidencia[4][0];
             $metodosSensibles = ['correct', 'correctOwned', 'delete', 'destroy', 'update', 'exportUserPdf'];
             if (!in_array($accion, $metodosSensibles, true)) continue;
-            if (!preg_match('/\\{(?:id|userId)\\}/i', $ruta)) continue;
+            if (!preg_match('/\\{[A-Za-z_]\\w*\\}/i', $ruta)) continue;
 
             $metodo = $this->buscarMetodo($controlador, $accion);
             if ($metodo === null || $metodo->stmts === null) continue;
