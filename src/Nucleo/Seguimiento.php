@@ -43,6 +43,19 @@ final class Seguimiento
         return substr(hash('sha256', implode('|', $base)), 0, 24);
     }
 
+    /** Calcula el identificador del esquema anterior para migrar registros sin perder su historial. */
+    private static function idHallazgoAnterior(Hallazgo $h): string
+    {
+        $descripcion = preg_replace('/\s+/', ' ', trim(SanitizadorSalida::texto($h->descripcion))) ?? trim(SanitizadorSalida::texto($h->descripcion));
+        return substr(hash('sha256', implode('|', [
+            SanitizadorSalida::texto($h->regla),
+            SanitizadorSalida::texto($h->fichero),
+            SanitizadorSalida::texto($h->titulo),
+            $descripcion,
+            $h->tipo->value,
+        ])), 0, 24);
+    }
+
     /** @param list<Hallazgo> $hallazgos @return array<string,array<string,mixed>> */
     public function sincronizar(array $hallazgos, string $alcance, bool $auditoriaCompleta): array
     {
@@ -56,6 +69,17 @@ final class Seguimiento
                 $id = self::idHallazgo($h);
                 $vistos[$id] = true;
                 if (!isset($this->datos['hallazgos'][$id])) {
+                    // Migra el identificador anterior cuando su huella histórica coincide exactamente.
+                    $idAnterior = self::idHallazgoAnterior($h);
+                    if (isset($this->datos['hallazgos'][$idAnterior])) {
+                        $registroAnterior = $this->datos['hallazgos'][$idAnterior];
+                        unset($this->datos['hallazgos'][$idAnterior]);
+                        $registroAnterior['id'] = $id;
+                        $registroAnterior['hallazgo'] = $h->aArray();
+                        $registroAnterior['actualizado'] = $ahora;
+                        $this->datos['hallazgos'][$id] = $registroAnterior;
+                        continue;
+                    }
                     $this->datos['hallazgos'][$id] = [
                         'id' => $id,
                         'estado' => 'abierto',
