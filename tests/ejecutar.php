@@ -383,7 +383,7 @@ comprobar($idorResource !== [], 'Laravel debe expandir apiResource y detectar ID
 $idorControllerGroup = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
     && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
-    && str_contains($h['descripcion'], "acción 'deleteFromGroup'")
+    && str_contains($h['descripcion'], "acción 'destroy'") && str_contains($h['descripcion'], "/api/actividad-grupo/{id}")
 );
 comprobar($idorControllerGroup !== [], 'Laravel debe resolver acciones abreviadas dentro de Route::controller, incluso en grupos anidados');
 comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe evitar el aviso IDOR; authorize(viewAny, Model::class) no debe ocultar IDOR');
