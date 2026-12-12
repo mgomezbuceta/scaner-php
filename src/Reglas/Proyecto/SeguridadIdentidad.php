@@ -362,6 +362,9 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                     $posicion = $inicio + $login[0][1];
                     return $posicion;
                 }
+                // Si la secuencia exterior garantiza la regeneración tras este
+                // bloque, no hace falta volver a evaluar el login anidado.
+                continue;
             }
 
             // Revisar ramas y bloques internos. Se excluyen funciones/closures
