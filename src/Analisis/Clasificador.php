@@ -411,6 +411,18 @@ final class Clasificador
         if (!$llamada->name instanceof Node\Name) {
             return Nivel::DESCONOCIDO;
         }
+        $funcion = strtolower($llamada->name->getLast());
+        // Debe evaluarse antes del resumen interprocedimental: hash() es una función nativa
+        // y su tercer argumento determina si devuelve bytes binarios o texto hexadecimal.
+        if ($funcion === 'hash') {
+            return $this->hashDevuelveHexadecimal($llamada)
+                ? Nivel::SEGURO
+                : Nivel::max(...array_map(
+                    fn (Node\\Arg $arg): Nivel => $this->nivel($arg->value, $saneadores, $metodosThisSeguros),
+                    $llamada->args
+                ));
+        }
+
         $indice = $this->indiceMetodos;
         if ($indice !== null) {
             $resuelto = $llamada->name->getAttribute('resolvedName');
@@ -445,7 +457,6 @@ final class Clasificador
             }
         }
 
-        $funcion = strtolower($llamada->name->getLast());
         if (in_array($funcion, self::FUNCIONES_ENTRADA, true)) {
             // request() sin argumentos devuelve el objeto; con argumento devuelve el valor.
             return ($funcion === 'request' && $llamada->args === []) ? Nivel::DESCONOCIDO : Nivel::CONTAMINADO;
