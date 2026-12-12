@@ -73,7 +73,7 @@ final class RutaArchivo extends ReglaBase
 
     private function evaluar(Contexto $ctx, Node $nodo, ?Expr $ruta, string $donde): void
     {
-        if ($ruta === null || $ctx->nivel($ruta, ['hashname', 'getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
+        if ($ruta === null || $ctx->nivel($ruta, ['getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
             return;
         }
         $ctx->reportar($this, Severidad::ALTA, $nodo,
