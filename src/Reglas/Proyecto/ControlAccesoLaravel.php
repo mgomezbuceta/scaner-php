@@ -101,8 +101,12 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
     {
         $admin = 'app/Http/Controllers/Admin/ActividadController.php';
         $raiz = 'app/Http/Controllers/ActividadController.php';
-        $usaAdmin = preg_match('/use\s+App\\\\Http\\\\Controllers\\\\Admin\\\\ActividadController\s*;/i', $rutas) === 1;
-        $usaRaiz = preg_match('/use\s+App\\\\Http\\\\Controllers\\\\ActividadController\s*;/i', $rutas) === 1;
+        $usaAdmin = preg_match('/use\\s+App\\\\Http\\\\Controllers\\\\Admin\\\\ActividadController(?:\\s+as\\s+([A-Za-z_]\\w*))?\\s*;/i', $rutas, $importAdmin) === 1;
+        $usaRaiz = preg_match('/use\\s+App\\\\Http\\\\Controllers\\\\ActividadController(?:\\s+as\\s+([A-Za-z_]\\w*))?\\s*;/i', $rutas, $importRaiz) === 1;
+        $aliasControlador = $usaAdmin ? ($importAdmin[1] ?? '') : ($importRaiz[1] ?? '');
+        if ($aliasControlador !== '') {
+            $rutas = preg_replace('/\\b' . preg_quote($aliasControlador, '/') . '::class\\b/', 'ActividadController::class', $rutas) ?? $rutas;
+        }
         if ($usaAdmin && !$usaRaiz) {
             $rutaControlador = $admin;
         } elseif ($usaRaiz && !$usaAdmin) {
