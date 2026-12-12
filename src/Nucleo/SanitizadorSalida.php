@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace ScanerPhp\\Nucleo;
+namespace ScanerPhp\Nucleo;
 
 /**
  * Neutraliza controles de terminal y redacta credenciales reconocibles antes de exportar texto.
