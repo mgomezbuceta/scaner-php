@@ -352,6 +352,10 @@ final class Clasificador
                 return $resumen;
             }
         }
+        // Symfony/Laravel UploadedFile expone nombre y extensión originales, ambos controlados por el cliente.
+        if (in_array($metodo, ['getclientoriginalname', 'getclientoriginalextension'], true)) {
+            return Nivel::CONTAMINADO;
+        }
         if ($this->esObjetoRequest($llamada->var)) {
             if (in_array($metodo, ['getparam', 'getattribute', 'param'], true) && $this->argumentoLiteralEn($llamada, self::PARAMETROS_ROUTER)) {
                 return Nivel::SEGURO;
