@@ -531,6 +531,7 @@ foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
     comprobar($correcta, "flujo taint: {$nombre}");
 }
 comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
+comprobar(comprobarMetodosRequestTaint(), 'los métodos Request no se confunden con valores universalmente seguros');
 comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
 comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
