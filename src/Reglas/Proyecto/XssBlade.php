@@ -11,7 +11,7 @@ final class XssBlade extends ReglaProyectoBase
     /** Expresiones habituales que devuelven HTML generado por el propio framework. */
     private const SEGURAS = [
         '/^csrf_field\(\)$/', '/^method_field\(/', '/->links\(/', '/->render\(\)$/', '/^\$slot$/',
-        '/^\$attributes/', '/^\$__env/', '/^Js::from\(/', '/^json_encode\(/', '/^(nl2br\()?e\(/',
+        '/^\$attributes/', '/^\$__env/', '/^Js::from\(/', '/^(nl2br\()?e\(/',
         '/^Vite::/', '/^vite\(/', '/^\$paginator/', '/->toHtml\(\)$/', '/^\$(header|footer|title|content)$/',
         '/^__\(\s*[\'"][^\'"]*[\'"]\s*\)$/', '/^trans\(\s*[\'"][^\'"]*[\'"]\s*\)$/', '/^QrCode::/',
     ];
