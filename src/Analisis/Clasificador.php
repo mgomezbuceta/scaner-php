@@ -20,7 +20,7 @@ final class Clasificador
         // Laravel
         'input', 'get', 'query', 'post', 'all', 'only', 'except', 'json', 'cookie', 'header',
         'file', 'allfiles', 'route', 'string', 'str', 'collect', 'validated', 'safe', 'getcontent',
-        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname', 'ip', 'method', 'getmethod',
+        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname', 'getclientoriginalextension', 'ip', 'method', 'getmethod',
         // CakePHP / PSR-7
         'getdata', 'getquery', 'getparam', 'getqueryparams', 'getparsedbody', 'getcookie',
         'getcookieparams', 'getuploadedfile', 'getuploadedfiles', 'getheaderline', 'getheader',
@@ -47,9 +47,8 @@ final class Clasificador
     private const SANEADORES_GENERALES = [
         'intval', 'floatval', 'boolval', 'abs', 'round', 'floor', 'ceil', 'count', 'sizeof',
         'strlen', 'mb_strlen', 'is_numeric', 'is_int', 'is_string', 'is_array', 'is_null',
-        'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'hash', 'crc32',
-        'password_hash', 'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
-        'number_format',
+        'in_array', 'array_key_exists', 'isset', 'empty', 'md5', 'sha1', 'crc32',
+        'password_verify', 'ctype_digit', 'ctype_alnum', 'time',
     ];
 
     /** Funciones de la entrada del usuario (helpers globales). */
@@ -352,6 +351,10 @@ final class Clasificador
                 return $resumen;
             }
         }
+        // Symfony/Laravel UploadedFile expone nombre y extensión originales, ambos controlados por el cliente.
+        if (in_array($metodo, ['getclientoriginalname', 'getclientoriginalextension'], true)) {
+            return Nivel::CONTAMINADO;
+        }
         if ($this->esObjetoRequest($llamada->var)) {
             if (in_array($metodo, ['getparam', 'getattribute', 'param'], true) && $this->argumentoLiteralEn($llamada, self::PARAMETROS_ROUTER)) {
                 return Nivel::SEGURO;
@@ -412,6 +415,22 @@ final class Clasificador
         if (!$llamada->name instanceof Node\Name) {
             return Nivel::DESCONOCIDO;
         }
+        $funcion = strtolower($llamada->name->getLast());
+        // Debe evaluarse antes del resumen interprocedimental: hash() es una función nativa
+        // y su tercer argumento determina si devuelve bytes binarios o texto hexadecimal.
+        if ($funcion === 'hash') {
+            if ($this->hashDevuelveHexadecimal($llamada)) {
+                return Nivel::SEGURO;
+            }
+            $niveles = [];
+            foreach ($llamada->args as $arg) {
+                if ($arg instanceof Node\Arg) {
+                    $niveles[] = $this->nivel($arg->value, $saneadores, $metodosThisSeguros);
+                }
+            }
+            return $niveles === [] ? Nivel::DESCONOCIDO : Nivel::max(...$niveles);
+        }
+
         $indice = $this->indiceMetodos;
         if ($indice !== null) {
             $resuelto = $llamada->name->getAttribute('resolvedName');
@@ -446,12 +465,16 @@ final class Clasificador
             }
         }
 
-        $funcion = strtolower($llamada->name->getLast());
         if (in_array($funcion, self::FUNCIONES_ENTRADA, true)) {
             // request() sin argumentos devuelve el objeto; con argumento devuelve el valor.
             return ($funcion === 'request' && $llamada->args === []) ? Nivel::DESCONOCIDO : Nivel::CONTAMINADO;
         }
         if ($funcion === 'filter_var' && isset($llamada->args[1]) && $this->esFiltroValidacionNumerica($llamada->args[1])) {
+            return Nivel::SEGURO;
+        }
+        // hash() solo devuelve un digest hexadecimal seguro cuando binary=false (valor por defecto).
+        // Con binary=true el resultado contiene bytes arbitrarios y conserva la contaminación.
+        if ($funcion === 'hash' && $this->hashDevuelveHexadecimal($llamada)) {
             return Nivel::SEGURO;
         }
         // Sin ENT_QUOTES no se puede asumir seguridad en atributos HTML entre comillas simples.
@@ -480,6 +503,24 @@ final class Clasificador
         $arg = $llamada->args[0] ?? null;
         return $arg instanceof Node\Arg && $arg->value instanceof Scalar\String_
             && in_array(strtolower($arg->value->value), $permitidos, true);
+    }
+
+    private function hashDevuelveHexadecimal(Expr\FuncCall $llamada): bool
+    {
+        foreach ($llamada->args as $indice => $arg) {
+            if (!$arg instanceof Node\Arg) {
+                continue;
+            }
+            $esBinary = $arg->name instanceof Node\Identifier
+                ? $arg->name->toLowerString() === 'binary'
+                : $indice === 2;
+            if (!$esBinary) {
+                continue;
+            }
+            return $arg->value instanceof Expr\ConstFetch
+                && strtolower($arg->value->name->toString()) === 'false';
+        }
+        return true;
     }
 
     private function usaEntQuotes(Expr\FuncCall $llamada): bool
@@ -513,7 +554,7 @@ final class Clasificador
     {
         $valor = $arg instanceof Node\Arg ? $arg->value : $arg;
         return $valor instanceof Expr\ConstFetch
-            && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL', 'FILTER_SANITIZE_NUMBER_INT'], true);
+            && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL'], true);
     }
 
     /** Ubicación estable para una dimensión de array con clave literal. */
