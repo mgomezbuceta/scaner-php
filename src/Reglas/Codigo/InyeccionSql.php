@@ -32,7 +32,7 @@ final class InyeccionSql extends ReglaBase
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
 
     /** Métodos de Laravel donde un argumento se usa como identificador (columna). */
-    private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby'];
+    private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby', 'table', 'from', 'join', 'leftjoin', 'rightjoin'];
 
     /** Funciones nativas de bases de datos. */
     private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0];
@@ -49,6 +49,21 @@ final class InyeccionSql extends ReglaBase
 
     public function inspeccionar(Node $nodo, Contexto $ctx): void
     {
+        // Los nombres de tabla en DB::table() son identificadores, no valores enlazables.
+        if ($this->claseEstatica($nodo) === 'db' && $this->metodo($nodo) === 'table') {
+            $tabla = $this->arg($nodo, 0);
+            if ($ctx->nivel($tabla) === Nivel::CONTAMINADO) {
+                $ctx->reportar(
+                    $this,
+                    Severidad::MEDIA,
+                    $nodo,
+                    'El nombre de tabla de DB::table() procede de la entrada del usuario. Los identificadores no se pueden enlazar como parámetros.',
+                    'Valida el nombre de tabla contra una lista blanca fija antes de pasarlo al query builder.'
+                );
+            }
+            return;
+        }
+
         // DB::raw(), DB::select(), DB::statement()...
         if ($this->claseEstatica($nodo) === 'db' && in_array($this->metodo($nodo), self::ESTATICOS_DB, true)) {
             $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), 'DB::' . ($nodo->name instanceof Node\Identifier ? $nodo->name->toString() : '') . '()');
@@ -57,7 +72,14 @@ final class InyeccionSql extends ReglaBase
 
         $funcion = $this->funcion($nodo);
         if ($funcion !== null && isset(self::FUNCIONES[$funcion])) {
-            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, self::FUNCIONES[$funcion]), $funcion . '()');
+            $indiceSql = match ($funcion) {
+                // pg_query() admite tanto pg_query($sql) como pg_query($connection, $sql).
+                'pg_query' => count($nodo->args) === 1 ? 0 : 1,
+                // En la extensión SQLite antigua, la consulta es siempre el primer argumento.
+                'sqlite_query' => 0,
+                default => self::FUNCIONES[$funcion],
+            };
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, $indiceSql), $funcion . '()');
             return;
         }
 
@@ -69,6 +91,24 @@ final class InyeccionSql extends ReglaBase
         if (in_array($metodo, self::METODOS_RAW, true)) {
             $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), "->{$this->nombreOriginal($nodo)}()");
             return;
+        }
+
+        if ($metodo === 'select') {
+            $esConexion = $this->esConexionSql($nodo->var, $ctx);
+            if ($esConexion === true) {
+                $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), '->select() de conexión');
+                return;
+            }
+            if ($esConexion === null && $ctx->nivel($this->arg($nodo, 0)) === Nivel::CONTAMINADO) {
+                $ctx->reportar(
+                    $this,
+                    Severidad::MEDIA,
+                    $nodo,
+                    'El argumento de ->select() está controlado por el usuario, pero no se ha podido determinar si el receptor es una conexión SQL o un query builder.',
+                    'Comprueba el tipo del receptor. Si es una conexión, utiliza bindings; si es un query builder, valida las columnas contra una lista blanca.'
+                );
+                return;
+            }
         }
 
         if (in_array($metodo, self::METODOS_CONEXION, true)) {
@@ -116,6 +156,41 @@ final class InyeccionSql extends ReglaBase
                 );
             }
         }
+    }
+
+    /** Devuelve true para conexiones SQL, false para query builders y null si el tipo no se conoce. */
+    private function esConexionSql(Node $receptor, Contexto $ctx): ?bool
+    {
+        $tipo = null;
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
+            $tipo = $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $receptor->name);
+        } elseif ($receptor instanceof Expr\PropertyFetch
+            && $receptor->var instanceof Expr\Variable && $receptor->var->name === 'this'
+            && $receptor->name instanceof Node\Identifier
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
+            $tipo = $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $receptor->name->toString());
+        }
+        if ($tipo === null) {
+            return null;
+        }
+        $tipo = strtolower(ltrim($tipo, chr(92)));
+        if (in_array($tipo, [
+            'pdo',
+            'mysqli',
+            'illuminate\database\connection',
+            'illuminate\database\connectioninterface',
+            'illuminate\database\mysqlconnection',
+            'illuminate\database\postgresconnection',
+            'illuminate\database\sqliteconnection',
+        ], true)) {
+            return true;
+        }
+        if (str_contains($tipo, '\query\builder') || str_contains($tipo, '\eloquent\builder')
+            || str_contains($tipo, '\cake\orm\query')) {
+            return false;
+        }
+        return null;
     }
 
     private function nombreOriginal(Node $nodo): string

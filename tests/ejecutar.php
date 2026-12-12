@@ -47,6 +47,29 @@ $reglasFrameworkSinFramework = array_filter($hallazgosPhpGenerico, fn ($h) =>
 );
 comprobar($ldapPhpGenerico !== [], 'un proyecto PHP sin framework debe recibir las comprobaciones LDAP cuando utiliza LDAP');
 comprobar($reglasFrameworkSinFramework === [], 'un proyecto PHP sin framework no debe recibir hallazgos exclusivos de Laravel o CakePHP');
+
+$proyectoWrappersSsrf = sys_get_temp_dir() . '/scaner-ssrf-wrappers-' . bin2hex(random_bytes(5));
+mkdir($proyectoWrappersSsrf, 0700, true);
+file_put_contents($proyectoWrappersSsrf . '/remote.php', <<<'PHP'
+<?php
+get_headers($_GET['url']);
+file_get_contents('https://' . $_GET['host'] . '/recurso');
+$handle = fopen('http://' . $_GET['host'] . '/archivo', 'r');
+readfile('https://' . $_GET['host'] . '/imagen');
+getimagesize('https://' . $_GET['host'] . '/imagen.png');
+simplexml_load_file('https://' . $_GET['host'] . '/feed.xml');
+file_get_contents('/var/data/local.csv');
+PHP);
+$hallazgosWrappersSsrf = analizar($proyectoWrappersSsrf);
+$hallazgosSsrfWrappers = array_values(array_filter($hallazgosWrappersSsrf, fn ($h) => $h['regla'] === 'SSRF'));
+comprobar(count($hallazgosSsrfWrappers) >= 6, 'los wrappers HTTP de PHP con URL remota controlada deben generar SSRF');
+comprobar(
+    count(array_filter($hallazgosSsrfWrappers, fn ($h) => str_contains($h['descripcion'], 'wrapper HTTP'))) >= 5,
+    'el informe debe identificar expresamente SSRF en wrappers HTTP nativos'
+);
+unlink($proyectoWrappersSsrf . '/remote.php');
+rmdir($proyectoWrappersSsrf);
+
 $hallazgosPhpSinLdap = analizar(__DIR__ . '/fixtures/php-sin-ldap');
 $hallazgosIdentidadSinLdap = array_filter($hallazgosPhpSinLdap, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD');
 comprobar($hallazgosIdentidadSinLdap === [], 'un proyecto PHP sin LDAP ni framework no debe recibir alertas de LDAP o sesión específicas de frameworks');
@@ -532,10 +555,14 @@ foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
 }
 comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
 comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
+comprobar(comprobarXssBladeJsonEncode(), 'Blade no considera json_encode seguro en salida HTML sin escapar');
 comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
+comprobar(comprobarDeserializacionAllowedClasses(), 'unserialize solo se considera protegido con allowed_classes=false');
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
+comprobar(comprobarSqlIdentificadoresLaravel(), 'Laravel detecta tablas, columnas y consultas dinámicas no enlazables');
 comprobar(comprobarAsignacionMasivaCake(), 'CakePHP solo acepta listas fields literales como restricción de asignación');
 comprobar(comprobarInclusionConBasename(), 'basename no neutraliza una ruta de inclusión controlada por el usuario');
+comprobar(comprobarSaneadoresRutaArchivo(), 'basename y pathinfo no neutralizan rutas controladas por el usuario');
 comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en curl_setopt_array');
 comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
 comprobar(comprobarSsrfTiposLocales(), 'SSRF resuelve clientes Guzzle en variables locales y propiedades tipadas');
