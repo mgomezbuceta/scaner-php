@@ -48,7 +48,7 @@ final class InformeConsola
                     $salida[] = $this->estilo('  [' . SanitizadorSalida::texto($h->regla) . '] ' . SanitizadorSalida::texto($h->titulo), '1');
                     $reglaAnterior = $h->regla;
                 }
-                $ficheroSeguro = SanitizadorSalida::texto($h->fichero);
+                $ficheroSeguro = $h->ficheroInforme();
                 $ubicacion = $h->linea > 0 ? "{$ficheroSeguro}:{$h->linea}" : $ficheroSeguro;
                 $salida[] = '  ' . $this->estilo('● ', $this->colorDe($h->severidad)) . $this->estilo($ubicacion, '36');
                 $salida[] = '      Severidad: ' . $h->severidad->etiqueta();
@@ -62,8 +62,8 @@ final class InformeConsola
                     if (!empty($registro['responsable'])) $salida[] = '      Responsable: ' . SanitizadorSalida::texto((string) $registro['responsable']);
                 }
                 $salida[] = '      Escenario:  ' . SanitizadorSalida::texto($h->descripcion);
-                $salida[] = '      Impacto:    ' . SanitizadorSalida::texto($h->impactoInforme());
-                $salida[] = '      Validación: ' . SanitizadorSalida::texto($h->validacionInforme());
+                $salida[] = '      Impacto:    ' . SanitizadorSalida::texto($h->impacto !== '' ? $h->impacto : $h->impactoInforme());
+                $salida[] = '      Validación: ' . SanitizadorSalida::texto($h->validacion !== '' ? $h->validacion : $h->validacionInforme());
                 $salida[] = '      ' . $this->estilo('Solución: ' . SanitizadorSalida::texto($h->recomendacion), '32');
             }
             $salida[] = '';
