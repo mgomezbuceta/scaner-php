@@ -221,6 +221,7 @@ PHP;
         )) === 1;
         return $conexionDetectada && $builderDetectado;
     } finally {
+        @unlink($directorio . '/Consulta.php');
         @rmdir($directorio);
     }
 }
