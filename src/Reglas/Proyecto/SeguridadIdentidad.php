@@ -19,14 +19,17 @@ final class SeguridadIdentidad extends ReglaProyectoBase
 
     protected function revisar(): void
     {
-        if (!$this->proyecto->esLaravel() && !$this->proyecto->esCake()) {
-            return;
-        }
-
+        // LDAP y secretos versionados son tecnologías/riesgos independientes del framework.
+        // Las comprobaciones específicas se activan únicamente cuando corresponde.
         $this->revisarLdap();
-        $this->revisarBypassCake();
-        $this->revisarRegeneracionSesion();
         $this->revisarEnvDistribuido();
+
+        if ($this->proyecto->esCake()) {
+            $this->revisarBypassCake();
+        }
+        if ($this->proyecto->esLaravel()) {
+            $this->revisarRegeneracionSesion();
+        }
     }
 
     private function revisarLdap(): void
