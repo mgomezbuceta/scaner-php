@@ -26,8 +26,10 @@ final class Deserializacion extends ReglaBase
         if ($this->funcion($nodo) !== 'unserialize') {
             return;
         }
-        // Con 'allowed_classes' se impide la inyección de objetos.
-        if ($this->arg($nodo, 1) !== null) {
+        // Solo allowed_classes=false bloquea de forma verificable la creación de objetos.
+        // true, una lista de clases o unas opciones dinámicas no garantizan evitar POP chains.
+        $opciones = $this->arg($nodo, 1);
+        if ($this->desactivaClasesPermitidas($opciones)) {
             return;
         }
         $nivel = $ctx->nivel($this->arg($nodo, 0));
@@ -41,4 +43,21 @@ final class Deserializacion extends ReglaBase
                 : 'unserialize() sin la opción allowed_classes.',
             "Usa json_decode() o, si necesitas unserialize(), pasa ['allowed_classes' => false] (o una lista explícita).");
     }
+    private function desactivaClasesPermitidas(?Node\\Expr $opciones): bool
+    {
+        if (!$opciones instanceof Node\\Expr\\Array_) {
+            return false;
+        }
+        foreach ($opciones->items as $item) {
+            if ($item === null || !$item->key instanceof Node\\Scalar\\String_
+                || $item->key->value !== 'allowed_classes') {
+                continue;
+            }
+            return $item->value instanceof Node\\Expr\\ConstFetch
+                && strtolower($item->value->name->toString()) === 'false';
+        }
+        // Sin la clave, PHP mantiene allowed_classes=true por defecto.
+        return false;
+    }
+
 }
