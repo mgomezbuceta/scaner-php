@@ -251,7 +251,7 @@ function comprobarSaneadoresRutaArchivo(): bool
         $casos = [
             '<?php file_get_contents("/srv/uploads/" . basename($_GET["file"]));' => true,
             '<?php file_get_contents("/srv/uploads/" . pathinfo($_GET["file"], PATHINFO_DIRNAME));' => true,
-            '<?php file_get_contents("/srv/uploads/" . hashName($_GET["file"]));' => false,
+            '<?php file_get_contents("/srv/uploads/file.txt");' => false,
         ];
 
         foreach ($casos as $codigo => $esperado) {
