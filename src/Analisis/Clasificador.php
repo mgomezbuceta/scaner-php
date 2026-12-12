@@ -20,7 +20,7 @@ final class Clasificador
         // Laravel
         'input', 'get', 'query', 'post', 'all', 'only', 'except', 'json', 'cookie', 'header',
         'file', 'allfiles', 'route', 'string', 'str', 'collect', 'validated', 'safe', 'getcontent',
-        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname',
+        'server', 'fullurl', 'path', 'segment', 'segments', 'keys', 'getclientoriginalname', 'ip', 'method', 'getmethod',
         // CakePHP / PSR-7
         'getdata', 'getquery', 'getparam', 'getqueryparams', 'getparsedbody', 'getcookie',
         'getcookieparams', 'getuploadedfile', 'getuploadedfiles', 'getheaderline', 'getheader',
@@ -30,8 +30,8 @@ final class Clasificador
     /** Métodos del Request que devuelven valores tipados y, por tanto, seguros. */
     private const METODOS_REQUEST_SEGUROS = [
         'integer', 'boolean', 'float', 'date', 'enum', 'has', 'filled', 'missing', 'isjson',
-        'ismethod', 'is', 'ajax', 'expectsjson', 'wantsjson', 'hasfile', 'exists', 'user', 'ip',
-        'method', 'getmethod', 'session', 'is', 'routeis', 'acceptsjson',
+        'ismethod', 'is', 'ajax', 'expectsjson', 'wantsjson', 'hasfile', 'exists',
+        'routeis', 'acceptsjson',
     ];
 
     /** Métodos que devuelven fechas o números formateados. */
