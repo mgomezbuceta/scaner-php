@@ -428,12 +428,17 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                         break;
                     }
                 }
-                if (!$regenerada) {
+                if ($regenerada) {
+                    // Una sentencia posterior incondicional cubre también un login
+                    // ejecutado dentro de un bloque anterior.
+                    continue;
+                }
+                // En sentencias compuestas hay que bajar a la rama concreta:
+                // el login podría tener su regenerate() incondicional dentro de ella.
+                if ($sentencia instanceof \\PhpParser\\Node\\Stmt\\Expression
+                    || $sentencia instanceof \\PhpParser\\Node\\Stmt\\Return_) {
                     return $inicio + $login[0][1];
                 }
-                // Una sentencia posterior incondicional cubre también un login
-                // ejecutado dentro de un bloque anterior.
-                continue;
             }
 
             // Revisar ramas y bloques internos. Se excluyen funciones/closures
