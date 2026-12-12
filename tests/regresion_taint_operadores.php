@@ -93,6 +93,53 @@ BLADE;
 }
 
 
+function comprobarMetodosRequestTaint(): bool
+{
+    $parser = (new ParserFactory())->createForNewestSupportedVersion();
+    $clasificador = new Clasificador(new Alcances());
+
+    $contaminados = [
+        '$request->ip()',
+        '$request->method()',
+        '$request->getMethod()',
+    ];
+    foreach ($contaminados as $expresion) {
+        $ast = $parser->parse('<?php ' . $expresion . ';');
+        $nivel = $clasificador->nivel($ast[0]->expr);
+        if ($nivel !== Nivel::CONTAMINADO) {
+            fwrite(STDERR, "FALLO Request: {$expresion} debería conservar contaminación, obtenido={$nivel->name}\\n");
+            return false;
+        }
+    }
+
+    $noSeguros = [
+        '$request->session()',
+        '$request->user()',
+    ];
+    foreach ($noSeguros as $expresion) {
+        $ast = $parser->parse('<?php ' . $expresion . ';');
+        if ($clasificador->nivel($ast[0]->expr) === Nivel::SEGURO) {
+            fwrite(STDERR, "FALLO Request: {$expresion} no debe clasificarse como universalmente seguro\\n");
+            return false;
+        }
+    }
+
+    $seguros = [
+        '$request->isMethod("POST")',
+        '$request->ajax()',
+        '$request->expectsJson()',
+        '$request->has("email")',
+    ];
+    foreach ($seguros as $expresion) {
+        $ast = $parser->parse('<?php ' . $expresion . ';');
+        if ($clasificador->nivel($ast[0]->expr) !== Nivel::SEGURO) {
+            fwrite(STDERR, "FALLO Request: {$expresion} debería devolver un resultado booleano seguro\\n");
+            return false;
+        }
+    }
+    return true;
+}
+
 function comprobarXssEscapadores(): bool
 {
     $directorio = sys_get_temp_dir() . '/scaner-xss-' . bin2hex(random_bytes(6));
