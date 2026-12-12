@@ -147,7 +147,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             $this->reportar(
                 $severidad,
-                $ficheroRutas,
+                $rutaControlador,
                 $metodo->getStartLine(),
                 "La acción '{$accion}' recibe un identificador desde la ruta '{$ruta}', pero no se aprecia una comprobación de propiedad del registro ni una policy. El middleware de rol limita quién entra, pero no demuestra que el registro pertenezca al ámbito permitido. Posible IDOR.",
                 'Comprueba en el servidor que el registro pertenece al usuario/ámbito autorizado, o aplica una Policy/Gate que incluya esa validación. No confíes únicamente en middleware de rol.',

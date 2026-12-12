@@ -3,7 +3,7 @@ class LdapEdgeCases
 {
     public function multipleConnections($filter)
     {
-        $secure = ldap_connect('ldaps://secure.example.test', 636);
+        $secure = ldap_connect('secure.example.test', 636);
         ldap_start_tls($secure);
         $plain = ldap_connect('ldap.example.test', 389);
         ldap_bind($plain, 'cn=user', 'password');

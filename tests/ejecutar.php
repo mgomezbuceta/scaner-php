@@ -149,13 +149,14 @@ verificar('cakephp', [
 
 $hallazgosCakeBase = analizar(__DIR__ . '/fixtures/cakephp');
 
-$avisoXssSoloConTaint = array_filter(
+$avisoXssPropiedadPersistida = array_filter(
     $hallazgosCakeBase,
     fn ($h) => $h['regla'] === 'XSS_SALIDA'
         && $h['fichero'] === 'templates/Users/index.php'
         && $h['linea'] === 7
+        && ($h['certeza'] ?? null) === 'potencial'
 );
-comprobar($avisoXssSoloConTaint === [], 'una propiedad de entidad sin origen contaminado no debe marcarse automáticamente como XSS');
+comprobar($avisoXssPropiedadPersistida !== [], 'una propiedad de entidad sin origen conocido debe generar aviso potencial de posible XSS almacenado');
 
 $massAssignmentCake = array_filter(
     $hallazgosCakeBase,
@@ -364,7 +365,7 @@ comprobar($idorCorreccion !== [], 'corrección dentro de middleware de rol sin o
 comprobar($idorExportacion !== [], 'exportación por userId sin ownership debe detectar posible IDOR');
 $idorApi = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
-    && $h['fichero'] === 'routes/api.php'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
     && str_contains($h['descripcion'], "acción 'delete'")
 );
 $apiPolicyNoIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
@@ -393,8 +394,9 @@ $sesionSinRegenerar = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], 'Auth::login')
     && ($h['certeza'] ?? null) === 'potencial'
 );
-comprobar(count($ldapInjection) === 1, 'Laravel debe detectar el filtro indirecto y aceptar el filtro construido con ldap_escape');
-comprobar($ldapSinTls !== [], 'LDAP por puerto 389 sin StartTLS debe advertir como riesgo de configuración');
+if (count($ldapInjection) < 7) fwrite(STDOUT, '  LDAP debug: ' . count($ldapInjection) . ' hallazgos (' . implode(', ', array_column($ldapInjection, 'fichero')) . ")\n");
+comprobar(count($ldapInjection) >= 7, 'Laravel debe detectar filtros LDAP sin escape, parámetros, reasignaciones, .=, propiedades y ámbitos distintos; debe aceptar ldap_escape correcto');
+comprobar(count($ldapSinTls) >= 2, 'cada conexión LDAP por puerto 389 debe comprobarse de forma independiente, sin que TLS en otro handle la silencie');
 comprobar($sesionSinRegenerar !== [], 'Auth::login sin regeneración visible debe advertir como riesgo potencial');
 
 $identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control');
