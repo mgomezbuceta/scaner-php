@@ -1,0 +1,69 @@
+<?php
+class LdapEdgeCases
+{
+    public function multipleConnections($filter)
+    {
+        $secure = ldap_connect('ldaps://secure.example.test', 636);
+        ldap_start_tls($secure);
+        $plain = ldap_connect('ldap.example.test', 389);
+        ldap_bind($plain, 'cn=user', 'password');
+        return ldap_search($plain, 'dc=example,dc=test', $filter);
+    }
+
+    public function rawParameter($filter)
+    {
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', $filter);
+    }
+
+    public function overwritten($username)
+    {
+        $escaped = ldap_escape($username, '', LDAP_ESCAPE_FILTER);
+        $escaped = $username;
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', "(uid={$escaped})");
+    }
+
+    public function incremental($username)
+    {
+        $filter = '(uid=';
+        $filter .= $username;
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', $filter);
+    }
+
+    public function objectProperty()
+    {
+        $filter = "(uid={$this->username})";
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', $filter);
+    }
+
+    public function correctlyEscaped($username)
+    {
+        $escaped = ldap_escape($username, '', LDAP_ESCAPE_FILTER);
+        $filter = "(uid={$escaped})";
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', $filter);
+    }
+
+    public function escapeWithWrongFlags($username)
+    {
+        $escaped = ldap_escape($username, LDAP_ESCAPE_FILTER, 0);
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', "(uid={$escaped})");
+    }
+
+    public function escapeInOtherScope($username)
+    {
+        $escaped = ldap_escape($username, '', LDAP_ESCAPE_FILTER);
+        return $escaped;
+    }
+
+    public function rawInDifferentScope($username)
+    {
+        $filter = "(uid={$escaped})";
+        $conn = ldap_connect('ldap.example.test', 636);
+        return ldap_search($conn, 'dc=example,dc=test', $filter);
+    }
+}

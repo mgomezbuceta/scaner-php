@@ -51,6 +51,35 @@ comprobar(
     'el recorte de fragmentos debe funcionar en UTF-8 incluso sin mbstring'
 );
 
+$scriptSinMbstring = <<<'PHP'
+require $argv[1];
+$proyecto = new \ScanerPhp\Nucleo\Proyecto(sys_get_temp_dir(), \ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+$contexto = new \ScanerPhp\Analisis\Contexto($proyecto, 'fragmento.php', str_repeat('ñ', 200));
+if (function_exists('mb_strlen')) exit(3);
+echo $contexto->fragmento(1);
+PHP;
+$procesoSinMbstring = @proc_open(
+    [PHP_BINARY, '-n', '-r', $scriptSinMbstring, '--', dirname(__DIR__) . '/vendor/autoload.php'],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $pipesSinMbstring
+);
+$salidaSinMbstring = '';
+$estadoSinMbstring = -1;
+if (is_resource($procesoSinMbstring)) {
+    fclose($pipesSinMbstring[0]);
+    $salidaSinMbstring = stream_get_contents($pipesSinMbstring[1]) ?: '';
+    fclose($pipesSinMbstring[1]);
+    stream_get_contents($pipesSinMbstring[2]);
+    fclose($pipesSinMbstring[2]);
+    $estadoSinMbstring = proc_close($procesoSinMbstring);
+}
+preg_match_all('/./us', $salidaSinMbstring, $caracteresSinMbstring);
+comprobar(
+    $estadoSinMbstring === 0 && count($caracteresSinMbstring[0]) === 180 && str_ends_with($salidaSinMbstring, '...'),
+    'la rama UTF-8 alternativa debe probarse en un proceso sin mbstring'
+);
+
+
 /** @param list<array{0:string,1:string,2?:int}> $esperados  [regla, fichero, linea?] */
 function verificar(string $proyecto, array $esperados): void
 {
@@ -333,6 +362,18 @@ $pinAleatorioDebil = array_filter($hallazgosControlLaravel, fn ($h) =>
 );
 comprobar($idorCorreccion !== [], 'corrección dentro de middleware de rol sin ownership debe detectar posible IDOR');
 comprobar($idorExportacion !== [], 'exportación por userId sin ownership debe detectar posible IDOR');
+$idorApi = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'routes/api.php'
+    && str_contains($h['descripcion'], "acción 'delete'")
+);
+$apiPolicyNoIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'routes/api.php'
+    && str_contains($h['descripcion'], "acción 'update'")
+);
+comprobar($idorApi !== [], 'Laravel debe revisar rutas api.php y resolver el controlador importado aunque exista otro candidato');
+comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe evitar el aviso IDOR; authorize(viewAny, Model::class) no debe ocultar IDOR');
 comprobar($correccionPropietariaSegura === [], 'una acción con comprobación explícita de propietario no debe generar IDOR');
 comprobar($pinAleatorioDebil !== [], 'PIN construido con mt_rand mediante .= debe generar aviso criptográfico');
 
@@ -452,6 +493,9 @@ foreach (['exposición pública truncada' => comprobarExposicionPublicaTruncada(
 }
 foreach (comprobarInfraestructura() as $nombre => $correcta) {
     comprobar($correcta, "infraestructura: {$nombre}");
+}
+foreach (comprobarEnvVersionado() as $nombre => $correcta) {
+    comprobar($correcta, "secretos .env: {$nombre}");
 }
 foreach (comprobarSeguimientoPersistente() as $nombre => $correcta) {
     comprobar($correcta, "seguimiento: {$nombre}");

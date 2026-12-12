@@ -178,12 +178,14 @@ las credenciales). Si no quieres revelar siquiera esos metadatos, no actives esa
 | `RUTA_TRAVERSAL` | Funciones de ficheros, `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario |
 | `SSRF` | `Http::get()`, `Http::withOptions(['base_uri' => ...])`, clientes Guzzle/CakePHP/Symfony reconocidos por clase, tipo local o propiedad tipada, y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
-| `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, salida de plantilla sin `h()` |
+| `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, propiedades de entidades sin escape se notifican como riesgo potencial de XSS almacenado |
 | `XSS_BLADE` | `{!! !!}` en Blade |
 | `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `forceFill`, `create/fill/update` con petición completa; en modelos Eloquent resueltos inspecciona `$fillable` y `$guarded` literales, marca atributos sensibles permitidos y respeta el `guarded=['*']` por defecto. También revisa `$_accessible['*' => true]` y `patchEntity` sin lista literal de `fields` en CakePHP |
 | `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y salts escritos en el código |
-| `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid` para tokens, cifrados ECB/DES/RC4, `mcrypt` |
+| `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid/mt_rand` para tokens y PIN, cifrados ECB/DES/RC4, `mcrypt` |
 | `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `debug`, `phpinfo` |
+| `SEGURIDAD_IDENTIDAD` | Filtros LDAP dinámicos sin escape verificable, transporte LDAP sin TLS, bypass de autenticación CakePHP, regeneración de sesión y secretos `.env` versionados |
+| `CONTROL_ACCESO_LARAVEL` | Rutas y acciones sensibles, comprobaciones de propiedad/IDOR y autorización por Policy/Gate o middleware `can` |
 | `CONFIG_LARAVEL` | `APP_DEBUG`, `APP_KEY`, `.env` en git, exclusiones de CSRF, CORS, cookies de sesión, paquetes de depuración en producción |
 | `CONFIG_CAKEPHP` | `debug`, `Security.salt`, middleware CSRF/cabeceras/HTTPS, `app_local.php` y `.env` en git, `debug_kit` en producción |
 | `EXPOSICION_PUBLICA` | `.env`, `.git`, volcados SQL, copias de seguridad, logs y claves dentro de `public/` o `webroot/` |

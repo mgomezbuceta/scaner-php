@@ -27,7 +27,9 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $this->bloquesRol = $this->extraerBloquesRol($rutas);
         $this->revisarBypassLdap();
         $this->revisarRutasActividad($rutas);
-        $this->revisarPropiedadActividad($rutas);
+        $this->revisarPropiedadActividad('routes/web.php', $rutas);
+        $rutasApi = $this->proyecto->leer('routes/api.php') ?? '';
+        if ($rutasApi !== '') $this->revisarPropiedadActividad('routes/api.php', $rutasApi);
         $this->revisarPinesPublicos($rutas);
         $this->revisarAsignacionRol($rutas);
         $this->revisarSeeder();
@@ -95,25 +97,27 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
      * En particular, una ruta admin/responsable puede seguir siendo IDOR si
      * el controlador acepta un identificador ajeno sin aplicar una policy.
      */
-    private function revisarPropiedadActividad(string $rutas): void
+    private function revisarPropiedadActividad(string $ficheroRutas, string $rutas): void
     {
-        $candidatos = [
-            'app/Http/Controllers/Admin/ActividadController.php',
-            'app/Http/Controllers/ActividadController.php',
-        ];
-        $rutaControlador = null;
-        $controlador = '';
-        foreach ($candidatos as $candidato) {
-            $contenido = $this->proyecto->leer($candidato);
-            if ($contenido !== null) {
-                $rutaControlador = $candidato;
-                $controlador = $contenido;
-                break;
-            }
+        $admin = 'app/Http/Controllers/Admin/ActividadController.php';
+        $raiz = 'app/Http/Controllers/ActividadController.php';
+        $usaAdmin = preg_match('/use\s+App\\\\Http\\\\Controllers\\\\Admin\\\\ActividadController\s*;/i', $rutas) === 1;
+        $usaRaiz = preg_match('/use\s+App\\\\Http\\\\Controllers\\\\ActividadController\s*;/i', $rutas) === 1;
+        if ($usaAdmin && !$usaRaiz) {
+            $rutaControlador = $admin;
+        } elseif ($usaRaiz && !$usaAdmin) {
+            $rutaControlador = $raiz;
+        } else {
+            // Sin import inequívoco solo se analiza si existe un único candidato.
+            $existeAdmin = $this->proyecto->leer($admin);
+            $existeRaiz = $this->proyecto->leer($raiz);
+            if (($existeAdmin !== null) === ($existeRaiz !== null)) return;
+            $rutaControlador = $existeAdmin !== null ? $admin : $raiz;
         }
-        if ($rutaControlador === null || $controlador === '') return;
+        $controlador = $this->proyecto->leer($rutaControlador) ?? '';
+        if ($controlador === '') return;
 
-        $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)~i";
+        $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)(?:\\s*->middleware\\s*\\([^;]*\\))?~i";
         preg_match_all($patron, $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
         foreach ($coincidencias as $coincidencia) {
@@ -129,9 +133,10 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             // Aceptar controles explícitos de propietario o policies/gates.
             $compruebaPropietario =
-                preg_match('/(?:user_id|owner_id|created_by|userId)\\s*(?:===?|!==?)\\s*(?:auth\\(\\)->user\\(\\)->id|auth\\(\\)->id\\(\\)|Auth::id\\(\\)|\\$request->user\\(\\)->id)/i', $texto)
-                || preg_match('/(?:where|whereHas)\\s*\\([^;]*(?:user_id|owner_id|created_by)[^;]*(?:auth\\(\\)->id\\(\\)|Auth::id\\(\\)|request\\(\\)->user\\(\\)->id)/is', $texto)
-                || preg_match('/(?:authorize|Gate::authorize|can)\\s*\\(/i', $texto);
+                preg_match('/(?:user_id|owner_id|created_by|userId)\s*(?:===?|!==?)\s*(?:auth\(\)->user\(\)->id|auth\(\)->id\(\)|Auth::id\(\)|\$request->user\(\)->id)/i', $texto)
+                || preg_match('/(?:where|whereHas)\s*\([^;]*(?:user_id|owner_id|created_by)[^;]*(?:auth\(\)->id\(\)|Auth::id\(\)|request\(\)->user\(\)->id)/is', $texto)
+                || $this->policyAutorizaRegistro($texto)
+                || $this->rutaTieneMiddlewareCan($rutas, $coincidencia[0][0]);
 
             if ($compruebaPropietario) continue;
 
@@ -142,7 +147,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             $this->reportar(
                 $severidad,
-                $rutaControlador,
+                $ficheroRutas,
                 $metodo->getStartLine(),
                 "La acción '{$accion}' recibe un identificador desde la ruta '{$ruta}', pero no se aprecia una comprobación de propiedad del registro ni una policy. El middleware de rol limita quién entra, pero no demuestra que el registro pertenezca al ámbito permitido. Posible IDOR.",
                 'Comprueba en el servidor que el registro pertenece al usuario/ámbito autorizado, o aplica una Policy/Gate que incluya esa validación. No confíes únicamente en middleware de rol.',
@@ -274,6 +279,28 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         preg_match_all('/Route::middleware\s*\(\s*[\'\"]role:([^\'\"]+)[\'\"]\s*\)->group\s*\(\s*function\s*\(\)\s*\{([\s\S]*?)^\s{4}\}\);/m', $rutas, $grupos, PREG_SET_ORDER);
         foreach ($grupos as $grupo) {
             if (str_contains($grupo[2], $ruta) && preg_match('/\bresponsable\b/i', $grupo[1])) return true;
+        }
+        return false;
+    }
+
+    /** Un Gate/Policy solo cuenta si autoriza un registro cargado, no cualquier permiso. */
+    private function policyAutorizaRegistro(string $texto): bool
+    {
+        if (!preg_match('/(?:->|::)?(?:authorize|can)\s*\(\s*[^,]+,\s*\$([A-Za-z_]\w*)/i', $texto, $m)) {
+            return false;
+        }
+        $variable = preg_quote($m[1], '/');
+        return preg_match('/\$' . $variable . '\s*=\s*[^;]*(?:findOrFail|firstOrFail|find|where)\s*\([^;]*\$(?:id|userId)\b/is', $texto) === 1;
+    }
+
+    /** Reconoce middleware can aplicado directamente o en un grupo de rutas. */
+    private function rutaTieneMiddlewareCan(string $rutas, string $declaracion): bool
+    {
+        if (preg_match('/->middleware\s*\(\s*[\'"][^\'"]*\bcan:/i', $declaracion)) return true;
+        $patronGrupo = '/Route::middleware\s*\(\s*(?:[\'"]([^\'"]*\bcan:[^\'"]*)[\'"]|\[([^\]]*\bcan:[^\]]*)\])\s*\)\s*->group\s*\(\s*function\s*\([^)]*\)\s*\{([\s\S]*?)^\s*\}\s*\);/im';
+        if (!preg_match_all($patronGrupo, $rutas, $grupos, PREG_SET_ORDER)) return false;
+        foreach ($grupos as $grupo) {
+            if (str_contains($grupo[3], trim($declaracion))) return true;
         }
         return false;
     }

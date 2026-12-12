@@ -1,4 +1,5 @@
 <?php
+use App\Http\Controllers\Admin\ActividadController;
 Route::post('/get-last-registry', [WebController::class, 'getLastRegistry']);
 Route::post('/add-registry', [WebController::class, 'addRegistry']);
 Route::post('/admin/login', [AuthController::class, 'login']);
