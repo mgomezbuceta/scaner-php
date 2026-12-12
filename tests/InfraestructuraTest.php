@@ -406,6 +406,27 @@ function comprobarSeguimientoPersistente(): array
         $resultados['ID estable ante cambio de línea y fragmento'] =
             ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgo) === ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoMovido);
 
+        $hallazgoAstA = new Hallazgo(
+            'XSS_SALIDA', 'Salida sin escapar (XSS)', Severidad::ALTA, 'src/Controller.php', 10,
+            'Se imprime un dato de usuario.', 'Escapa la salida.', '', ScanerPhp\Nucleo\Certeza::PROBABLE,
+            ScanerPhp\Nucleo\TipoHallazgo::VULNERABILIDAD, '', '', 'Expr\Print_|$_GET[\'nombre\']'
+        );
+        $hallazgoAstB = new Hallazgo(
+            'XSS_SALIDA', 'Salida sin escapar (XSS)', Severidad::ALTA, 'src/Controller.php', 80,
+            'Se imprime un dato procedente de la petición.', 'Utiliza escape HTML.', '', ScanerPhp\Nucleo\Certeza::PROBABLE,
+            ScanerPhp\Nucleo\TipoHallazgo::VULNERABILIDAD, '', '', 'Expr\Print_|$_GET[\'nombre\']'
+        );
+        $hallazgoAstDistinto = new Hallazgo(
+            'XSS_SALIDA', 'Salida sin escapar (XSS)', Severidad::ALTA, 'src/Controller.php', 81,
+            'Se imprime otro dato.', 'Utiliza escape HTML.', '', ScanerPhp\Nucleo\Certeza::PROBABLE,
+            ScanerPhp\Nucleo\TipoHallazgo::VULNERABILIDAD, '', '', 'Expr\Print_|$_GET[\'direccion\']'
+        );
+        $resultados['identidad AST estable ante cambios de línea y redacción'] =
+            ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstA) === ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstB);
+        $resultados['identidad AST distingue dos expresiones del mismo fichero'] =
+            ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstA) !== ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstDistinto);
+
+
         $nombreCampo = 'pass' . 'word';
         $valorPrueba = 'secreto' . '123';
         $sanitizado = ScanerPhp\Nucleo\SanitizadorSalida::texto($nombreCampo . '=' . $valorPrueba . ' ' . chr(27) . '[31mALERTA');
