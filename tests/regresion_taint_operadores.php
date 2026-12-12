@@ -191,7 +191,35 @@ function comprobarSqlIdentificadoresLaravel(): bool
                 return false;
             }
         }
-        return true;
+        $codigoTipado = <<<'PHP'
+<?php
+class ConsultaController {
+    public function ejecutar(\Illuminate\Database\Connection $connection, \Illuminate\Database\Query\Builder $query) {
+        $connection->select($_GET["sql"]);
+        $query->select($_GET["columna"]);
+    }
+}
+PHP;
+        file_put_contents($directorio . '/Consulta.php', $codigoTipado);
+        $proyectoTipado = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        $indice = new ScanerPhp\Analisis\IndiceMetodos($proyectoTipado, ['Consulta.php']);
+        $astTipado = $parser->parse($codigoTipado);
+        $finder = new \PhpParser\NodeFinder();
+        $llamadas = $finder->findInstanceOf($astTipado, \PhpParser\Node\Expr\MethodCall::class);
+        $contextoTipado = new ScanerPhp\Analisis\Contexto($proyectoTipado, 'Consulta.php', $codigoTipado, $indice);
+        $contextoTipado->entrarClase('ConsultaController', null);
+        $contextoTipado->entrarMetodo('ejecutar');
+        foreach ($llamadas as $llamada) {
+            $regla->inspeccionar($llamada, $contextoTipado);
+        }
+        $hallazgosTipados = $contextoTipado->hallazgos();
+        $conexionDetectada = count(array_filter($hallazgosTipados, fn ($h) =>
+            str_contains($h->descripcion, 'conexión') && $h->severidad === ScanerPhp\Nucleo\Severidad::CRITICA
+        )) === 1;
+        $builderDetectado = count(array_filter($hallazgosTipados, fn ($h) =>
+            str_contains($h->descripcion, 'nombre de columna') && $h->severidad === ScanerPhp\Nucleo\Severidad::MEDIA
+        )) === 1;
+        return $conexionDetectada && $builderDetectado;
     } finally {
         @rmdir($directorio);
     }
