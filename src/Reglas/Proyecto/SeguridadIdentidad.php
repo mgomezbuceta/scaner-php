@@ -379,18 +379,18 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         if ($contenido === null) return;
 
         try {
-            $ast = (new \\PhpParser\\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
-        } catch (\\Throwable) {
+            $ast = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion()->parse($contenido);
+        } catch (\Throwable) {
             return;
         }
         if ($ast === null) return;
 
-        foreach ((new \\PhpParser\\NodeFinder())->findInstanceOf($ast, \\PhpParser\\Node\\Stmt\\ClassMethod::class) as $metodo) {
+        foreach ((new \PhpParser\NodeFinder())->findInstanceOf($ast, \PhpParser\Node\Stmt\ClassMethod::class) as $metodo) {
             if ($metodo->stmts === null) continue;
             $posLogin = $this->loginSinRegeneracionEnSecuencia($metodo->stmts, $contenido);
             if ($posLogin === null) continue;
 
-            $linea = substr_count(substr($contenido, 0, $posLogin), "\\n") + 1;
+            $linea = substr_count(substr($contenido, 0, $posLogin), "\n") + 1;
             $this->reportar(
                 Severidad::MEDIA, $fichero, $linea,
                 "El método '{$metodo->name->toString()}' llama a Auth::login() sin una regeneración incondicional posterior en la misma secuencia de ejecución. Una llamada dentro de una rama opcional no garantiza la rotación del identificador de sesión.",
@@ -405,7 +405,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
      * la misma secuencia de sentencias. No acepta regenerate() dentro de un
      * if/loop/closure posterior, porque esa rama puede no ejecutarse.
      *
-     * @param list<\\PhpParser\\Node\\Stmt> $sentencias
+     * @param list<\PhpParser\Node\Stmt> $sentencias
      */
     private function loginSinRegeneracionEnSecuencia(array $sentencias, string $contenido): ?int
     {
@@ -419,8 +419,8 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 $regenerada = false;
                 for ($siguiente = $indice + 1, $total = count($sentencias); $siguiente < $total; $siguiente++) {
                     $posterior = $sentencias[$siguiente];
-                    if ($posterior instanceof \\PhpParser\\Node\\Stmt\\Return_
-                        || $posterior instanceof \\PhpParser\\Node\\Stmt\\Throw_) {
+                    if ($posterior instanceof \PhpParser\Node\Stmt\Return_
+                        || $posterior instanceof \PhpParser\Node\Stmt\Throw_) {
                         break;
                     }
                     if ($this->esRegeneracionSesionDirecta($posterior, $contenido)) {
@@ -429,11 +429,10 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                     }
                 }
                 if (!$regenerada) {
-                    $posicion = $inicio + $login[0][1];
-                    return $posicion;
+                    return $inicio + $login[0][1];
                 }
-                // Si la secuencia exterior garantiza la regeneración tras este
-                // bloque, no hace falta volver a evaluar el login anidado.
+                // Una sentencia posterior incondicional cubre también un login
+                // ejecutado dentro de un bloque anterior.
                 continue;
             }
 
@@ -441,19 +440,17 @@ final class SeguridadIdentidad extends ReglaProyectoBase
             // anidadas: su ejecución no forma parte del flujo del método actual.
             foreach ($sentencia->getSubNodeNames() as $nombre) {
                 $subnodo = $sentencia->$nombre;
-                if ($subnodo instanceof \\PhpParser\\Node\\Expr\\Closure
-                    || $subnodo instanceof \\PhpParser\\Node\\Expr\\ArrowFunction
-                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\Function_
-                    || $subnodo instanceof \\PhpParser\\Node\\Stmt\\ClassLike) {
-                    continue;
-                }
+                if ($subnodo instanceof \PhpParser\Node\Expr\Closure
+                    || $subnodo instanceof \PhpParser\Node\Expr\ArrowFunction
+                    || $subnodo instanceof \PhpParser\Node\Stmt\Function_
+                    || $subnodo instanceof \PhpParser\Node\Stmt\ClassLike) continue;
                 if (is_array($subnodo)) {
-                    $hijo = array_values(array_filter($subnodo, static fn ($n) => $n instanceof \\PhpParser\\Node\\Stmt));
+                    $hijo = array_values(array_filter($subnodo, static fn ($n) => $n instanceof \PhpParser\Node\Stmt));
                     if ($hijo !== []) {
                         $posicion = $this->loginSinRegeneracionEnSecuencia($hijo, $contenido);
                         if ($posicion !== null) return $posicion;
                     }
-                } elseif ($subnodo instanceof \\PhpParser\\Node\\Stmt) {
+                } elseif ($subnodo instanceof \PhpParser\Node\Stmt) {
                     $posicion = $this->loginSinRegeneracionEnSecuencia([$subnodo], $contenido);
                     if ($posicion !== null) return $posicion;
                 }
@@ -462,9 +459,9 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         return null;
     }
 
-    private function esRegeneracionSesionDirecta(\\PhpParser\\Node\\Stmt $sentencia, string $contenido): bool
+    private function esRegeneracionSesionDirecta(\PhpParser\Node\Stmt $sentencia, string $contenido): bool
     {
-        if (!$sentencia instanceof \\PhpParser\\Node\\Stmt\\Expression) return false;
+        if (!$sentencia instanceof \PhpParser\Node\Stmt\Expression) return false;
         $inicio = $sentencia->getStartFilePos();
         $fin = $sentencia->getEndFilePos();
         if ($inicio < 0 || $fin < $inicio) return false;
