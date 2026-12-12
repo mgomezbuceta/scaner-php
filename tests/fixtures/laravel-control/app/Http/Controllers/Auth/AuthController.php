@@ -24,5 +24,13 @@ class AuthController
         }
         session()->regenerate();
     }
+    public function loginAndRegenerateInsideBranch($user, $enabled)
+    {
+        if ($enabled) {
+            Auth::login($user);
+            session()->regenerate();
+        }
+    }
 }
+
 
