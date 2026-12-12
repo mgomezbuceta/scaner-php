@@ -27,8 +27,20 @@ final class Seguimiento
 
     public static function idHallazgo(Hallazgo $h): string
     {
-        $descripcion = preg_replace('/\\s+/', ' ', trim(SanitizadorSalida::texto($h->descripcion))) ?? trim(SanitizadorSalida::texto($h->descripcion));
-        return substr(hash('sha256', implode('|', [SanitizadorSalida::texto($h->regla), SanitizadorSalida::texto($h->fichero), SanitizadorSalida::texto($h->titulo), $descripcion, $h->tipo->value])), 0, 24);
+        $base = [
+            SanitizadorSalida::texto($h->regla),
+            SanitizadorSalida::texto($h->fichero),
+            $h->tipo->value,
+        ];
+        if ($h->identidad !== '') {
+            // Identidad derivada del nodo AST: no depende de la línea ni de la redacción del aviso.
+            $base[] = preg_replace('/\s+/', ' ', trim($h->identidad)) ?? trim($h->identidad);
+        } else {
+            // Compatibilidad para hallazgos construidos fuera del análisis AST y registros antiguos.
+            $base[] = SanitizadorSalida::texto($h->titulo);
+            $base[] = preg_replace('/\s+/', ' ', trim(SanitizadorSalida::texto($h->descripcion))) ?? trim(SanitizadorSalida::texto($h->descripcion));
+        }
+        return substr(hash('sha256', implode('|', $base)), 0, 24);
     }
 
     /** @param list<Hallazgo> $hallazgos @return array<string,array<string,mixed>> */
