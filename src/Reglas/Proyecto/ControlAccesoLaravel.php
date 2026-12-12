@@ -117,6 +117,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $controlador = $this->proyecto->leer($rutaControlador) ?? '';
         if ($controlador === '') return;
 
+        $rutas = $this->expandirRutasResource($rutas);
+
         $patron = "~Route::(?:get|post|put|patch|delete)\\s*\\(\\s*([\\x22'])([^\\x22']+)\\1\\s*,\\s*\\[\\s*ActividadController::class\\s*,\\s*([\\x22'])([A-Za-z_]\\w*)\\3\\s*\\]\\s*\\)(?:\\s*->middleware\\s*\\([^;]*\\))?~i";
         preg_match_all($patron, $rutas, $coincidencias, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
@@ -155,6 +157,44 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 $certeza,
             );
         }
+    }
+
+    /**
+     * Expande Route::resource/apiResource para que las acciones convencionales
+     * entren en el mismo análisis IDOR que las rutas declaradas individualmente.
+     * Solo se expanden controladores explícitos; no se adivina el destino.
+     */
+    private function expandirRutasResource(string $rutas): string
+    {
+        $patron = '~Route::(apiResource|resource)\\s*\\(\\s*([\\'"])([^\\'"]+)\\2\\s*,\\s*ActividadController::class\\s*\\)~i';
+        if (!preg_match_all($patron, $rutas, $recursos, PREG_SET_ORDER)) return $rutas;
+
+        foreach ($recursos as $recurso) {
+            $api = strtolower($recurso[1]) === 'apiResource';
+            $base = '/' . trim($recurso[3], '/');
+            $rutasGeneradas = [
+                "Route::get('{$base}', [ActividadController::class, 'index']);",
+                "Route::post('{$base}', [ActividadController::class, 'store']);",
+                "Route::get('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'show']);",
+                "Route::put('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'update']);",
+                "Route::patch('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'update']);",
+                "Route::delete('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'destroy']);",
+            ];
+            if (!$api) {
+                array_unshift($rutasGeneradas, "Route::get('{$base}/create', [ActividadController::class, 'create']);");
+                $rutasGeneradas[] = "Route::get('{$base}/{{$this->singularizarParametro($recurso[3])}}/edit', [ActividadController::class, 'edit']);";
+            }
+            $rutas = str_replace($recurso[0], implode("\\n", $rutasGeneradas), $rutas);
+        }
+        return $rutas;
+    }
+
+    private function singularizarParametro(string $recurso): string
+    {
+        $segmento = basename(trim($recurso, '/'));
+        if (str_ends_with($segmento, 'ies')) return substr($segmento, 0, -3) . 'y';
+        if (str_ends_with($segmento, 's') && strlen($segmento) > 1) return substr($segmento, 0, -1);
+        return $segmento;
     }
 
     private function revisarPinesPublicos(string $rutas): void
