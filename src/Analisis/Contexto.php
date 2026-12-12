@@ -132,7 +132,7 @@ final class Contexto
             }
         }
 
-        return str_contains($this->codigo, '<') ? 'html' : 'desconocido';
+        return preg_match('/<\/?[a-z][^>]*>/i', $antes) === 1 ? 'html' : 'desconocido';
     }
 
     public function fragmento(int $linea): string
