@@ -435,8 +435,8 @@ final class SeguridadIdentidad extends ReglaProyectoBase
                 }
                 // En sentencias compuestas hay que bajar a la rama concreta:
                 // el login podría tener su regenerate() incondicional dentro de ella.
-                if ($sentencia instanceof \\PhpParser\\Node\\Stmt\\Expression
-                    || $sentencia instanceof \\PhpParser\\Node\\Stmt\\Return_) {
+                if ($sentencia instanceof \PhpParser\Node\Stmt\Expression
+                    || $sentencia instanceof \PhpParser\Node\Stmt\Return_) {
                     return $inicio + $login[0][1];
                 }
             }
