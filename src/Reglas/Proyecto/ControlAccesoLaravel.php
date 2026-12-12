@@ -166,25 +166,27 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
      */
     private function expandirRutasResource(string $rutas): string
     {
-        $patron = '~Route::(apiResource|resource)\\s*\\(\\s*([\\'"])([^\\'"]+)\\2\\s*,\\s*ActividadController::class\\s*\\)~i';
+        $patron = '~Route::(apiResource|resource)\\s*\\(\\s*(["\\x27])([^"\\x27]+)\\2\\s*,\\s*ActividadController::class\\s*\\)~i';
         if (!preg_match_all($patron, $rutas, $recursos, PREG_SET_ORDER)) return $rutas;
 
         foreach ($recursos as $recurso) {
-            $api = strtolower($recurso[1]) === 'apiResource';
+            $api = strtolower($recurso[1]) === 'apiresource';
             $base = '/' . trim($recurso[3], '/');
-            $rutasGeneradas = [
+            $parametro = $this->singularizarParametro($recurso[3]);
+            $id = '{' . $parametro . '}';
+            $generadas = [
                 "Route::get('{$base}', [ActividadController::class, 'index']);",
                 "Route::post('{$base}', [ActividadController::class, 'store']);",
-                "Route::get('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'show']);",
-                "Route::put('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'update']);",
-                "Route::patch('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'update']);",
-                "Route::delete('{$base}/{{$this->singularizarParametro($recurso[3])}}', [ActividadController::class, 'destroy']);",
+                "Route::get('{$base}/{$id}', [ActividadController::class, 'show']);",
+                "Route::put('{$base}/{$id}', [ActividadController::class, 'update']);",
+                "Route::patch('{$base}/{$id}', [ActividadController::class, 'update']);",
+                "Route::delete('{$base}/{$id}', [ActividadController::class, 'destroy']);",
             ];
             if (!$api) {
-                array_unshift($rutasGeneradas, "Route::get('{$base}/create', [ActividadController::class, 'create']);");
-                $rutasGeneradas[] = "Route::get('{$base}/{{$this->singularizarParametro($recurso[3])}}/edit', [ActividadController::class, 'edit']);";
+                array_unshift($generadas, "Route::get('{$base}/create', [ActividadController::class, 'create']);");
+                $generadas[] = "Route::get('{$base}/{$id}/edit', [ActividadController::class, 'edit']);";
             }
-            $rutas = str_replace($recurso[0], implode("\\n", $rutasGeneradas), $rutas);
+            $rutas = str_replace($recurso[0], implode("\\n", $generadas), $rutas);
         }
         return $rutas;
     }
