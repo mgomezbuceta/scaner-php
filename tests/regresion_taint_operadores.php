@@ -247,6 +247,11 @@ function comprobarSqlConexionTaint(): bool
             '<?php $pdo->prepare($_GET["sql"]);' => true,
             '<?php $pdo->execute($_GET["sql"]);' => false,
             '<?php $pdo->execute(["id" => $_GET["id"]]);' => false,
+            '<?php pg_query($_GET["sql"]);' => true,
+            '<?php pg_query($connection, $_GET["sql"]);' => true,
+            '<?php pg_query("SELECT 1");' => false,
+            '<?php sqlite_query($_GET["sql"]);' => true,
+            '<?php mysqli_query($connection, $_GET["sql"]);' => true,
         ];
 
         foreach ($casos as $codigo => $debeDetectar) {
