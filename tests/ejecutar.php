@@ -380,6 +380,12 @@ $idorResource = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], "acción 'destroy'")
 );
 comprobar($idorResource !== [], 'Laravel debe expandir apiResource y detectar IDOR en destroy sin policy');
+$idorControllerGroup = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
+    && str_contains($h['descripcion'], "acción 'deleteFromGroup'")
+);
+comprobar($idorControllerGroup !== [], 'Laravel debe resolver acciones abreviadas dentro de Route::controller, incluso en grupos anidados');
 comprobar($apiPolicyNoIdor === [], 'una Policy sobre el registro cargado debe evitar el aviso IDOR; authorize(viewAny, Model::class) no debe ocultar IDOR');
 comprobar($correccionPropietariaSegura === [], 'una acción con comprobación explícita de propietario no debe generar IDOR');
 comprobar($pinAleatorioDebil !== [], 'PIN construido con mt_rand mediante .= debe generar aviso criptográfico');
