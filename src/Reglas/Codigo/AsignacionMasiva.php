@@ -321,8 +321,8 @@ final class AsignacionMasiva extends ReglaBase
                 'price', 'amount',
             ];
             foreach ($item->value->items as $campo) {
-                if (!$campo instanceof Node\\ArrayItem || $campo->unpack
-                    || !$campo->value instanceof Node\\Scalar\\String_ || $campo->value->value === '*') {
+                if (!$campo instanceof Node\ArrayItem || $campo->unpack
+                    || !$campo->value instanceof Node\Scalar\String_ || $campo->value->value === '*') {
                     return false;
                 }
                 // "fields" limita las claves procesadas, pero no vuelve inocuo
