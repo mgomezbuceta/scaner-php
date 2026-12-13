@@ -255,8 +255,10 @@ final class Aplicacion
             fwrite(STDOUT, sprintf("  %-26s %s\n", $regla->id(), $regla->titulo()));
         }
         fwrite(STDOUT, "\nReglas de proyecto:\n");
+        $reglasEspecificas = ['CONTROL_ACCESO_CAKE', 'CONTROL_ACCESO_LARAVEL'];
         foreach (Registro::reglasProyecto(false) as $regla) {
-            fwrite(STDOUT, sprintf("  %-26s %s\n", $regla->id(), $regla->titulo()));
+            $opcional = in_array($regla->id(), $reglasEspecificas, true) ? ' [específica: --incluir-reglas-especificas]' : '';
+            fwrite(STDOUT, sprintf("  %-26s %s%s\\n", $regla->id(), $regla->titulo(), $opcional));
         }
         return self::SALIDA_OK;
     }
