@@ -28,7 +28,7 @@ final class Aplicacion
     public const SALIDA_ERROR = 2;
 
     private const OPCIONES_VALOR = ['formato', 'salida', 'umbral', 'minima', 'baseline', 'excluir', 'reglas', 'omitir-reglas', 'id', 'estado', 'nota', 'responsable'];
-    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'con-red', 'sin-red', 'incluir-tests', 'sin-color', 'ayuda', 'version'];
+    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'con-red', 'sin-red', 'incluir-tests', 'incluir-reglas-especificas', 'sin-color', 'ayuda', 'version'];
 
     /** @param list<string> $argv */
     public function ejecutar(array $argv): int
@@ -64,7 +64,14 @@ final class Aplicacion
 
         $filtroReglas = $this->lista($opciones['reglas'] ?? null);
         $omitidas = $this->lista($opciones['omitir-reglas'] ?? null);
-        $activa = fn (string $id) => ($filtroReglas === [] || in_array($id, $filtroReglas, true)) && !in_array($id, $omitidas, true);
+        // Estas dos reglas conservan heurísticas específicas de una aplicación de referencia.
+        // No deben ejecutarse en el análisis genérico salvo petición explícita.
+        $reglasEspecificas = ['CONTROL_ACCESO_CAKE', 'CONTROL_ACCESO_LARAVEL'];
+        $incluirEspecificas = isset($opciones['incluir-reglas-especificas'])
+            || (bool) array_intersect($filtroReglas, $reglasEspecificas);
+        $activa = fn (string $id) => ($filtroReglas === [] || in_array($id, $filtroReglas, true))
+            && !in_array($id, $omitidas, true)
+            && ($incluirEspecificas || !in_array($id, $reglasEspecificas, true));
 
         // 1. Reglas de código
         $reglasCodigo = array_values(array_filter(Registro::reglasCodigo(), fn ($r) => $activa($r->id())));
@@ -249,8 +256,10 @@ final class Aplicacion
             fwrite(STDOUT, sprintf("  %-26s %s\n", $regla->id(), $regla->titulo()));
         }
         fwrite(STDOUT, "\nReglas de proyecto:\n");
+        $reglasEspecificas = ['CONTROL_ACCESO_CAKE', 'CONTROL_ACCESO_LARAVEL'];
         foreach (Registro::reglasProyecto(false) as $regla) {
-            fwrite(STDOUT, sprintf("  %-26s %s\n", $regla->id(), $regla->titulo()));
+            $opcional = in_array($regla->id(), $reglasEspecificas, true) ? ' [específica: --incluir-reglas-especificas]' : '';
+            fwrite(STDOUT, sprintf("  %-26s %s%s\n", $regla->id(), $regla->titulo(), $opcional));
         }
         return self::SALIDA_OK;
     }
