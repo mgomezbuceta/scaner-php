@@ -881,3 +881,42 @@ function comprobarAssertPhp8(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarDepuracionRetorno(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-debug-return-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\DepuracionOlvidada();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php print_r($secret);' => true,
+            '<?php print_r($secret, true);' => false,
+            '<?php print_r($secret, false);' => true,
+            '<?php print_r($secret, 1);' => false,
+            '<?php print_r($secret, 0);' => true,
+            '<?php print_r($secret, $_GET["return"]);' => true,
+            '<?php var_export($secret, true);' => false,
+            '<?php var_export($secret, false);' => true,
+            '<?php var_dump($secret);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'debug.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO depuración retorno: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
