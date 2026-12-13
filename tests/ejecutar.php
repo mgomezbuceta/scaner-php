@@ -353,6 +353,11 @@ verificar('laravel-control', [
     ['CONTROL_ACCESO_LARAVEL', 'database/seeders/DatabaseSeeder.php'],
 ], true);
 
+$hallazgosControlLaravelDefault = analizar(__DIR__ . '/fixtures/laravel-control');
+comprobar(
+    !array_filter($hallazgosControlLaravelDefault, fn ($h) => $h['regla'] === 'CONTROL_ACCESO_LARAVEL'),
+    'las heurísticas específicas Laravel tampoco se ejecutan por defecto'
+);
 $hallazgosControlLaravel = analizar(__DIR__ . '/fixtures/laravel-control', true);
 $ldapProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
