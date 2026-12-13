@@ -669,6 +669,8 @@ comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue ar
 comprobar(comprobarCallbacksDinamicos(), 'la ejecución de callbacks dinámicos cubre los sinks nativos más comunes');
 comprobar(comprobarAssertPhp8(), 'assert no debe tratarse como eval desde PHP 8');
 comprobar(comprobarDepuracionRetorno(), 'print_r y var_export solo se consideran silenciosos con return=true');
+comprobar(comprobarArgumentosNombradosCriptografia(), 'las reglas criptográficas resuelven argumentos nombrados');
+comprobar(comprobarArgumentosNombradosRedireccion(), 'la regla de redirección resuelve el header nombrado');
 comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded estáticos, defaults y forceFill');
 foreach (comprobarExploradorArchivos() as $nombre => $correcta) {
     comprobar($correcta, "explorador: {$nombre}");
