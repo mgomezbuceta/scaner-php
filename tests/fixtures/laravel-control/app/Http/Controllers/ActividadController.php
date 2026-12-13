@@ -1,9 +1,12 @@
 <?php
 class ActividadController
 {
-    public function delete($id)
+    public function delete($id, $request)
     {
-        $this->authorize('viewAny', ActividadConsulta::class);
+        // Un campo enviado por el cliente no acredita la propiedad del registro.
+        if ($request->user_id === auth()->id()) {
+            $this->authorize('viewAny', ActividadConsulta::class);
+        }
         return ActividadConsulta::findOrFail($id)->delete();
     }
 
