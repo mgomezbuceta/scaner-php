@@ -12,7 +12,30 @@ use ScanerPhp\Reglas\ReglaBase;
 
 final class EjecucionCodigo extends ReglaBase
 {
-    private const CALLBACKS = ['call_user_func', 'call_user_func_array', 'forward_static_call', 'forward_static_call_array', 'array_map', 'array_filter', 'usort', 'uasort', 'uksort', 'array_walk'];
+    /** Nombre de función => índice del argumento callable. */
+    private const CALLBACKS = [
+        'call_user_func' => 0,
+        'call_user_func_array' => 0,
+        'forward_static_call' => 0,
+        'forward_static_call_array' => 0,
+        'array_map' => 0,
+        'array_filter' => 1,
+        'usort' => 1,
+        'uasort' => 1,
+        'uksort' => 1,
+        'array_walk' => 1,
+        'array_walk_recursive' => 1,
+        'array_reduce' => 1,
+        'preg_replace_callback' => 1,
+        'preg_replace_callback_array' => 0,
+        'register_shutdown_function' => 0,
+        'set_error_handler' => 0,
+        'set_exception_handler' => 0,
+        'spl_autoload_register' => 0,
+        'register_tick_function' => 0,
+        'iterator_apply' => 1,
+        'ob_start' => 0,
+    ];
 
     public function id(): string
     {
@@ -48,8 +71,8 @@ final class EjecucionCodigo extends ReglaBase
             $ctx->reportar($this, Severidad::ALTA, $nodo, 'preg_replace() con el modificador /e (ejecuta código).', 'Usa preg_replace_callback().');
             return;
         }
-        if ($funcion !== null && in_array($funcion, self::CALLBACKS, true)) {
-            $indice = in_array($funcion, ['array_filter', 'usort', 'uasort', 'uksort', 'array_walk'], true) ? 1 : 0;
+        if ($funcion !== null && array_key_exists($funcion, self::CALLBACKS)) {
+            $indice = self::CALLBACKS[$funcion];
             if ($ctx->nivel($this->arg($nodo, $indice)) === Nivel::CONTAMINADO) {
                 $ctx->reportar($this, Severidad::CRITICA, $nodo,
                     "{$funcion}() invoca una función cuyo nombre controla el usuario.",
