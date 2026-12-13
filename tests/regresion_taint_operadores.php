@@ -458,6 +458,23 @@ function comprobarAsignacionMasivaCake(): bool
             }
         }
 
+        $casosNombrados = [
+            'newEntity(options: [], data: $this->request->getData())' => true,
+            'newEntity(options: ["fields" => ["nombre", "email"]], data: $this->request->getData())' => false,
+            'patchEntity(options: [], data: $this->request->getData(), entity: $entity)' => true,
+            'patchEntity(options: ["fields" => ["nombre", "email"]], data: $this->request->getData(), entity: $entity)' => false,
+        ];
+        foreach ($casosNombrados as $llamada => $debeDetectar) {
+            $codigo = '<?php $this->Users->' . $llamada . ';';
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'src/Controller/UsersController.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $debeDetectar) {
+                fwrite(STDERR, "FALLO mass assignment Cake con argumentos nombrados: {$llamada}\n");
+                return false;
+            }
+        }
+
         return true;
     } finally {
         @rmdir($directorio);
