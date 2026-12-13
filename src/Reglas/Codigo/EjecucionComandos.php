@@ -78,6 +78,8 @@ final class EjecucionComandos extends ReglaBase
                 'Verifica que el valor no puede venir del usuario.');
         }
 
+    }
+
     /**
      * escapeshellarg() protege un argumento, pero no hace seguro el comando
      * cuando el valor escapado constituye (total o parcialmente) el ejecutable.
@@ -120,6 +122,5 @@ final class EjecucionComandos extends ReglaBase
             );
         }
         return [$expresion];
-    }
     }
 }
