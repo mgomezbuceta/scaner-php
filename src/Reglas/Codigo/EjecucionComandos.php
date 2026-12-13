@@ -56,6 +56,13 @@ final class EjecucionComandos extends ReglaBase
             return;
         }
 
+        if ($this->ejecutableControladoPorDatoEscapado($comando, $ctx)) {
+            $ctx->reportar($this, Severidad::CRITICA, $nodo,
+                "El nombre del ejecutable de {$donde} procede de la petición del usuario; escapeshellarg() solo lo convierte en un token, no fija qué programa se ejecuta.",
+                'Fija el ejecutable en código y utiliza escapeshellarg() únicamente para argumentos separados. Preferiblemente usa argv con un ejecutable constante.');
+            return;
+        }
+
         $nivel = $ctx->nivel($comando, self::SANEADORES);
         if ($nivel === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::CRITICA, $nodo,
@@ -70,5 +77,47 @@ final class EjecucionComandos extends ReglaBase
                 "Se ejecuta un comando del sistema con {$donde} a partir de un valor de origen desconocido.",
                 'Verifica que el valor no puede venir del usuario.');
         }
+
+    /**
+     * escapeshellarg() protege un argumento, pero no hace seguro el comando
+     * cuando el valor escapado constituye (total o parcialmente) el ejecutable.
+     */
+    private function ejecutableControladoPorDatoEscapado(Expr $comando, Contexto $ctx): bool
+    {
+        foreach ($this->partesConcatenadas($comando) as $parte) {
+            if ($parte instanceof Node\Scalar\String_) {
+                $texto = $parte->value;
+                if (preg_match('/[\s]/', $texto, $coincidencia, PREG_OFFSET_CAPTURE)) {
+                    $prefijo = substr($texto, 0, $coincidencia[0][1]);
+                    if ($prefijo !== '') {
+                        return false; // El primer token (ejecutable) ya es literal.
+                    }
+                    continue; // Espacios iniciales: aún no se ha fijado el ejecutable.
+                }
+                continue;
+            }
+
+            if ($parte instanceof Expr\FuncCall && $this->funcion($parte) === 'escapeshellarg') {
+                $argumento = $this->arg($parte, 0);
+                if ($argumento !== null && $ctx->nivel($argumento) === Nivel::CONTAMINADO) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<Expr> */
+    private function partesConcatenadas(Expr $expresion): array
+    {
+        if ($expresion instanceof Expr\BinaryOp\Concat) {
+            return array_merge(
+                $this->partesConcatenadas($expresion->left),
+                $this->partesConcatenadas($expresion->right)
+            );
+        }
+        return [$expresion];
+    }
     }
 }
