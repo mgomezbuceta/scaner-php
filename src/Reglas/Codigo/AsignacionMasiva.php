@@ -307,7 +307,7 @@ final class AsignacionMasiva extends ReglaBase
      * Solo una lista literal de campos restringe de verdad la asignación.
      * accessibleFields modifica permisos de la entidad; no equivale a una allowlist.
      */
-    private function tieneListaCamposFija(Expr\\Array_ $opciones): bool
+    private function tieneListaCamposFija(Expr\Array_ $opciones): bool
     {
         $tieneFields = false;
         $tieneAssociated = false;
@@ -321,7 +321,7 @@ final class AsignacionMasiva extends ReglaBase
         ];
 
         foreach ($opciones->items as $item) {
-            if (!$item instanceof Node\\ArrayItem || !$item->key instanceof Node\\Scalar\\String_) {
+            if (!$item instanceof Node\ArrayItem || !$item->key instanceof Node\Scalar\String_) {
                 continue;
             }
 
@@ -329,7 +329,7 @@ final class AsignacionMasiva extends ReglaBase
                 $tieneAssociated = true;
                 continue;
             }
-            if ($item->key->value !== 'fields' || !$item->value instanceof Expr\\Array_) {
+            if ($item->key->value !== 'fields' || !$item->value instanceof Expr\Array_) {
                 continue;
             }
 
@@ -338,8 +338,8 @@ final class AsignacionMasiva extends ReglaBase
                 return false;
             }
             foreach ($item->value->items as $campo) {
-                if (!$campo instanceof Node\\ArrayItem || $campo->unpack
-                    || !$campo->value instanceof Node\\Scalar\\String_ || $campo->value->value === '*') {
+                if (!$campo instanceof Node\ArrayItem || $campo->unpack
+                    || !$campo->value instanceof Node\Scalar\String_ || $campo->value->value === '*') {
                     return false;
                 }
                 // Una allowlist literal no protege atributos sensibles.
