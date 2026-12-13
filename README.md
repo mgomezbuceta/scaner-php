@@ -181,20 +181,20 @@ Las reglas `CONTROL_ACCESO_CAKE` y `CONTROL_ACCESO_LARAVEL` conservan comprobaci
 
 | ID | Qué detecta |
 |---|---|
-| `SQL_INYECCION` | `DB::raw/select/statement`, métodos `*Raw`, SQL contaminado en `query/prepare/exec`, SQL construido en `execute`, condiciones CakePHP con claves dinámicas y columnas de `orderBy` controladas por el usuario |
+| `SQL_INYECCION` | `DB::raw/select/statement`, métodos `*Raw`, SQL contaminado en `query/prepare/exec`, `executeQuery/executeStatement` de Doctrine DBAL, SQL construido en `execute`, condiciones CakePHP con claves dinámicas y columnas de `orderBy` controladas por el usuario; reconoce argumentos nombrados en los sinks cubiertos |
 | `COMANDO_INYECCION` | `exec`, `system`, `shell_exec`, `proc_open`, comillas invertidas y `Process::fromShellCommandline`; distingue comandos en cadena de argv sin shell y alerta si el ejecutable de argv está controlado por el usuario |
-| `CODIGO_EJECUCION` | `eval`, `assert` con cadena, `preg_replace /e`, `call_user_func` y llamadas/`new` con nombre controlado por el usuario |
-| `DESERIALIZACION_INSEGURA` | `unserialize()` sin `allowed_classes` |
+| `CODIGO_EJECUCION` | `eval`, `preg_replace /e`, llamadas dinámicas y callbacks nativos (`array_map`, `array_reduce`, `preg_replace_callback`, handlers y autoloaders) controlados por el usuario; no trata `assert()` como `eval` en PHP 8 |
+| `DESERIALIZACION_INSEGURA` | `unserialize()` con datos no confiables sin `allowed_classes => false`; admite argumentos nombrados |
 | `INCLUSION_FICHEROS` | `include/require`, `render()`, `view()`, `ViewBuilder::setTemplate/setLayout` con ruta del usuario; `basename()` no se considera una allowlist ni evita por sí solo LFI |
-| `RUTA_TRAVERSAL` | Funciones de ficheros, `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario |
-| `SSRF` | `Http::get()`, `Http::withOptions(['base_uri' => ...])`, clientes Guzzle/CakePHP/Symfony reconocidos por clase, tipo local o propiedad tipada, y `curl_init/curl_setopt/curl_setopt_array` con URL del usuario |
+| `RUTA_TRAVERSAL` | Funciones de ficheros (`file_put_contents`, `copy`, `rename`, `move_uploaded_file`, etc.), `Storage`, `download()`, `storeAs()`, `moveTo()` con rutas o nombres del usuario; reconoce argumentos nombrados |
+| `SSRF` | Wrappers PHP (`file_get_contents`, `fopen`, `readfile`, etc.) con destino dinámico, `Http::get()`, `Http::withOptions(['base_uri' => ...])`, clientes Guzzle/CakePHP/Symfony reconocidos por clase/tipo y cURL; los destinos dinámicos sin esquema confirmado se notifican como potenciales |
 | `REDIRECCION_ABIERTA` | `redirect()`, `Redirect::to/away`, `$this->redirect()` y `header('Location')` con URL del usuario |
-| `XSS_SALIDA` | `echo/print` de datos del usuario; `h()`, `e()` y `csrf_token()`; `htmlspecialchars/htmlentities` solo con `ENT_QUOTES`; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, propiedades de entidades sin escape se notifican como riesgo potencial de XSS almacenado |
+| `XSS_SALIDA` | `echo/print` de datos del usuario; `h()` solo en CakePHP y `e()` solo en Laravel; `htmlspecialchars/htmlentities` con `ENT_QUOTES` explícito o sus flags predeterminados de PHP 8.3; no considera `strip_tags`, `json_encode` ni codificadores URL como escape HTML; en CakePHP, propiedades de entidades sin escape se notifican como riesgo potencial de XSS almacenado |
 | `XSS_BLADE` | `{!! !!}` en Blade |
-| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `forceFill`, `create/fill/update` con petición completa; en modelos Eloquent resueltos inspecciona `$fillable` y `$guarded` literales, marca atributos sensibles permitidos y respeta el `guarded=['*']` por defecto. También revisa `$_accessible['*' => true]` y `patchEntity` sin lista literal de `fields` en CakePHP |
+| `ASIGNACION_MASIVA` | `$guarded = []`, `unguard()`, `forceFill`, `create/fill/update` con petición completa; en modelos Eloquent resueltos inspecciona `$fillable` y `$guarded` literales. En CakePHP revisa `$_accessible`, `fields`, `associated` y `patchEntity/newEntity`; una allowlist de la entidad principal no se considera suficiente cuando se marshallan asociaciones |
 | `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y salts escritos en el código |
 | `CRIPTOGRAFIA_DEBIL` | `md5/sha1` en contraseñas, `rand/uniqid/mt_rand` para tokens y PIN, cifrados ECB/DES/RC4, `mcrypt` |
-| `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `debug`, `phpinfo` |
+| `DEPURACION_OLVIDADA` | `dd`, `dump`, `var_dump`, `print_r`, `var_export`, `debug`, `phpinfo`; reconoce cuándo `print_r/var_export` devuelven una cadena |
 | `SEGURIDAD_IDENTIDAD` | Filtros LDAP dinámicos sin escape verificable, transporte LDAP sin TLS, bypass de autenticación CakePHP, regeneración de sesión y secretos `.env` versionados |
 | `CONTROL_ACCESO_LARAVEL` | Rutas y acciones sensibles, comprobaciones de propiedad/IDOR y autorización por Policy/Gate o middleware `can` |
 | `CONFIG_LARAVEL` | `APP_DEBUG`, `APP_KEY`, `.env` en git, exclusiones de CSRF, CORS, cookies de sesión, paquetes de depuración en producción |
