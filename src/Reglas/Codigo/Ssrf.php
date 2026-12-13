@@ -7,6 +7,7 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Reglas\ReglaBase;
 
@@ -41,6 +42,7 @@ final class Ssrf extends ReglaBase
         $url = null;
         $funcion = $this->funcion($nodo);
         $wrapperHttp = false;
+        $urlSinEsquemaConfirmado = false;
         if ($funcion === 'get_headers') {
             // get_headers() siempre opera sobre una URL remota.
             $url = $this->arg($nodo, 0);
@@ -50,6 +52,13 @@ final class Ssrf extends ReglaBase
             if ($candidato !== null && $this->prefijoUrlRemota($candidato)) {
                 $url = $candidato;
                 $wrapperHttp = true;
+            } elseif ($candidato !== null
+                && $ctx->nivel($candidato) === Nivel::CONTAMINADO
+                && $this->prefijoFijo($candidato) === null) {
+                // Sin prefijo local conocido, el dato podría ser una URL HTTP(S) completa.
+                $url = $candidato;
+                $wrapperHttp = true;
+                $urlSinEsquemaConfirmado = true;
             }
         } elseif ($funcion === 'curl_init') {
             $url = $this->arg($nodo, 0);
@@ -103,11 +112,14 @@ final class Ssrf extends ReglaBase
         }
 
         if ($url !== null && $ctx->nivel($url) === Nivel::CONTAMINADO) {
-            $ctx->reportar($this, Severidad::ALTA, $nodo,
-                $wrapperHttp
-                    ? 'Un wrapper HTTP de PHP realiza una petición remota con una URL controlada por el usuario (posible SSRF).'
-                    : 'Se hace una petición HTTP a una URL que procede de la petición del usuario.',
-                'Aplica una lista blanca estricta de destinos; valida IPv4 e IPv6 públicas después de resolver DNS, fija la IP validada al conectar, desactiva o revalida cada redirección y bloquea destinos locales, privados y de metadatos.');
+            $ctx->reportar($this, $urlSinEsquemaConfirmado ? Severidad::MEDIA : Severidad::ALTA, $nodo,
+                $urlSinEsquemaConfirmado
+                    ? 'Un wrapper de streams de PHP recibe un destino controlado por el usuario. Si el valor contiene una URL HTTP(S) y allow_url_fopen está habilitado, puede producir SSRF.'
+                    : ($wrapperHttp
+                        ? 'Un wrapper HTTP de PHP realiza una petición remota con una URL controlada por el usuario (posible SSRF).'
+                        : 'Se hace una petición HTTP a una URL que procede de la petición del usuario.'),
+                'Aplica una lista blanca estricta de destinos; valida IPv4 e IPv6 públicas después de resolver DNS, fija la IP validada al conectar, desactiva o revalida cada redirección y bloquea destinos locales, privados y de metadatos.',
+                $urlSinEsquemaConfirmado ? Certeza::POTENCIAL : Certeza::PROBABLE);
         }
     }
 
@@ -126,6 +138,27 @@ final class Ssrf extends ReglaBase
                 && $this->prefijoUrlRemota($expresion->right);
         }
         return false;
+    }
+
+    /**
+     * Devuelve el prefijo literal inicial de una expresión concatenada.
+     * null significa que la entrada puede controlar desde el primer carácter.
+     */
+    private function prefijoFijo(Expr $expresion): ?string
+    {
+        if ($expresion instanceof Node\Scalar\String_) {
+            return $expresion->value;
+        }
+        if ($expresion instanceof Expr\BinaryOp\Concat) {
+            $izquierda = $this->prefijoFijo($expresion->left);
+            if ($izquierda !== null && trim($izquierda) !== '') {
+                return $izquierda;
+            }
+            if ($izquierda !== null) {
+                return $this->prefijoFijo($expresion->right);
+            }
+        }
+        return null;
     }
 
     /** Devuelve la clase real del cliente HTTP, resolviendo cadenas, tipos locales y propiedades tipadas. */
