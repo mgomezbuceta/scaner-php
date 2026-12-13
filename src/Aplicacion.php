@@ -91,7 +91,8 @@ final class Aplicacion
                 continue;
             }
             array_push($hallazgos, ...$regla->analizar($proyecto));
-            if ($regla instanceof Reglas\Proyecto\Dependencias) {
+            if ($regla instanceof Reglas\Proyecto\Dependencias
+                || $regla instanceof Reglas\Proyecto\ExposicionPublica) {
                 array_push($avisos, ...$regla->avisos);
             }
         }
