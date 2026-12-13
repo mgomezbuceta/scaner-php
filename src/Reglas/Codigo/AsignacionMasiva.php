@@ -307,47 +307,49 @@ final class AsignacionMasiva extends ReglaBase
      * Solo una lista literal de campos restringe de verdad la asignación.
      * accessibleFields modifica permisos de la entidad; no equivale a una allowlist.
      */
-    private function tieneListaCamposFija(Expr\Array_ $opciones): bool
+    private function tieneListaCamposFija(Expr\\Array_ $opciones): bool
     {
+        $tieneFields = false;
+        $tieneAssociated = false;
+        $camposSensibles = [
+            'admin', 'is_admin', 'role', 'role_id', 'roles',
+            'permission', 'permissions', 'owner_id', 'user_id',
+            'tenant_id', 'account_id', 'status', 'active',
+            'is_active', 'verified', 'email_verified_at',
+            'approved', 'published', 'balance', 'credits',
+            'price', 'amount',
+        ];
+
         foreach ($opciones->items as $item) {
-            if (!$item instanceof Node\ArrayItem || !$item->key instanceof Node\Scalar\String_) {
+            if (!$item instanceof Node\\ArrayItem || !$item->key instanceof Node\\Scalar\\String_) {
                 continue;
             }
 
-            // La allowlist de la entidad principal no protege las asociaciones
-            // que CakePHP puede marshallar desde el mismo payload de petición.
             if ($item->key->value === 'associated') {
-                return false;
+                $tieneAssociated = true;
+                continue;
             }
-            if ($item->key->value !== 'fields' || !$item->value instanceof Expr\Array_) {
+            if ($item->key->value !== 'fields' || !$item->value instanceof Expr\\Array_) {
                 continue;
             }
 
+            $tieneFields = true;
             if ($item->value->items === []) {
                 return false;
             }
-            $camposSensibles = [
-                'admin', 'is_admin', 'role', 'role_id', 'roles',
-                'permission', 'permissions', 'owner_id', 'user_id',
-                'tenant_id', 'account_id', 'status', 'active',
-                'is_active', 'verified', 'email_verified_at',
-                'approved', 'published', 'balance', 'credits',
-                'price', 'amount',
-            ];
             foreach ($item->value->items as $campo) {
-                if (!$campo instanceof Node\ArrayItem || $campo->unpack
-                    || !$campo->value instanceof Node\Scalar\String_ || $campo->value->value === '*') {
+                if (!$campo instanceof Node\\ArrayItem || $campo->unpack
+                    || !$campo->value instanceof Node\\Scalar\\String_ || $campo->value->value === '*') {
                     return false;
                 }
-                // "fields" limita las claves procesadas, pero no vuelve inocuo
-                // un campo sensible que la entidad permita asignar.
+                // Una allowlist literal no protege atributos sensibles.
                 if (in_array(strtolower($campo->value->value), $camposSensibles, true)) {
                     return false;
                 }
             }
-            return true;
         }
-        return false;
-    }
 
+        // fields de la entidad principal no restringe el marshalling asociado.
+        return $tieneFields && !$tieneAssociated;
+    }
 }
