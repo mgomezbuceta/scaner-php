@@ -18,6 +18,7 @@ final class Hallazgo
         public readonly TipoHallazgo $tipo = TipoHallazgo::VULNERABILIDAD,
         public readonly string $impacto = '',
         public readonly string $validacion = '',
+        public readonly string $identidad = '',
     ) {
     }
 
