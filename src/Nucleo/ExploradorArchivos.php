@@ -17,6 +17,7 @@ final class ExploradorArchivos
     private int $symlinksOmitidos = 0;
     private int $archivosGrandesOmitidos = 0;
     private bool $truncado = false;
+    private bool $errorRecorrido = false;
 
     /** @param list<string> $excluidosExtra */
     public function __construct(
@@ -39,6 +40,9 @@ final class ExploradorArchivos
         if ($this->truncado) {
             $avisos[] = 'Análisis truncado: se ha alcanzado el límite de 20.000 ficheros o 32 niveles de profundidad.';
         }
+        if ($this->errorRecorrido) {
+            $avisos[] = 'No se pudo completar el recorrido: hay directorios inaccesibles; el análisis es parcial.';
+        }
         return $avisos;
     }
 
@@ -48,6 +52,7 @@ final class ExploradorArchivos
         $this->symlinksOmitidos = 0;
         $this->archivosGrandesOmitidos = 0;
         $this->truncado = false;
+        $this->errorRecorrido = false;
 
         $excluidos = array_merge(self::EXCLUIDOS_SIEMPRE, array_map(fn ($r) => trim($r, '/'), $this->excluidosExtra));
         if (!$this->incluirTests) {
@@ -87,13 +92,18 @@ final class ExploradorArchivos
         );
 
         $contador = 0;
-        foreach (new \RecursiveIteratorIterator($filtro) as $fichero) {
-            if ($contador >= self::MAX_ARCHIVOS) {
-                $this->truncado = true;
-                break;
+        try {
+            foreach (new \RecursiveIteratorIterator($filtro) as $fichero) {
+                if ($contador >= self::MAX_ARCHIVOS) {
+                    $this->truncado = true;
+                    break;
+                }
+                $contador++;
+                yield $this->relativa($fichero->getPathname());
             }
-            $contador++;
-            yield $this->relativa($fichero->getPathname());
+        } catch (\UnexpectedValueException) {
+            // No ocultamos el error ni certificamos una auditoría parcial como completa.
+            $this->errorRecorrido = true;
         }
     }
 
