@@ -62,10 +62,6 @@ final class EjecucionCodigo extends ReglaBase
             $ctx->reportar($this, Severidad::ALTA, $nodo, 'create_function() equivale a eval() (y no existe desde PHP 8).', 'Sustitúyelo por una closure.');
             return;
         }
-        if ($funcion === 'assert' && ($arg = $this->arg($nodo, 0)) !== null && !$arg instanceof Expr\BinaryOp && $ctx->nivel($arg)->alMenos(Nivel::DINAMICO)) {
-            $ctx->reportar($this, Severidad::ALTA, $nodo, 'assert() con una cadena dinámica.', 'No pases cadenas a assert().');
-            return;
-        }
         if (in_array($funcion, ['preg_replace', 'preg_filter'], true) && ($patron = $this->arg($nodo, 0)) instanceof Node\Scalar\String_
             && preg_match('/^(.).*\1([a-zA-Z]*)$/s', $patron->value, $m) && str_contains($m[2], 'e')) {
             $ctx->reportar($this, Severidad::ALTA, $nodo, 'preg_replace() con el modificador /e (ejecuta código).', 'Usa preg_replace_callback().');
