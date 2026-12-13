@@ -166,7 +166,7 @@ final class InyeccionSql extends ReglaBase
         $nombre = match (true) {
             $funcion !== null && isset(self::FUNCIONES[$funcion]) => 'query',
             $this->claseEstatica($nodo) === 'db' => $metodo === 'raw' ? 'value' : 'query',
-            $metodo === 'executequery' || $metodo === 'executestatement', $metodo === 'rawquery' => 'sql',
+            in_array($metodo, ['executequery', 'executestatement', 'rawquery'], true) => 'sql',
             $metodo === 'exec' => 'statement',
             in_array($metodo, self::METODOS_RAW, true) => in_array($metodo, ['selectraw', 'fromraw', 'joinraw'], true) ? 'expression' : 'sql',
             in_array($metodo, self::METODOS_CONEXION, true) => $metodo === 'execute' ? 'params' : 'query',
