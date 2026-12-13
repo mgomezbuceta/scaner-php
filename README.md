@@ -65,6 +65,7 @@ código ni nombres ni rutas absolutas del proyecto.
 | `--reglas=ID,ID` / `--omitir-reglas=ID,ID` | Ejecuta u omite reglas concretas |
 | `--excluir=dir,dir` | Directorios adicionales que excluir |
 | `--incluir-tests` | Analiza también `tests/` |
+| `--incluir-reglas-especificas` | Activa heurísticas heredadas de una aplicación de referencia (CakePHP/Laravel); desactivadas por defecto |
 | `--con-red` | Consulta Packagist para comprobar dependencias; envía los nombres de paquetes de `composer.lock` (opt-in) |
 | `--sin-red` | Desactiva la consulta de red (comportamiento por defecto) |
 | `--sin-color` | Salida sin colores |
@@ -174,6 +175,9 @@ contacta con Packagist, enviando los nombres de paquetes de `composer.lock` (nun
 las credenciales). Si no quieres revelar siquiera esos metadatos, no actives esa opción.
 
 ## Reglas
+
+Las reglas `CONTROL_ACCESO_CAKE` y `CONTROL_ACCESO_LARAVEL` conservan comprobaciones de una aplicación de referencia con rutas y entidades concretas. Se excluyen del análisis genérico por defecto para evitar falsos positivos y dependencia de esa estructura. Actívalas expresamente con `--incluir-reglas-especificas` o seleccionándolas con `--reglas=ID`.
+
 
 | ID | Qué detecta |
 |---|---|
