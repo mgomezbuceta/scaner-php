@@ -374,13 +374,13 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
     /** Un Gate/Policy solo cuenta si autoriza un registro cargado, no cualquier permiso. */
     /**
      * Solo considera evidencia de propiedad si la comparación se realiza
-     * sobre el objeto cargado desde el identificador del recurso. Una
-     * comparación con un user_id del request no demuestra ownership.
+     * sobre el objeto cargado desde el identificador del recurso.
+     * Un user_id enviado por el cliente no demuestra ownership.
      */
     private function compruebaPropiedadRegistro(string $texto): bool
     {
         if (!preg_match_all(
-            '/\$([A-Za-z_]\w*)\s*=\s*[^;]*(?:findOrFail|firstOrFail|find)\s*\(/is',
+            '/\\$([A-Za-z_]\\w*)\\s*=\\s*[^;]*(?:findOrFail|firstOrFail|find)\\s*\\(/is',
             $texto,
             $coincidencias
         )) {
@@ -390,8 +390,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         foreach (array_unique($coincidencias[1]) as $variableRegistro) {
             $variable = preg_quote($variableRegistro, '/');
             $propietario = '(?:user_id|owner_id|created_by|userId)';
-            $usuario = '(?:auth\(\)->user\(\)->id|auth\(\)->id\(\)|Auth::id\(\)|\$request->user\(\)->id)';
-            if (preg_match('/\    {
+            $usuario = '(?:auth\\(\\)->user\\(\\)->id|auth\\(\\)->id\\(\\)|Auth::id\\(\\)|\\$request->user\\(\\)->id)';
+            $propiedadObjeto = '/\\    {
         if (!preg_match('/(?:->|::)?(?:authorize|can)\s*\(\s*[^,]+,\s*\$([A-Za-z_]\w*)/i', $texto, $m)) {
             return false;
         }
@@ -457,8 +457,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         return false;
     }
 }
- . $variable . '\s*->\s*' . $propietario . '\s*(?:===?|!==?)\s*' . $usuario . '/i', $texto)
-                || preg_match('/\    {
+ . $variable . '\\s*->\\s*' . $propietario . '\\s*(?:===?|!==?)\\s*' . $usuario . '/i';
+            $propiedadArray = '/\\    {
         if (!preg_match('/(?:->|::)?(?:authorize|can)\s*\(\s*[^,]+,\s*\$([A-Za-z_]\w*)/i', $texto, $m)) {
             return false;
         }
@@ -524,14 +524,14 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         return false;
     }
 }
- . $variable . '\s*\[\s*[\'"]' . $propietario . '[\'"]\s*\]\s*(?:===?|!==?)\s*' . $usuario . '/i', $texto)) {
+ . $variable . '\\s*\\[\\s*[\\'\\"]' . $propietario . '[\\'\\"]\\s*\\]\\s*(?:===?|!==?)\\s*' . $usuario . '/i';
+            if (preg_match($propiedadObjeto, $texto) || preg_match($propiedadArray, $texto)) {
                 return true;
             }
         }
 
         return false;
     }
-
     private function policyAutorizaRegistro(string $texto): bool
     {
         if (!preg_match('/(?:->|::)?(?:authorize|can)\s*\(\s*[^,]+,\s*\$([A-Za-z_]\w*)/i', $texto, $m)) {
