@@ -17,12 +17,14 @@ require __DIR__ . '/FlujoTaintTest.php';
 require __DIR__ . '/regresion_taint_operadores.php';
 require __DIR__ . '/InfraestructuraTest.php';
 
-function analizar(string $ruta, bool $incluirReglasEspecificas = false): array
+function analizar(string $ruta, bool $incluirReglasEspecificas = false, bool $incluirTests = false, array $excluir = []): array
 {
     $tmp = tempnam(sys_get_temp_dir(), 'scaner');
     $app = new ScanerPhp\Aplicacion();
     $argumentos = ['scaner', 'analizar', $ruta, '--formato=json', '--sin-red', '--sin-baseline', "--salida={$tmp}"];
     if ($incluirReglasEspecificas) $argumentos[] = '--incluir-reglas-especificas';
+    if ($incluirTests) $argumentos[] = '--incluir-tests';
+    foreach ($excluir as $directorio) $argumentos[] = '--excluir=' . $directorio;
     $app->ejecutar($argumentos);
     $datos = json_decode((string) file_get_contents($tmp), true);
     unlink($tmp);
@@ -75,6 +77,35 @@ rmdir($proyectoWrappersSsrf);
 $hallazgosPhpSinLdap = analizar(__DIR__ . '/fixtures/php-sin-ldap');
 $hallazgosIdentidadSinLdap = array_filter($hallazgosPhpSinLdap, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD');
 comprobar($hallazgosIdentidadSinLdap === [], 'un proyecto PHP sin LDAP ni framework no debe recibir alertas de LDAP o sesión específicas de frameworks');
+
+$proyectoAlcanceLdap = sys_get_temp_dir() . '/scaner-ldap-scope-' . bin2hex(random_bytes(5));
+mkdir($proyectoAlcanceLdap . '/tests', 0700, true);
+mkdir($proyectoAlcanceLdap . '/app/Services', 0700, true);
+$codigoLdapScope = <<<'PHP'
+<?php
+$filter = '(uid=' . $_GET['uid'] . ')';
+ldap_search($ldap, $base, $filter);
+PHP;
+file_put_contents($proyectoAlcanceLdap . '/tests/LdapTest.php', $codigoLdapScope);
+file_put_contents($proyectoAlcanceLdap . '/app/Services/LdapService.php', $codigoLdapScope);
+$hallazgosLdapSinTests = analizar($proyectoAlcanceLdap, false, false, ['app/Services']);
+$hallazgosLdapConTests = analizar($proyectoAlcanceLdap, false, true, ['app/Services']);
+comprobar(
+    !array_filter($hallazgosLdapSinTests, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD'),
+    'SEGURIDAD_IDENTIDAD debe respetar la exclusión predeterminada de tests'
+);
+comprobar(
+    array_filter($hallazgosLdapConTests, fn ($h) => $h['regla'] === 'SEGURIDAD_IDENTIDAD' && $h['fichero'] === 'tests/LdapTest.php') !== [],
+    'SEGURIDAD_IDENTIDAD debe analizar tests cuando se solicita --incluir-tests'
+);
+$eliminarAlcanceLdap = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($proyectoAlcanceLdap, FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::CHILD_FIRST
+);
+foreach ($eliminarAlcanceLdap as $elemento) {
+    $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname());
+}
+rmdir($proyectoAlcanceLdap);
 
 
 $proyectoFragmentos = ScanerPhp\Nucleo\Proyecto::detectar(dirname(__DIR__));

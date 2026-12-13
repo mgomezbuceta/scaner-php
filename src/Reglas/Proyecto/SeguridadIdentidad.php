@@ -14,6 +14,13 @@ use ScanerPhp\Nucleo\TipoHallazgo;
  */
 final class SeguridadIdentidad extends ReglaProyectoBase
 {
+    /** @param list<string> $excluidosExtra */
+    public function __construct(
+        private readonly bool $incluirTests = false,
+        private readonly array $excluidosExtra = [],
+    ) {
+    }
+
     public function id(): string { return 'SEGURIDAD_IDENTIDAD'; }
     public function titulo(): string { return 'Autenticación LDAP y gestión de sesión'; }
 
@@ -36,7 +43,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
     {
         // LDAP puede implementarse en servicios, repositorios, controladores o helpers.
         // Limitar la búsqueda a tres nombres conocidos produce falsos negativos.
-        $explorador = new \ScanerPhp\Nucleo\ExploradorArchivos($this->proyecto->ruta, true);
+        $explorador = new \ScanerPhp\Nucleo\ExploradorArchivos($this->proyecto->ruta, $this->incluirTests, $this->excluidosExtra);
         foreach ($explorador->ficheros() as $fichero) {
             $contenido = $this->proyecto->leer($fichero);
             if ($contenido === null || !preg_match('/\bldap_(?:search|connect|bind)\s*\(/i', $contenido)) {

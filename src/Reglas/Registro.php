@@ -29,14 +29,14 @@ final class Registro
     }
 
     /** @return list<ReglaProyecto> */
-    public static function reglasProyecto(bool $conRed): array
+    public static function reglasProyecto(bool $conRed, bool $incluirTests = false, array $excluidos = []): array
     {
         return [
             new Proyecto\ConfiguracionLaravel(),
             new Proyecto\ConfiguracionCake(),
             new Proyecto\ControlAccesoCake(),
             new Proyecto\ControlAccesoLaravel(),
-            new Proyecto\SeguridadIdentidad(),
+            new Proyecto\SeguridadIdentidad($incluirTests, $excluidos),
             new Proyecto\ExposicionPublica(),
             new Proyecto\XssBlade(),
             new Proyecto\Dependencias($conRed),
