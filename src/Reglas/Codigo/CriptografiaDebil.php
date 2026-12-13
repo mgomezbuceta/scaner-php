@@ -32,9 +32,9 @@ final class CriptografiaDebil extends ReglaBase
         // md5($password) / hash('md5', $password)
         $algoritmo = $funcion;
         $dato = $this->arg($nodo, 0);
-        if ($funcion === 'hash' && ($a = $this->arg($nodo, 0)) instanceof Node\Scalar\String_) {
+        if ($funcion === 'hash' && ($a = $this->argPorNombre($nodo, 'algo', 0)) instanceof Node\Scalar\String_) {
             $algoritmo = strtolower($a->value);
-            $dato = $this->arg($nodo, 1);
+            $dato = $this->argPorNombre($nodo, 'data', 1);
         }
         if (in_array($algoritmo, self::HASH_DEBIL, true) && $dato !== null && preg_match('/pass|contrase|clave|pwd/i', $this->nombreDe($dato))) {
             $ctx->reportar($this, Severidad::ALTA, $nodo,
@@ -54,7 +54,7 @@ final class CriptografiaDebil extends ReglaBase
 
         // Cifrados débiles en openssl_encrypt / mcrypt
         if (in_array($funcion, ['openssl_encrypt', 'openssl_decrypt'], true)
-            && ($cifrado = $this->arg($nodo, 1)) instanceof Node\Scalar\String_
+            && ($cifrado = $this->argPorNombre($nodo, 'cipher_algo', 1)) instanceof Node\Scalar\String_
             && preg_match('/ecb|^des|rc4|rc2|^bf/i', $cifrado->value)) {
             $ctx->reportar($this, Severidad::MEDIA, $nodo,
                 "Cifrado débil '{$cifrado->value}'.",

@@ -993,3 +993,71 @@ function comprobarDepuracionRetorno(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarArgumentosNombradosCriptografia(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-crypto-named-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\CriptografiaDebil();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php hash("md5", $password);' => true,
+            '<?php hash(algo: "md5", data: $password);' => true,
+            '<?php hash(data: $password, algo: "sha256");' => false,
+            '<?php openssl_encrypt($data, "des-cbc", $password, 0, $iv);' => true,
+            '<?php openssl_encrypt(cipher_algo: "des-cbc", data: $data, passphrase: $password, iv: $iv);' => true,
+            '<?php openssl_encrypt(data: $data, cipher_algo: "aes-256-gcm", passphrase: $password, iv: $iv);' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'crypto.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO criptografía con argumentos nombrados: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
+
+function comprobarArgumentosNombradosRedireccion(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-redirect-named-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\RedireccionAbierta();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php header("Location: " . $_GET["url"]);' => true,
+            '<?php header(replace: false, header: "Location: " . $_GET["url"]);' => true,
+            '<?php header(header: "X-Test: " . $_GET["value"]);' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'redirect.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO redirección con argumentos nombrados: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}

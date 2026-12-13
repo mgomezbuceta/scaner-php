@@ -29,7 +29,7 @@ final class RedireccionAbierta extends ReglaBase
         if ($this->funcion($nodo) === 'redirect') {
             $destino = $this->arg($nodo, 0);
         } elseif ($this->funcion($nodo) === 'header') {
-            $cabecera = $this->arg($nodo, 0);
+            $cabecera = $this->argPorNombre($nodo, 'header', 0);
             if ($cabecera !== null && preg_match('/^\s*location\s*:/i', $this->prefijoLiteral($cabecera))) {
                 $destino = $cabecera;
             }
