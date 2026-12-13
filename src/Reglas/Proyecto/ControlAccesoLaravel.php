@@ -140,7 +140,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             // Aceptar controles explícitos de propietario o policies/gates.
             $compruebaPropietario =
-                preg_match('/(?:user_id|owner_id|created_by|userId)\s*(?:===?|!==?)\s*(?:auth\(\)->user\(\)->id|auth\(\)->id\(\)|Auth::id\(\)|\$request->user\(\)->id)/i', $texto)
+                preg_match('/\$([A-Za-z_]\w*)\s*=\s*[^;]*(?:findOrFail|firstOrFail|find)\s*\([^;]*;[\s\S]*?\$\1\s*->\s*(?:user_id|owner_id|created_by|userId)\s*(?:===?|!==?)\s*(?:auth\(\)->user\(\)->id|auth\(\)->id\(\)|Auth::id\(\)|\$request->user\(\)->id)/i', $texto)
                 || preg_match('/(?:where|whereHas)\s*\([^;]*(?:user_id|owner_id|created_by)[^;]*(?:auth\(\)->id\(\)|Auth::id\(\)|request\(\)->user\(\)->id)/is', $texto)
                 || $this->policyAutorizaRegistro($texto)
                 || $this->rutaTieneMiddlewareCan($rutas, $coincidencia[0][0]);
@@ -434,7 +434,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $impresora = new Standard();
         foreach ((new NodeFinder())->findInstanceOf($metodo->stmts, If_::class) as $condicional) {
             $condicion = $impresora->prettyPrintExpr($condicional->cond);
-            if (preg_match('/role_id|Gate::|authorize\s*\(|auth\(\)->id\s*\(\)|Auth::id\s*\(/i', $condicion)) return true;
+            if (preg_match('/role_id|Gate::|authorize\s*\(/i', $condicion)
+                || preg_match('/(?:===?|!==?)\s*(?:auth\(\)->id\s*\(\)|Auth::id\s*\()|(?:auth\(\)->id\s*\(\)|Auth::id\s*\()\s*(?:===?|!==?)/i', $condicion)) return true;
         }
         return false;
     }
