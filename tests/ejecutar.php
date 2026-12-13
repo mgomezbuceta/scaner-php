@@ -17,11 +17,13 @@ require __DIR__ . '/FlujoTaintTest.php';
 require __DIR__ . '/regresion_taint_operadores.php';
 require __DIR__ . '/InfraestructuraTest.php';
 
-function analizar(string $ruta): array
+function analizar(string $ruta, bool $incluirReglasEspecificas = false): array
 {
     $tmp = tempnam(sys_get_temp_dir(), 'scaner');
     $app = new ScanerPhp\Aplicacion();
-    $app->ejecutar(['scaner', 'analizar', $ruta, '--formato=json', '--sin-red', '--sin-baseline', "--salida={$tmp}"]);
+    $argumentos = ['scaner', 'analizar', $ruta, '--formato=json', '--sin-red', '--sin-baseline', "--salida={$tmp}"];
+    if ($incluirReglasEspecificas) $argumentos[] = '--incluir-reglas-especificas';
+    $app->ejecutar($argumentos);
     $datos = json_decode((string) file_get_contents($tmp), true);
     unlink($tmp);
     return $datos['hallazgos'];
@@ -118,11 +120,11 @@ comprobar(
 
 
 /** @param list<array{0:string,1:string,2?:int}> $esperados  [regla, fichero, linea?] */
-function verificar(string $proyecto, array $esperados): void
+function verificar(string $proyecto, array $esperados, bool $incluirReglasEspecificas = false): void
 {
     $ruta = __DIR__ . "/fixtures/{$proyecto}";
     fwrite(STDOUT, "▸ {$proyecto}\n");
-    $hallazgos = analizar($ruta);
+    $hallazgos = analizar($ruta, $incluirReglasEspecificas);
     $porLinea = [];
     foreach ($hallazgos as $h) {
         $porLinea[$h['fichero'] . ':' . $h['linea']][] = $h['regla'];
@@ -236,8 +238,8 @@ verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/Admin/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
-]);
-$hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control');
+], true);
+$hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control', true);
 
 $accesoHeredadoProbable = array_filter($hallazgosControlCake, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_CAKE'
@@ -344,9 +346,9 @@ verificar('laravel-control', [
     ['CONTROL_ACCESO_LARAVEL', 'routes/web.php'],
     ['CONTROL_ACCESO_LARAVEL', 'app/Http/Controllers/Admin/UsersController.php'],
     ['CONTROL_ACCESO_LARAVEL', 'database/seeders/DatabaseSeeder.php'],
-]);
+], true);
 
-$hallazgosControlLaravel = analizar(__DIR__ . '/fixtures/laravel-control');
+$hallazgosControlLaravel = analizar(__DIR__ . '/fixtures/laravel-control', true);
 $ldapProbable = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
     && str_contains($h['descripcion'], 'lista fija de usuarios de prueba')
@@ -477,7 +479,7 @@ comprobar($sesionMismaRama === [], 'login y regeneración incondicional dentro d
 
 
 
-$identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control');
+$identidadCake = analizar(__DIR__ . '/fixtures/cakephp-control', true);
 $bypassCake = array_filter($identidadCake, fn ($h) =>
     $h['regla'] === 'SEGURIDAD_IDENTIDAD'
     && str_contains($h['descripcion'], 'LDAP_BYPASS_USERS')
@@ -506,7 +508,7 @@ comprobar($bypassCake !== [], 'CakePHP con LDAP_BYPASS_USERS y Auth::setUser deb
 comprobar($envCake !== [], 'CakePHP con config/.env sensible debe advertir de posible exposición');
 
 
-$hallazgosPinRutaRota = analizar(__DIR__ . '/fixtures/laravel-pin-route-missing');
+$hallazgosPinRutaRota = analizar(__DIR__ . '/fixtures/laravel-pin-route-missing', true);
 $avisosPinRutaRota = array_filter(
     $hallazgosPinRutaRota,
     fn ($h) => $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
