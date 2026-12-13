@@ -532,11 +532,13 @@ final class Clasificador
             $esFlags = $arg->name instanceof Node\Identifier
                 ? $arg->name->toLowerString() === 'flags'
                 : $indice === 1;
-            if ($esFlags && $this->contieneEntQuotes($arg->value)) {
-                return true;
+            if ($esFlags) {
+                return $this->contieneEntQuotes($arg->value);
             }
         }
-        return false;
+
+        // Desde PHP 8.1 el valor predeterminado es ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401.
+        return true;
     }
 
     private function contieneEntQuotes(Node $nodo): bool
