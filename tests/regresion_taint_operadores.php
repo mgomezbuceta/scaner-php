@@ -163,9 +163,11 @@ function comprobarXssEscapadores(): bool
             'h($_GET["q"])' => true,
             'e($_GET["q"])' => true,
             'csrf_token()' => false,
-            'htmlspecialchars($_GET["q"])' => true,
+            'htmlspecialchars($_GET["q"])' => false,
             'htmlspecialchars($_GET["q"], ENT_QUOTES)' => false,
-            'htmlentities($_GET["q"])' => true,
+            'htmlspecialchars($_GET["q"], ENT_COMPAT)' => true,
+            'htmlspecialchars($_GET["q"], ENT_NOQUOTES)' => true,
+            'htmlentities($_GET["q"])' => false,
             'htmlentities($_GET["q"], ENT_QUOTES | ENT_SUBSTITUTE)' => false,
             'htmlspecialchars(string: $_GET["q"], flags: ENT_QUOTES)' => false,
         ];
