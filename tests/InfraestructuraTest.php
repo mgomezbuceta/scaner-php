@@ -450,6 +450,7 @@ function comprobarSeguimientoPersistente(): array
                 ],
             ],
         ]));
+        $datosLegados = json_decode((string) file_get_contents($ficheroLegado), true);
         $seguimientoLegado = new ScanerPhp\Nucleo\Seguimiento($ficheroLegado, $proyectoId);
         $idNuevo = ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstA);
         $registrosLegados = $seguimientoLegado->sincronizar([$hallazgoAstA], 'alcance-a', false);
@@ -458,6 +459,19 @@ function comprobarSeguimientoPersistente(): array
             && !isset($registrosLegados[$idLegado])
             && ($registrosLegados[$idNuevo]['estado'] ?? null) === 'en_curso'
             && count($registrosLegados[$idNuevo]['historial'] ?? []) === 1;
+
+        $datosLegados['hallazgos'][$idLegado]['estado'] = 'corregido';
+        $datosLegados['hallazgos'][$idLegado]['historial'] = [
+            ['fecha' => date(DATE_ATOM), 'estado' => 'corregido', 'evento' => 'marcado como corregido'],
+        ];
+        $ficheroLegadoCorregido = $directorio . '/seguimiento-legado-corregido.json';
+        file_put_contents($ficheroLegadoCorregido, json_encode($datosLegados));
+        $seguimientoLegadoCorregido = new ScanerPhp\Nucleo\Seguimiento($ficheroLegadoCorregido, $proyectoId);
+        $registrosMigradosCorregidos = $seguimientoLegadoCorregido->sincronizar([$hallazgoAstA], 'alcance-a', false);
+        $resultados['reabre hallazgo corregido al migrar ID y detectarlo de nuevo'] =
+            ($registrosMigradosCorregidos[$idNuevo]['estado'] ?? null) === 'reabierto'
+            && count($registrosMigradosCorregidos[$idNuevo]['historial'] ?? []) === 2
+            && ($registrosMigradosCorregidos[$idNuevo]['historial'][1]['estado'] ?? null) === 'reabierto';
 
 
 
