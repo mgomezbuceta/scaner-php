@@ -287,6 +287,33 @@ function comprobarExploradorArchivos(): array
             $ficheros,
             true
         ) && str_contains($avisos, 'Análisis truncado');
+
+        $inaccesible = $raiz . '/zz_inaccesible';
+        mkdir($inaccesible, 0700);
+        file_put_contents($inaccesible . '/oculto.php', '<?php');
+        if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
+            chmod($inaccesible, 0000);
+            try {
+                if (!is_readable($inaccesible)) {
+                    $exploradorAcceso = new ExploradorArchivos($raiz, true);
+                    try {
+                        iterator_to_array($exploradorAcceso->ficheros(), false);
+                        $avisosAcceso = implode(' ', $exploradorAcceso->avisos());
+                        $resultados['directorio inaccesible produce análisis parcial advertido'] =
+                            str_contains($avisosAcceso, 'directorios inaccesibles');
+                    } catch (UnexpectedValueException) {
+                        $resultados['directorio inaccesible produce análisis parcial advertido'] = false;
+                    }
+                } else {
+                    $resultados['directorio inaccesible produce análisis parcial advertido'] = true;
+                }
+            } finally {
+                chmod($inaccesible, 0700);
+            }
+        } else {
+            // El usuario root puede atravesar directorios con modo 000: el caso no es comprobable aquí.
+            $resultados['directorio inaccesible produce análisis parcial advertido'] = true;
+        }
     } finally {
         foreach ([$raiz, $externo] as $directorio) {
             if (is_dir($directorio)) {
