@@ -328,12 +328,12 @@ function comprobarExposicionPublicaTruncada(): bool
 
         $proyecto = new Proyecto($directorio, TipoFramework::LARAVEL, null);
         $regla = new ScanerPhp\Reglas\Proyecto\ExposicionPublica();
-        foreach ($regla->analizar($proyecto) as $hallazgo) {
-            if ($hallazgo->regla === 'EXPOSICION_PUBLICA' && str_contains($hallazgo->descripcion, 'truncado')) {
-                return true;
-            }
-        }
-        return false;
+        $hallazgos = $regla->analizar($proyecto);
+        $hayHallazgoTruncado = (bool) array_filter(
+            $hallazgos,
+            fn ($hallazgo) => $hallazgo->regla === 'EXPOSICION_PUBLICA' && str_contains($hallazgo->descripcion, 'truncado')
+        );
+        return $hayHallazgoTruncado && $regla->avisos !== [];
     } finally {
         if (is_dir($directorio . '/public')) {
             $iterador = new RecursiveIteratorIterator(
@@ -580,10 +580,12 @@ function comprobarEnlacesDirectorioPublico(): bool
         if (!@symlink($externo, $raiz . '/public/recursos')) return false;
         $proyecto = new Proyecto($raiz, TipoFramework::LARAVEL, null);
         $regla = new ScanerPhp\Reglas\Proyecto\ExposicionPublica();
-        foreach ($regla->analizar($proyecto) as $hallazgo) {
-            if (str_contains($hallazgo->descripcion, 'enlaces simbólicos')) return true;
-        }
-        return false;
+        $hallazgos = $regla->analizar($proyecto);
+        $hayAvisoSymlink = (bool) array_filter(
+            $hallazgos,
+            fn ($hallazgo) => str_contains($hallazgo->descripcion, 'enlaces simbólicos')
+        );
+        return $hayAvisoSymlink && $regla->avisos !== [];
     } finally {
         @unlink($raiz . '/public/recursos');
         @unlink($externo . '/credenciales.env');
