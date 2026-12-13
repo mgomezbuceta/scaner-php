@@ -848,3 +848,36 @@ function comprobarCallbacksDinamicos(): bool
         @rmdir($directorio);
     }
 }
+
+
+function comprobarAssertPhp8(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-assert-php8-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\EjecucionCodigo();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php assert($_GET["condition"]);' => false,
+            '<?php assert($_GET["condition"], $_GET["message"]);' => false,
+            '<?php eval($_GET["code"]);' => true,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'assert.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO assert PHP 8: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
