@@ -239,6 +239,11 @@ verificar('cakephp-control', [
     ['CONTROL_ACCESO_CAKE', 'src/Controller/ActividadController.php'],
     ['CONTROL_ACCESO_CAKE', 'src/Controller/WebController.php'],
 ], true);
+$hallazgosControlCakeDefault = analizar(__DIR__ . '/fixtures/cakephp-control');
+comprobar(
+    !array_filter($hallazgosControlCakeDefault, fn ($h) => in_array($h['regla'], ['CONTROL_ACCESO_CAKE', 'CONTROL_ACCESO_LARAVEL'], true)),
+    'las heurísticas específicas de aplicación no se ejecutan por defecto'
+);
 $hallazgosControlCake = analizar(__DIR__ . '/fixtures/cakephp-control', true);
 
 $accesoHeredadoProbable = array_filter($hallazgosControlCake, fn ($h) =>
