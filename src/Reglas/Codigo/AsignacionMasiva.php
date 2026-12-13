@@ -312,9 +312,22 @@ final class AsignacionMasiva extends ReglaBase
             if ($item->value->items === []) {
                 return false;
             }
+            $camposSensibles = [
+                'admin', 'is_admin', 'role', 'role_id', 'roles',
+                'permission', 'permissions', 'owner_id', 'user_id',
+                'tenant_id', 'account_id', 'status', 'active',
+                'is_active', 'verified', 'email_verified_at',
+                'approved', 'published', 'balance', 'credits',
+                'price', 'amount',
+            ];
             foreach ($item->value->items as $campo) {
-                if (!$campo instanceof Node\ArrayItem || $campo->unpack
-                    || !$campo->value instanceof Node\Scalar\String_ || $campo->value->value === '*') {
+                if (!$campo instanceof Node\\ArrayItem || $campo->unpack
+                    || !$campo->value instanceof Node\\Scalar\\String_ || $campo->value->value === '*') {
+                    return false;
+                }
+                // "fields" limita las claves procesadas, pero no vuelve inocuo
+                // un campo sensible que la entidad permita asignar.
+                if (in_array(strtolower($campo->value->value), $camposSensibles, true)) {
                     return false;
                 }
             }
