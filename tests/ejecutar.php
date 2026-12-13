@@ -666,6 +666,7 @@ comprobar(comprobarSsrfCurlSetoptArray(), 'cURL detecta URLs contaminadas en cur
 comprobar(comprobarSsrfClientesTipados(), 'SSRF reconoce clientes HTTP por su clase y evita heurísticas por nombre de variable');
 comprobar(comprobarSsrfTiposLocales(), 'SSRF resuelve clientes Guzzle en variables locales y propiedades tipadas');
 comprobar(comprobarEjecucionProcesosArgv(), 'la ejecución con argv distingue argumentos tainted de ejecutables controlados');
+comprobar(comprobarCallbacksDinamicos(), 'la ejecución de callbacks dinámicos cubre los sinks nativos más comunes');
 comprobar(comprobarMassAssignmentLaravel(), 'Laravel distingue fillable/guarded estáticos, defaults y forceFill');
 foreach (comprobarExploradorArchivos() as $nombre => $correcta) {
     comprobar($correcta, "explorador: {$nombre}");
