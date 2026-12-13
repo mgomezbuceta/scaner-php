@@ -12,29 +12,29 @@ use ScanerPhp\Reglas\ReglaBase;
 
 final class EjecucionCodigo extends ReglaBase
 {
-    /** Nombre de función => índice del argumento callable. */
+    /** Nombre de función => [índice, nombre] del argumento callable. */
     private const CALLBACKS = [
-        'call_user_func' => 0,
-        'call_user_func_array' => 0,
-        'forward_static_call' => 0,
-        'forward_static_call_array' => 0,
-        'array_map' => 0,
-        'array_filter' => 1,
-        'usort' => 1,
-        'uasort' => 1,
-        'uksort' => 1,
-        'array_walk' => 1,
-        'array_walk_recursive' => 1,
-        'array_reduce' => 1,
-        'preg_replace_callback' => 1,
-        'preg_replace_callback_array' => 0,
-        'register_shutdown_function' => 0,
-        'set_error_handler' => 0,
-        'set_exception_handler' => 0,
-        'spl_autoload_register' => 0,
-        'register_tick_function' => 0,
-        'iterator_apply' => 1,
-        'ob_start' => 0,
+        'call_user_func' => [0, 'callback'],
+        'call_user_func_array' => [0, 'callback'],
+        'forward_static_call' => [0, 'callback'],
+        'forward_static_call_array' => [0, 'callback'],
+        'array_map' => [0, 'callback'],
+        'array_filter' => [1, 'callback'],
+        'usort' => [1, 'callback'],
+        'uasort' => [1, 'callback'],
+        'uksort' => [1, 'callback'],
+        'array_walk' => [1, 'callback'],
+        'array_walk_recursive' => [1, 'callback'],
+        'array_reduce' => [1, 'callback'],
+        'preg_replace_callback' => [1, 'callback'],
+        'preg_replace_callback_array' => [0, 'pattern'],
+        'register_shutdown_function' => [0, 'callback'],
+        'set_error_handler' => [0, 'callback'],
+        'set_exception_handler' => [0, 'callback'],
+        'spl_autoload_register' => [0, 'callback'],
+        'register_tick_function' => [0, 'callback'],
+        'iterator_apply' => [1, 'callback'],
+        'ob_start' => [0, 'callback'],
     ];
 
     public function id(): string
@@ -68,8 +68,8 @@ final class EjecucionCodigo extends ReglaBase
             return;
         }
         if ($funcion !== null && array_key_exists($funcion, self::CALLBACKS)) {
-            $indice = self::CALLBACKS[$funcion];
-            if ($ctx->nivel($this->arg($nodo, $indice)) === Nivel::CONTAMINADO) {
+            [$indice, $nombre] = self::CALLBACKS[$funcion];
+            if ($ctx->nivel($this->argPorNombre($nodo, $nombre, $indice)) === Nivel::CONTAMINADO) {
                 $ctx->reportar($this, Severidad::CRITICA, $nodo,
                     "{$funcion}() invoca una función cuyo nombre controla el usuario.",
                     'Usa una lista blanca (match/array) de funciones permitidas.');
