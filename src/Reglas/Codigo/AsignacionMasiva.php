@@ -17,7 +17,13 @@ final class AsignacionMasiva extends ReglaBase
 {
     private const METODOS_LARAVEL = ['create', 'fill', 'update', 'firstorcreate', 'firstornew', 'updateorcreate', 'make', 'newinstance'];
     private const METODOS_LARAVEL_FORZADOS = ['forcefill', 'forcecreate', 'forcecreatequietly'];
-    private const METODOS_CAKE = ['newentity' => [0, 1], 'newentities' => [0, 1], 'patchentity' => [1, 2], 'patchentities' => [1, 2]];
+    /** Método => [índice datos, índice opciones, nombre datos, nombre opciones]. */
+    private const METODOS_CAKE = [
+        'newentity' => [0, 1, 'data', 'options'],
+        'newentities' => [0, 1, 'data', 'options'],
+        'patchentity' => [1, 2, 'data', 'options'],
+        'patchentities' => [1, 2, 'data', 'options'],
+    ];
 
     public function id(): string
     {
@@ -113,12 +119,12 @@ final class AsignacionMasiva extends ReglaBase
         }
 
         if ($ctx->proyecto->esCake() && isset(self::METODOS_CAKE[$metodo])) {
-            [$iDatos, $iOpciones] = self::METODOS_CAKE[$metodo];
-            $datos = $this->arg($nodo, $iDatos);
+            [$iDatos, $iOpciones, $nombreDatos, $nombreOpciones] = self::METODOS_CAKE[$metodo];
+            $datos = $this->argPorNombre($nodo, $nombreDatos, $iDatos);
             if ($datos === null || !$this->esPeticionCompleta($ctx, $datos)) {
                 return;
             }
-            $opciones = $this->arg($nodo, $iOpciones);
+            $opciones = $this->argPorNombre($nodo, $nombreOpciones, $iOpciones);
             if ($opciones instanceof Expr\Array_ && $this->tieneListaCamposFija($opciones)) {
                 return;
             }
@@ -264,13 +270,13 @@ final class AsignacionMasiva extends ReglaBase
 
     private function revisarSetCake(Expr\MethodCall|Expr\NullsafeMethodCall $nodo, Contexto $ctx): void
     {
-        $datos = $this->arg($nodo, 0);
+        $datos = $this->argPorNombre($nodo, 'field', 0);
         if ($datos === null) {
             return;
         }
-        $opciones = $this->arg($nodo, 1);
+        $opciones = $this->argPorNombre($nodo, 'options', 2);
         if (!$this->tieneGuardFalse($opciones)) {
-            $opciones = $this->arg($nodo, 2);
+            $opciones = $this->argPorNombre($nodo, 'options', 1);
         }
         if (!$this->tieneGuardFalse($opciones)) {
             return;
