@@ -41,6 +41,22 @@ abstract class ReglaBase implements ReglaCodigo
         return $arg?->value;
     }
 
+    /**
+     * Obtiene un argumento por nombre PHP 8 o, si no está nombrado, por posición.
+     */
+    protected function argPorNombre(Node $llamada, string $nombre, int $indice): ?Expr
+    {
+        if (!$llamada instanceof Expr\CallLike || $llamada->isFirstClassCallable()) {
+            return null;
+        }
+        foreach ($llamada->getArgs() as $arg) {
+            if ($arg->name instanceof Node\Identifier && $arg->name->toLowerString() === strtolower($nombre)) {
+                return $arg->value;
+            }
+        }
+        return $this->arg($llamada, $indice);
+    }
+
     /** @return list<Expr> */
     protected function args(Node $llamada): array
     {
