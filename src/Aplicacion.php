@@ -92,7 +92,7 @@ final class Aplicacion
 
         // 2. Reglas de proyecto
         $conRed = isset($opciones['con-red']) && !isset($opciones['sin-red']);
-        $reglasProyecto = Registro::reglasProyecto($conRed);
+        $reglasProyecto = Registro::reglasProyecto($conRed, isset($opciones['incluir-tests']), $this->lista($opciones['excluir'] ?? null));
         foreach ($reglasProyecto as $regla) {
             if (!$activa($regla->id())) {
                 continue;
