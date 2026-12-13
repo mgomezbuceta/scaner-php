@@ -598,6 +598,10 @@ function comprobarEjecucionProcesosArgv(): bool
             '<?php proc_open($_GET["cmd"], [], $pipes);' => true,
             '<?php exec("grep " . escapeshellcmd($_GET["pattern"]));' => true,
             '<?php exec("grep " . escapeshellarg($_GET["pattern"]));' => false,
+            '<?php exec(escapeshellarg($_GET["cmd"]));' => true,
+            '<?php exec(" " . escapeshellarg($_GET["cmd"]));' => true,
+            '<?php exec("/usr/bin/" . escapeshellarg($_GET["cmd"]));' => true,
+            '<?php exec("grep " . escapeshellarg($_GET["pattern"]) . " --color");' => false,
             '<?php exec(escapeshellcmd($_GET["cmd"]));' => true,
         ];
 
