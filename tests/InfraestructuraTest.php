@@ -398,6 +398,38 @@ function comprobarSeguimientoPersistente(): array
         $resultados['riesgo aceptado no se reabre automáticamente'] = ($recargado->registros()[$id]['estado'] ?? null) === 'aceptado';
         $resultados['historial conservado'] = count($recargado->registros()[$id]['historial'] ?? []) >= 6;
 
+        $ahoraHistorial = date(DATE_ATOM);
+        $datosHistorialLargo = [
+            'schema' => 1,
+            'proyecto_id' => $proyectoId,
+            'alcance' => 'alcance-limite',
+            'alcance_completo' => 'alcance-limite',
+            'ultima_auditoria' => $ahoraHistorial,
+            'auditoria_completa' => true,
+            'hallazgos' => [
+                $id => [
+                    'id' => $id,
+                    'estado' => 'en_curso',
+                    'creado' => $ahoraHistorial,
+                    'actualizado' => $ahoraHistorial,
+                    'responsable' => null,
+                    'hallazgo' => $hallazgo->aArray(),
+                    'historial' => array_fill(0, 1000, [
+                        'fecha' => $ahoraHistorial,
+                        'estado' => 'en_curso',
+                        'evento' => 'evento anterior',
+                    ]),
+                ],
+            ],
+        ];
+        $ficheroHistorialLargo = $directorio . '/seguimiento-historial-largo.json';
+        file_put_contents($ficheroHistorialLargo, json_encode($datosHistorialLargo));
+        $seguimientoHistorialLargo = new ScanerPhp\Nucleo\Seguimiento($ficheroHistorialLargo, $proyectoId);
+        $registrosHistorialLargo = $seguimientoHistorialLargo->sincronizar([], 'alcance-limite', true);
+        $resultados['limita historial también al marcar corregido automáticamente'] =
+            count($registrosHistorialLargo[$id]['historial'] ?? []) === 1000
+            && ($registrosHistorialLargo[$id]['historial'][999]['estado'] ?? null) === 'corregido';
+
         $hallazgoMovido = new Hallazgo(
             'SECRETO_EN_CODIGO', 'Secreto en código', Severidad::ALTA, 'src/Config.php', 99,
             'Se ha detectado una credencial codificada.', 'Retira la credencial y rótala.',
@@ -450,6 +482,7 @@ function comprobarSeguimientoPersistente(): array
                 ],
             ],
         ]));
+        $datosLegados = json_decode((string) file_get_contents($ficheroLegado), true);
         $seguimientoLegado = new ScanerPhp\Nucleo\Seguimiento($ficheroLegado, $proyectoId);
         $idNuevo = ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoAstA);
         $registrosLegados = $seguimientoLegado->sincronizar([$hallazgoAstA], 'alcance-a', false);
@@ -458,6 +491,19 @@ function comprobarSeguimientoPersistente(): array
             && !isset($registrosLegados[$idLegado])
             && ($registrosLegados[$idNuevo]['estado'] ?? null) === 'en_curso'
             && count($registrosLegados[$idNuevo]['historial'] ?? []) === 1;
+
+        $datosLegados['hallazgos'][$idLegado]['estado'] = 'corregido';
+        $datosLegados['hallazgos'][$idLegado]['historial'] = [
+            ['fecha' => date(DATE_ATOM), 'estado' => 'corregido', 'evento' => 'marcado como corregido'],
+        ];
+        $ficheroLegadoCorregido = $directorio . '/seguimiento-legado-corregido.json';
+        file_put_contents($ficheroLegadoCorregido, json_encode($datosLegados));
+        $seguimientoLegadoCorregido = new ScanerPhp\Nucleo\Seguimiento($ficheroLegadoCorregido, $proyectoId);
+        $registrosMigradosCorregidos = $seguimientoLegadoCorregido->sincronizar([$hallazgoAstA], 'alcance-a', false);
+        $resultados['reabre hallazgo corregido al migrar ID y detectarlo de nuevo'] =
+            ($registrosMigradosCorregidos[$idNuevo]['estado'] ?? null) === 'reabierto'
+            && count($registrosMigradosCorregidos[$idNuevo]['historial'] ?? []) === 2
+            && ($registrosMigradosCorregidos[$idNuevo]['historial'][1]['estado'] ?? null) === 'reabierto';
 
 
 

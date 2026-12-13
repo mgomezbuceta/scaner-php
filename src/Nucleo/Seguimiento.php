@@ -77,6 +77,23 @@ final class Seguimiento
                         $registroAnterior['id'] = $id;
                         $registroAnterior['hallazgo'] = $h->aArray();
                         $registroAnterior['actualizado'] = $ahora;
+                        if ($registroAnterior['estado'] === 'corregido') {
+                            $registroAnterior['estado'] = 'reabierto';
+                            $registroAnterior['historial'][] = [
+                                'fecha' => $ahora,
+                                'estado' => 'reabierto',
+                                'evento' => 'detectado de nuevo durante la migración del identificador',
+                            ];
+                        } elseif ($registroAnterior['estado'] === 'aceptado') {
+                            $registroAnterior['historial'][] = [
+                                'fecha' => $ahora,
+                                'estado' => 'aceptado',
+                                'evento' => 'riesgo aceptado detectado de nuevo durante la migración del identificador',
+                            ];
+                        }
+                        if (count($registroAnterior['historial']) > 1000) {
+                            $registroAnterior['historial'] = array_slice($registroAnterior['historial'], -1000);
+                        }
                         $this->datos['hallazgos'][$id] = $registroAnterior;
                         continue;
                     }
@@ -113,6 +130,9 @@ final class Seguimiento
                         $registro['estado'] = 'corregido';
                         $registro['actualizado'] = $ahora;
                         $registro['historial'][] = ['fecha' => $ahora, 'estado' => 'corregido', 'evento' => 'ausente en auditoría completa'];
+                        if (count($registro['historial']) > 1000) {
+                            $registro['historial'] = array_slice($registro['historial'], -1000);
+                        }
                     }
                 }
                 unset($registro);
