@@ -808,3 +808,43 @@ PHP;
         @rmdir($directorio);
     }
 }
+
+
+function comprobarCallbacksDinamicos(): bool
+{
+    $directorio = sys_get_temp_dir() . '/scaner-callbacks-' . bin2hex(random_bytes(6));
+    if (!mkdir($directorio, 0700, true)) {
+        return false;
+    }
+
+    try {
+        $proyecto = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::DESCONOCIDO, null);
+        $regla = new ScanerPhp\Reglas\Codigo\EjecucionCodigo();
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $casos = [
+            '<?php array_reduce($values, $_GET["callback"]);' => true,
+            '<?php array_walk_recursive($values, $_GET["callback"]);' => true,
+            '<?php preg_replace_callback("/x/", $_GET["callback"], $input);' => true,
+            '<?php register_shutdown_function($_GET["callback"]);' => true,
+            '<?php set_error_handler($_GET["callback"]);' => true,
+            '<?php spl_autoload_register($_GET["callback"]);' => true,
+            '<?php iterator_apply($iterator, $_GET["callback"]);' => true,
+            '<?php ob_start($_GET["callback"]);' => true,
+            '<?php array_map("strtolower", $_GET["values"]);' => false,
+            '<?php array_reduce($values, fn ($a, $b) => $a + $b);' => false,
+        ];
+
+        foreach ($casos as $codigo => $esperado) {
+            $ast = $parser->parse($codigo);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyecto, 'callback.php', $codigo);
+            $regla->inspeccionar($ast[0]->expr, $contexto);
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO callback dinámico: {$codigo}\n");
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        @rmdir($directorio);
+    }
+}
