@@ -43,7 +43,7 @@ final class SeguridadIdentidad extends ReglaProyectoBase
     {
         // LDAP puede implementarse en servicios, repositorios, controladores o helpers.
         // Limitar la búsqueda a tres nombres conocidos produce falsos negativos.
-        $explorador = new \ScanerPhp\Nucleo\ExploradorArchivos($this->proyecto->ruta, true);
+        $explorador = new \ScanerPhp\Nucleo\ExploradorArchivos($this->proyecto->ruta, $this->incluirTests, $this->excluidosExtra);
         foreach ($explorador->ficheros() as $fichero) {
             $contenido = $this->proyecto->leer($fichero);
             if ($contenido === null || !preg_match('/\bldap_(?:search|connect|bind)\s*\(/i', $contenido)) {
