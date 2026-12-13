@@ -402,6 +402,9 @@ function comprobarAsignacionMasivaCake(): bool
         $regla = new ScanerPhp\Reglas\Codigo\AsignacionMasiva();
         $casos = [
             '["fields" => ["nombre", "email"]]' => false,
+            '["fields" => ["nombre", "email"], "associated" => ["Roles"]]' => true,
+            '["fields" => ["nombre", "email"], "associated" => ["Roles" => ["accessibleFields" => ["*" => true]]]]' => true,
+            '["fields" => ["nombre", "email"], "associated" => ["Roles" => ["onlyIds" => true]]]' => true,
             '["fields" => ["role_id"]]' => true,
             '["fields" => ["nombre", "owner_id"]]' => true,
             '["accessibleFields" => ["*" => true]]' => true,
