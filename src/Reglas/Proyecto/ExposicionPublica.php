@@ -12,6 +12,9 @@ final class ExposicionPublica extends ReglaProyectoBase
 {
     private const LIMITE_FICHEROS = 50000;
 
+    /** @var list<string> */
+    public array $avisos = [];
+
     /** patrón => [severidad, descripción] */
     private const PATRONES = [
         '/(^|\/)\.env(\..*)?$/' => [Severidad::CRITICA, 'Fichero de entorno con credenciales'],
@@ -37,6 +40,7 @@ final class ExposicionPublica extends ReglaProyectoBase
 
     protected function revisar(): void
     {
+        $this->avisos = [];
         $publico = match (true) {
             $this->proyecto->esLaravel() => 'public',
             $this->proyecto->esCake() => 'webroot',
@@ -48,46 +52,57 @@ final class ExposicionPublica extends ReglaProyectoBase
         $raiz = $this->proyecto->rutaAbsoluta($publico);
         $truncado = false;
         $enlaces = [];
-        $filtro = new \RecursiveCallbackFilterIterator(
-            new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS),
-            static function (\SplFileInfo $actual) use (&$truncado, &$enlaces, $raiz): bool {
-                if ($actual->isLink()) $enlaces[] = $actual->getPathname();
-                $relativa = substr($actual->getPathname(), strlen($raiz));
-                if (substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relativa), '/') > 32) {
-                    $truncado = true;
-                    return false;
-                }
-                return true;
-            }
-        );
-        $iterador = new \RecursiveIteratorIterator($filtro, \RecursiveIteratorIterator::SELF_FIRST);
         $vistos = 0;
         $gitReportado = false;
-        foreach ($iterador as $fichero) {
-            if (++$vistos > self::LIMITE_FICHEROS) {
-                $truncado = true;
-                break;
-            }
-            $relativa = $publico . '/' . ltrim(substr($fichero->getPathname(), strlen($raiz)), '/');
-            if (str_contains($relativa, '/.git/')) {
-                continue; // basta con reportar el directorio .git una vez
-            }
-            foreach (self::PATRONES as $patron => [$severidad, $descripcion]) {
-                if (preg_match($patron, $relativa)) {
-                    if (str_ends_with($relativa, '/.git')) {
-                        if ($gitReportado) {
-                            continue 2;
-                        }
-                        $gitReportado = true;
+        try {
+            $filtro = new \\RecursiveCallbackFilterIterator(
+                new \\RecursiveDirectoryIterator($raiz, \\FilesystemIterator::SKIP_DOTS),
+                function (\\SplFileInfo $actual) use (&$truncado, &$enlaces, $raiz): bool {
+                    if ($actual->isLink()) {
+                        $enlaces[] = $actual->getPathname();
                     }
-                    $this->reportar($severidad, $relativa, 0,
-                        "{$descripcion} dentro del directorio público ({$publico}/): se puede descargar por HTTP.",
-                        "Elimínalo de {$publico}/ o bloquea su acceso en el servidor web.", '');
-                    continue 2;
+                    $relativa = substr($actual->getPathname(), strlen($raiz));
+                    if (substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relativa), '/') > 32) {
+                        $truncado = true;
+                        return false;
+                    }
+                    return true;
+                }
+            );
+            $iterador = new \\RecursiveIteratorIterator($filtro, \\RecursiveIteratorIterator::SELF_FIRST);
+            foreach ($iterador as $fichero) {
+                if (++$vistos > self::LIMITE_FICHEROS) {
+                    $truncado = true;
+                    break;
+                }
+                $relativa = $publico . '/' . ltrim(substr($fichero->getPathname(), strlen($raiz)), '/');
+                if (str_contains($relativa, '/.git/')) {
+                    continue;
+                }
+                foreach (self::PATRONES as $patron => [$severidad, $descripcion]) {
+                    if (preg_match($patron, $relativa)) {
+                        if (str_ends_with($relativa, '/.git')) {
+                            if ($gitReportado) {
+                                continue 2;
+                            }
+                            $gitReportado = true;
+                        }
+                        $this->reportar($severidad, $relativa, 0,
+                            "{$descripcion} dentro del directorio público ({$publico}/): se puede descargar por HTTP.",
+                            "Elimínalo de {$publico}/ o bloquea su acceso en el servidor web.", '');
+                        continue 2;
+                    }
                 }
             }
+        } catch (\\UnexpectedValueException) {
+            $truncado = true;
+            $this->avisos[] = "No se pudo completar la revisión de {$publico}/ por un error de acceso al directorio.";
+            $this->reportar(Severidad::MEDIA, $publico, 0,
+                "No se pudo completar la revisión de {$publico}/ por un error de acceso; pueden quedar ficheros sensibles sin detectar.",
+                'Revisa los permisos de lectura del directorio público y vuelve a ejecutar el análisis.', '');
         }
         if ($enlaces !== []) {
+            $this->avisos[] = "La revisión de {$publico}/ ha omitido enlaces simbólicos; no se puede certificar la ausencia de ficheros sensibles en sus destinos.";
             $this->reportar(
                 Severidad::MEDIA,
                 $publico,
@@ -100,6 +115,7 @@ final class ExposicionPublica extends ReglaProyectoBase
             );
         }
         if ($truncado) {
+            $this->avisos[] = "La revisión de {$publico}/ quedó incompleta por alcanzar los límites de recorrido.";
             $this->reportar(Severidad::MEDIA, $publico, 0,
                 "La revisión de {$publico}/ se ha truncado por alcanzar el límite de 50.000 entradas o 32 niveles; pueden quedar ficheros sensibles sin detectar.",
                 'Reduce el número de ficheros y la profundidad del directorio público y vuelve a ejecutar el análisis.',
