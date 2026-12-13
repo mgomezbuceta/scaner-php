@@ -304,8 +304,16 @@ final class AsignacionMasiva extends ReglaBase
     private function tieneListaCamposFija(Expr\Array_ $opciones): bool
     {
         foreach ($opciones->items as $item) {
-            if (!$item instanceof Node\ArrayItem || !$item->key instanceof Node\Scalar\String_
-                || $item->key->value !== 'fields' || !$item->value instanceof Expr\Array_) {
+            if (!$item instanceof Node\ArrayItem || !$item->key instanceof Node\Scalar\String_) {
+                continue;
+            }
+
+            // La allowlist de la entidad principal no protege las asociaciones
+            // que CakePHP puede marshallar desde el mismo payload de petición.
+            if ($item->key->value === 'associated') {
+                return false;
+            }
+            if ($item->key->value !== 'fields' || !$item->value instanceof Expr\Array_) {
                 continue;
             }
 
