@@ -130,6 +130,9 @@ final class Seguimiento
                         $registro['estado'] = 'corregido';
                         $registro['actualizado'] = $ahora;
                         $registro['historial'][] = ['fecha' => $ahora, 'estado' => 'corregido', 'evento' => 'ausente en auditoría completa'];
+                        if (count($registro['historial']) > 1000) {
+                            $registro['historial'] = array_slice($registro['historial'], -1000);
+                        }
                     }
                 }
                 unset($registro);
