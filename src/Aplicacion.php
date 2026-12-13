@@ -130,7 +130,7 @@ final class Aplicacion
             Seguimiento::rutaPorDefecto($proyecto->ruta),
             hash('sha256', $proyecto->ruta)
         );
-        $registrosSeguimiento = $seguimiento->sincronizar($hallazgos, $alcance, $auditoriaCompleta);
+        $registrosSeguimiento = $seguimiento->sincronizar($hallazgos, $alcance, $auditoriaCompleta, isset($opciones['incluir-tests']));
 
         // 3. Baseline
         $baseline = new Baseline(is_string($opciones['baseline'] ?? null) ? $opciones['baseline'] : Baseline::rutaPorDefecto($proyecto->ruta));

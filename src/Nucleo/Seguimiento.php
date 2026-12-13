@@ -57,9 +57,9 @@ final class Seguimiento
     }
 
     /** @param list<Hallazgo> $hallazgos @return array<string,array<string,mixed>> */
-    public function sincronizar(array $hallazgos, string $alcance, bool $auditoriaCompleta): array
+    public function sincronizar(array $hallazgos, string $alcance, bool $auditoriaCompleta, bool $incluirTests = false): array
     {
-        return $this->bloqueado(function () use ($hallazgos, $alcance, $auditoriaCompleta): array {
+        return $this->bloqueado(function () use ($hallazgos, $alcance, $auditoriaCompleta, $incluirTests): array {
             $this->datos = $this->leer();
             $ahora = date(DATE_ATOM);
             $mismoAlcanceCompleto = ($this->datos['alcance_completo'] ?? null) === $alcance;
@@ -126,7 +126,11 @@ final class Seguimiento
 
             if ($auditoriaCompleta && $mismoAlcanceCompleto) {
                 foreach ($this->datos['hallazgos'] as $id => &$registro) {
-                    if (!isset($vistos[$id]) && !in_array($registro['estado'], ['corregido', 'aceptado'], true)) {
+                     $ficheroHallazgo = $registro['hallazgo']['fichero'] ?? '';
+                    $fueraDeAlcance = !$incluirTests && is_string($ficheroHallazgo)
+                        && ($ficheroHallazgo === 'tests' || str_starts_with($ficheroHallazgo, 'tests/'));
+                    if (!isset($vistos[$id]) && !$fueraDeAlcance
+                        && !in_array($registro['estado'], ['corregido', 'aceptado'], true)) {
                         $registro['estado'] = 'corregido';
                         $registro['actualizado'] = $ahora;
                         $registro['historial'][] = ['fecha' => $ahora, 'estado' => 'corregido', 'evento' => 'ausente en auditoría completa'];
