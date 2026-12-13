@@ -14,6 +14,13 @@ use ScanerPhp\Nucleo\TipoHallazgo;
  */
 final class SeguridadIdentidad extends ReglaProyectoBase
 {
+    /** @param list<string> $excluidosExtra */
+    public function __construct(
+        private readonly bool $incluirTests = false,
+        private readonly array $excluidosExtra = [],
+    ) {
+    }
+
     public function id(): string { return 'SEGURIDAD_IDENTIDAD'; }
     public function titulo(): string { return 'Autenticación LDAP y gestión de sesión'; }
 
