@@ -23,13 +23,15 @@ final class EjecucionComandos extends ReglaBase
         $comando = null;
         $donde = '';
         if (($funcion = $this->funcion($nodo)) !== null && in_array($funcion, self::FUNCIONES, true)) {
-            $comando = $this->arg($nodo, 0);
+            $comando = $funcion === 'pcntl_exec'
+                ? $this->argPorNombre($nodo, 'path', 0)
+                : $this->argPorNombre($nodo, 'command', 0);
             $donde = "{$funcion}()";
         } elseif ($nodo instanceof Expr\ShellExec) {
             $comando = new Node\Scalar\InterpolatedString($nodo->parts);
             $donde = 'operador de comillas invertidas (``)';
         } elseif ($this->claseEstatica($nodo) === 'process' && in_array($this->metodo($nodo), ['run', 'start', 'command', 'fromshellcommandline'], true)) {
-            $comando = $this->arg($nodo, 0);
+            $comando = $this->argPorNombre($nodo, 'command', 0);
             $donde = 'Process::' . $this->metodo($nodo) . '()';
         }
         if ($comando === null) { return; }
