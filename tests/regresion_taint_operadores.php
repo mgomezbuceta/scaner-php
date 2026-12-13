@@ -844,6 +844,10 @@ function comprobarCallbacksDinamicos(): bool
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $casos = [
             '<?php array_reduce($values, $_GET["callback"]);' => true,
+            '<?php array_reduce(callback: $_GET["callback"], array: $values);' => true,
+            '<?php array_filter(callback: $_GET["callback"], array: $values);' => true,
+            '<?php preg_replace_callback(callback: $_GET["callback"], pattern: "/x/", subject: $input);' => true,
+            '<?php register_shutdown_function(callback: $_GET["callback"]);' => true,
             '<?php array_walk_recursive($values, $_GET["callback"]);' => true,
             '<?php preg_replace_callback("/x/", $_GET["callback"], $input);' => true,
             '<?php register_shutdown_function($_GET["callback"]);' => true,
