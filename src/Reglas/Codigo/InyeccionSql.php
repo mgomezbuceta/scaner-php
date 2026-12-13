@@ -26,7 +26,7 @@ final class InyeccionSql extends ReglaBase
     ];
 
     /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
-    private const METODOS_CONEXION = ['execute', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
+    private const METODOS_CONEXION = ['execute', 'executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
 
     /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
