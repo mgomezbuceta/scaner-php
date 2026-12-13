@@ -55,9 +55,9 @@ final class ExposicionPublica extends ReglaProyectoBase
         $vistos = 0;
         $gitReportado = false;
         try {
-            $filtro = new \\RecursiveCallbackFilterIterator(
-                new \\RecursiveDirectoryIterator($raiz, \\FilesystemIterator::SKIP_DOTS),
-                function (\\SplFileInfo $actual) use (&$truncado, &$enlaces, $raiz): bool {
+            $filtro = new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS),
+                function (\SplFileInfo $actual) use (&$truncado, &$enlaces, $raiz): bool {
                     if ($actual->isLink()) {
                         $enlaces[] = $actual->getPathname();
                     }
@@ -69,7 +69,7 @@ final class ExposicionPublica extends ReglaProyectoBase
                     return true;
                 }
             );
-            $iterador = new \\RecursiveIteratorIterator($filtro, \\RecursiveIteratorIterator::SELF_FIRST);
+            $iterador = new \RecursiveIteratorIterator($filtro, \RecursiveIteratorIterator::SELF_FIRST);
             foreach ($iterador as $fichero) {
                 if (++$vistos > self::LIMITE_FICHEROS) {
                     $truncado = true;
@@ -94,7 +94,7 @@ final class ExposicionPublica extends ReglaProyectoBase
                     }
                 }
             }
-        } catch (\\UnexpectedValueException) {
+        } catch (\UnexpectedValueException) {
             $this->avisos[] = "No se pudo completar la revisión de {$publico}/ por un error de acceso al directorio.";
             $this->reportar(Severidad::MEDIA, $publico, 0,
                 "No se pudo completar la revisión de {$publico}/ por un error de acceso; pueden quedar ficheros sensibles sin detectar.",
