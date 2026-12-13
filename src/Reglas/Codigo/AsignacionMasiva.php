@@ -239,7 +239,13 @@ final class AsignacionMasiva extends ReglaBase
             $sinArgumentos = $expr->args === [];
             return ($metodo === 'all')
                 || ($metodo === 'except')
-                || ($sinArgumentos && in_array($metodo, ['input', 'post', 'json', 'getdata', 'getparsedbody', 'query', 'getquery'], true));
+                || ($sinArgumentos && in_array($metodo, ['input', 'post', 'json', 'getdata', 'getparsedbody', 'query', 'getquery', 'validated'], true));
+        }
+        if ($expr instanceof Expr\MethodCall && $expr->var instanceof Expr\MethodCall
+            && $this->metodo($expr->var) === 'safe'
+            && $ctx->clasificador->esObjetoRequest($expr->var->var)
+            && in_array($this->metodo($expr), ['all', 'only', 'except'], true)) {
+            return true;
         }
         if ($expr instanceof Expr\MethodCall && $this->metodo($expr) === 'all' && $expr->var instanceof Expr\MethodCall
             && $this->metodo($expr->var) === 'json' && $ctx->clasificador->esObjetoRequest($expr->var->var)) {

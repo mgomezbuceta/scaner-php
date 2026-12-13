@@ -174,6 +174,56 @@ verificar('laravel', [
     ['XSS_BLADE', 'resources/views/informe.blade.php', 3],
 ]);
 
+// Validar formato no equivale a autorizar atributos sensibles.
+$proyectoMassAssignmentValidado = sys_get_temp_dir() . '/scaner-mass-assignment-validated-' . bin2hex(random_bytes(5));
+mkdir($proyectoMassAssignmentValidado . '/app/Models', 0700, true);
+mkdir($proyectoMassAssignmentValidado . '/app/Http/Controllers', 0700, true);
+file_put_contents($proyectoMassAssignmentValidado . '/composer.lock', json_encode([
+    'packages' => [['name' => 'laravel/framework', 'version' => 'v12.0.0']],
+    'packages-dev' => [],
+]));
+file_put_contents($proyectoMassAssignmentValidado . '/app/Models/Account.php', <<<'PHP'
+<?php
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
+class Account extends Model
+{
+    protected $fillable = ['name', 'role', 'owner_id'];
+}
+PHP);
+file_put_contents($proyectoMassAssignmentValidado . '/app/Http/Controllers/AccountController.php', <<<'PHP'
+<?php
+namespace App\Http\Controllers;
+use App\Models\Account;
+class AccountController
+{
+    public function store($request)
+    {
+        Account::create($request->validated());
+        Account::create($request->safe()->all());
+        Account::create(request()->validated());
+    }
+}
+PHP);
+$hallazgosMassAssignmentValidado = analizar($proyectoMassAssignmentValidado);
+$massAssignmentValidado = array_values(array_filter(
+    $hallazgosMassAssignmentValidado,
+    fn ($h) => $h['regla'] === 'ASIGNACION_MASIVA'
+        && $h['fichero'] === 'app/Http/Controllers/AccountController.php'
+));
+comprobar(
+    count($massAssignmentValidado) >= 3,
+    'Laravel debe revisar validated(), safe()->all() y request()->validated() cuando el modelo permite atributos sensibles'
+);
+$eliminarMassAssignmentValidado = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($proyectoMassAssignmentValidado, FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::CHILD_FIRST
+);
+foreach ($eliminarMassAssignmentValidado as $elemento) {
+    $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname());
+}
+rmdir($proyectoMassAssignmentValidado);
+
 verificar('cakephp', [
     ['ASIGNACION_MASIVA', 'src/Model/Entity/User.php'],
     ['CONFIG_CAKEPHP', 'config/app.php', 3],
