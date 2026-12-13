@@ -3,7 +3,10 @@ class ActividadController
 {
     public function index($userId = null)
     {
-        return ActividadConsulta::where('user_id', $userId)->get();
+        if (auth()->id()) {
+            return ActividadConsulta::where('user_id', $userId)->get();
+        }
+        return [];
     }
     public function exportUserPdf($userId)
     {

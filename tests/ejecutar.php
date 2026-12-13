@@ -396,6 +396,11 @@ $idorCorreccion = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], "acción 'correct'")
     && ($h['certeza'] ?? null) === 'probable'
 );
+$autenticacionNoEsAutorizacion = array_filter($hallazgosControlLaravel, fn ($h) =>
+    $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
+    && str_contains($h['descripcion'], '/actividad/user/{userId}')
+);
+comprobar($autenticacionNoEsAutorizacion !== [], 'comprobar que existe un usuario autenticado no sustituye al control de propiedad o rol');
 $idorExportacion = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
     && $h['fichero'] === 'app/Http/Controllers/Admin/ActividadController.php'

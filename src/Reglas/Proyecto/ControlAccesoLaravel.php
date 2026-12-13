@@ -434,7 +434,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $impresora = new Standard();
         foreach ((new NodeFinder())->findInstanceOf($metodo->stmts, If_::class) as $condicional) {
             $condicion = $impresora->prettyPrintExpr($condicional->cond);
-            if (preg_match('/role_id|Gate::|authorize\s*\(|auth\(\)->id\s*\(\)|Auth::id\s*\(/i', $condicion)) return true;
+            if (preg_match('/role_id|Gate::|authorize\s*\(/i', $condicion)
+                || preg_match('/(?:===?|!==?)\s*(?:auth\(\)->id\s*\(\)|Auth::id\s*\()|(?:auth\(\)->id\s*\(\)|Auth::id\s*\()\s*(?:===?|!==?)/i', $condicion)) return true;
         }
         return false;
     }
