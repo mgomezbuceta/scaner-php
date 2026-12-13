@@ -32,12 +32,21 @@ final class DepuracionOlvidada extends ReglaBase
         if ($funcion === null || !in_array($funcion, self::FUNCIONES, true)) {
             return;
         }
-        // print_r($x, true) / var_export($x, true) devuelven la cadena: no imprimen.
-        if (in_array($funcion, ['print_r', 'var_export'], true) && $this->arg($nodo, 1) !== null) {
+        // Solo se considera seguro el modo de retorno cuando es inequívocamente verdadero.
+        if (in_array($funcion, ['print_r', 'var_export'], true) && $this->devuelveCadena($this->arg($nodo, 1))) {
             return;
         }
         $ctx->reportar($this, Severidad::BAJA, $nodo,
             "{$funcion}() puede exponer datos internos si llega a producción.",
             'Elimínalo o sustitúyelo por el logger (Log::debug / $this->log).');
+    }
+
+
+    private function devuelveCadena(?Node $opcion): bool
+    {
+        if ($opcion instanceof Node\Expr\ConstFetch) {
+            return strtolower($opcion->name->toString()) === 'true';
+        }
+        return $opcion instanceof Node\Scalar\LNumber && $opcion->value === 1;
     }
 }
