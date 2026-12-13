@@ -247,6 +247,10 @@ function comprobarDeserializacionAllowedClasses(): bool
             '<?php unserialize($_GET["data"], ["allowed_classes" => ["App\\\\Model"]]);' => true,
             '<?php unserialize($_GET["data"], $opciones);' => true,
             '<?php unserialize($_GET["data"], ["allowed_classes" => false]);' => false,
+            '<?php unserialize(options: ["allowed_classes" => true], data: $_GET["data"]);' => true,
+            '<?php unserialize(options: ["allowed_classes" => false], data: $_GET["data"]);' => false,
+            '<?php unserialize(data: $_GET["data"], options: ["allowed_classes" => false]);' => false,
+            '<?php unserialize(data: $_GET["data"], options: ["allowed_classes" => true]);' => true,
             '<?php unserialize("a:0:{}", ["allowed_classes" => false]);' => false,
         ];
 
