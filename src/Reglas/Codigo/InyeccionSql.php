@@ -66,7 +66,7 @@ final class InyeccionSql extends ReglaBase
 
         // DB::raw(), DB::select(), DB::statement()...
         if ($this->claseEstatica($nodo) === 'db' && in_array($this->metodo($nodo), self::ESTATICOS_DB, true)) {
-            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), 'DB::' . ($nodo->name instanceof Node\Identifier ? $nodo->name->toString() : '') . '()');
+            $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), 'DB::' . ($nodo->name instanceof Node\Identifier ? $nodo->name->toString() : '') . '()');
             return;
         }
 
@@ -79,7 +79,7 @@ final class InyeccionSql extends ReglaBase
                 'sqlite_query' => 0,
                 default => self::FUNCIONES[$funcion],
             };
-            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, $indiceSql), $funcion . '()');
+            $this->evaluarSql($ctx, $nodo, $this->argPorNombre($nodo, 'query', $indiceSql), $funcion . '()');
             return;
         }
 
@@ -89,14 +89,14 @@ final class InyeccionSql extends ReglaBase
         $metodo = $this->metodo($nodo) ?? '';
 
         if (in_array($metodo, self::METODOS_RAW, true)) {
-            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), "->{$this->nombreOriginal($nodo)}()");
+            $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), "->{$this->nombreOriginal($nodo)}()");
             return;
         }
 
         if ($metodo === 'select') {
             $esConexion = $this->esConexionSql($nodo->var, $ctx);
             if ($esConexion === true) {
-                $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), '->select() de conexión');
+                $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), '->select() de conexión');
                 return;
             }
             if ($esConexion === null && $ctx->nivel($this->arg($nodo, 0)) === Nivel::CONTAMINADO) {
@@ -112,7 +112,7 @@ final class InyeccionSql extends ReglaBase
         }
 
         if (in_array($metodo, self::METODOS_CONEXION, true)) {
-            $sql = $this->arg($nodo, 0);
+            $sql = $this->argumentoSql($nodo, 0);
             // $query->execute() / $tabla->query() sin argumentos o con arrays de parámetros no son SQL.
             $nivelSql = $sql === null ? Nivel::SEGURO : $ctx->nivel($sql);
             $pareceSql = $sql !== null && (
@@ -133,7 +133,7 @@ final class InyeccionSql extends ReglaBase
         }
 
         if ($ctx->proyecto->esCake() && $metodo === 'find') {
-            $opciones = $this->arg($nodo, 1);
+            $opciones = $this->argPorNombre($nodo, 'options', 1);
             if ($opciones instanceof Expr\Array_) {
                 foreach ($opciones->items as $item) {
                     if ($item?->key instanceof Node\Scalar\String_ && in_array($item->key->value, ['conditions', 'order', 'group', 'fields', 'having'], true)) {
@@ -156,6 +156,26 @@ final class InyeccionSql extends ReglaBase
                 );
             }
         }
+    }
+
+    private function argumentoSql(Node $nodo, int $indice): ?Expr
+    {
+        $funcion = $this->funcion($nodo);
+        $metodo = $this->metodo($nodo);
+
+        $nombre = match (true) {
+            $funcion !== null && isset(self::FUNCIONES[$funcion]) => 'query',
+            $this->claseEstatica($nodo) === 'db' => $metodo === 'raw' ? 'value' : 'query',
+            $metodo === 'executequery' || $metodo === 'executestatement', $metodo === 'rawquery' => 'sql',
+            $metodo === 'exec' => 'statement',
+            in_array($metodo, self::METODOS_RAW, true) => in_array($metodo, ['selectraw', 'fromraw', 'joinraw'], true) ? 'expression' : 'sql',
+            in_array($metodo, self::METODOS_CONEXION, true) => $metodo === 'execute' ? 'params' : 'query',
+            default => null,
+        };
+
+        return $nombre === null
+            ? $this->arg($nodo, $indice)
+            : $this->argPorNombre($nodo, $nombre, $indice);
     }
 
     /** Devuelve true para conexiones SQL, false para query builders y null si el tipo no se conoce. */
