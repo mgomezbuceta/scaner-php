@@ -402,8 +402,8 @@ function comprobarSeguimientoPersistente(): array
             'PRUEBA_TESTS', 'Hallazgo dentro de tests', Severidad::BAJA, 'tests/fixtures/Prueba.php', 5,
             'Hallazgo de prueba.', 'Revisar el fixture.'
         );
-        $idHallazgoTest = ScanerPhp\\Nucleo\\Seguimiento::idHallazgo($hallazgoTest);
-        $seguimientoAlcance = new ScanerPhp\\Nucleo\\Seguimiento($directorio . '/seguimiento-alcance.json', $proyectoId);
+        $idHallazgoTest = ScanerPhp\Nucleo\Seguimiento::idHallazgo($hallazgoTest);
+        $seguimientoAlcance = new ScanerPhp\Nucleo\Seguimiento($directorio . '/seguimiento-alcance.json', $proyectoId);
         $seguimientoAlcance->sincronizar([], 'alcance-completo', true, false);
         $seguimientoAlcance->sincronizar([$hallazgoTest], 'alcance-tests', false, true);
         $registrosSinTests = $seguimientoAlcance->sincronizar([], 'alcance-completo', true, false);
