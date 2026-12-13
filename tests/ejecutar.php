@@ -184,8 +184,8 @@ file_put_contents($proyectoMassAssignmentValidado . '/composer.lock', json_encod
 ]));
 file_put_contents($proyectoMassAssignmentValidado . '/app/Models/Account.php', <<<'PHP'
 <?php
-namespace App\\Models;
-use Illuminate\\Database\\Eloquent\\Model;
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
 class Account extends Model
 {
     protected $fillable = ['name', 'role', 'owner_id'];
@@ -193,8 +193,8 @@ class Account extends Model
 PHP);
 file_put_contents($proyectoMassAssignmentValidado . '/app/Http/Controllers/AccountController.php', <<<'PHP'
 <?php
-namespace App\\Http\\Controllers;
-use App\\Models\\Account;
+namespace App\Http\Controllers;
+use App\Models\Account;
 class AccountController
 {
     public function store($request)
@@ -222,10 +222,6 @@ $eliminarMassAssignmentValidado = new RecursiveIteratorIterator(
 foreach ($eliminarMassAssignmentValidado as $elemento) {
     $elemento->isDir() ? rmdir($elemento->getPathname()) : unlink($elemento->getPathname());
 }
-rmdir($proyectoMassAssignmentValidado . '/app/Models');
-rmdir($proyectoMassAssignmentValidado . '/app/Http/Controllers');
-rmdir($proyectoMassAssignmentValidado . '/app/Http');
-rmdir($proyectoMassAssignmentValidado . '/app');
 rmdir($proyectoMassAssignmentValidado);
 
 verificar('cakephp', [
