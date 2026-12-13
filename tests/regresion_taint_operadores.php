@@ -538,6 +538,11 @@ function comprobarSaneadoresRutaArchivo(): bool
             '<?php file_get_contents("/srv/uploads/" . pathinfo($_GET["file"], PATHINFO_DIRNAME));' => true,
             '<?php file_get_contents("/srv/uploads/file.txt");' => false,
             '<?php file_put_contents("/srv/uploads/" . $request->file("avatar")->getClientOriginalExtension(), $_POST["data"]);' => true,
+            '<?php file_put_contents(data: $_POST["data"], filename: $_GET["path"]);' => true,
+            '<?php file_put_contents(data: $_POST["data"], filename: "/srv/uploads/fixed.txt");' => false,
+            '<?php copy(to: "/tmp/dest", from: $_GET["source"]);' => true,
+            '<?php rename(to: "/tmp/dest", from: $_GET["source"]);' => true,
+            '<?php move_uploaded_file(to: $_GET["path"], from: $temporary);' => true,
         ];
 
         foreach ($casos as $codigo => $esperado) {
