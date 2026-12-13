@@ -33,7 +33,7 @@ final class DepuracionOlvidada extends ReglaBase
             return;
         }
         // Solo se considera seguro el modo de retorno cuando es inequívocamente verdadero.
-        if (in_array($funcion, ['print_r', 'var_export'], true) && $this->devuelveCadena($this->arg($nodo, 1))) {
+        if (in_array($funcion, ['print_r', 'var_export'], true) && $this->devuelveCadena($this->argPorNombre($nodo, 'return', 1))) {
             return;
         }
         $ctx->reportar($this, Severidad::BAJA, $nodo,
