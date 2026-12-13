@@ -45,10 +45,12 @@ final class Ssrf extends ReglaBase
         $urlSinEsquemaConfirmado = false;
         if ($funcion === 'get_headers') {
             // get_headers() siempre opera sobre una URL remota.
-            $url = $this->arg($nodo, 0);
+            $url = $this->argPorNombre($nodo, 'url', 0);
             $wrapperHttp = true;
         } elseif (in_array($funcion, ['file_get_contents', 'fopen', 'readfile', 'getimagesize', 'simplexml_load_file', 'file', 'copy'], true)) {
-            $candidato = $this->arg($nodo, 0);
+            $candidato = $funcion === 'copy'
+                ? $this->argPorNombre($nodo, 'from', 0)
+                : $this->argPorNombre($nodo, 'filename', 0);
             if ($candidato !== null && $this->prefijoUrlRemota($candidato)) {
                 $url = $candidato;
                 $wrapperHttp = true;
@@ -61,14 +63,14 @@ final class Ssrf extends ReglaBase
                 $urlSinEsquemaConfirmado = true;
             }
         } elseif ($funcion === 'curl_init') {
-            $url = $this->arg($nodo, 0);
+            $url = $this->argPorNombre($nodo, 'url', 0);
         } elseif ($funcion === 'curl_setopt') {
-            $opcion = $this->arg($nodo, 1);
+            $opcion = $this->argPorNombre($nodo, 'option', 1);
             if ($opcion instanceof Expr\ConstFetch && strcasecmp($opcion->name->toString(), 'CURLOPT_URL') === 0) {
-                $url = $this->arg($nodo, 2);
+                $url = $this->argPorNombre($nodo, 'value', 2);
             }
         } elseif ($funcion === 'curl_setopt_array') {
-            $opciones = $this->arg($nodo, 1);
+            $opciones = $this->argPorNombre($nodo, 'options', 1);
             if ($opciones instanceof Expr\Array_) {
                 foreach ($opciones->items as $item) {
                     if (!$item instanceof Node\ArrayItem) {
@@ -88,7 +90,7 @@ final class Ssrf extends ReglaBase
         } elseif ($this->metodo($nodo) === 'withoptions'
             && ($claseCliente = $this->claseClienteHttp($nodo, $ctx)) !== null
             && in_array(strtolower(ltrim($claseCliente, chr(92))), ['illuminate\support\facades\http', 'illuminate\http\client\pendingrequest'], true)) {
-            $opciones = $this->arg($nodo, 0);
+            $opciones = $this->argPorNombre($nodo, 'options', 0);
             if ($opciones instanceof Expr\Array_) {
                 foreach ($opciones->items as $item) {
                     if ($item instanceof Node\ArrayItem && $item->key instanceof Node\Scalar\String_
@@ -107,7 +109,8 @@ final class Ssrf extends ReglaBase
                 $url = null; // Guzzle send() recibe un RequestInterface, no una URL.
             } else {
                 $indice = in_array($metodo, ['request', 'send'], true) && $claseNormalizada !== 'cake\http\client' ? 1 : 0;
-                $url = $this->arg($nodo, $indice);
+                $nombreUrl = str_starts_with($claseNormalizada, 'guzzlehttp\\') ? 'uri' : 'url';
+                $url = $this->argPorNombre($nodo, $nombreUrl, $indice);
             }
         }
 
