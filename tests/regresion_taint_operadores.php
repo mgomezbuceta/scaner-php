@@ -208,10 +208,10 @@ function comprobarXssEscapadores(): bool
         $proyectoCake = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
         $proyectoLaravel = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
         foreach ([
-            [$proyectoCake, '<?php echo h($_GET["q"]);', false],
-            [$proyectoLaravel, '<?php echo e($_GET["q"]);', false],
-            [$proyectoCake, '<?php echo e($_GET["q"]);', true],
-            [$proyectoLaravel, '<?php echo h($_GET["q"]);', true],
+            [$proyectoCake, '<p><?php echo h($_GET["q"]); ?></p>', false],
+            [$proyectoLaravel, '<p><?php echo e($_GET["q"]); ?></p>', false],
+            [$proyectoCake, '<p><?php echo e($_GET["q"]); ?></p>', true],
+            [$proyectoLaravel, '<p><?php echo h($_GET["q"]); ?></p>', true],
         ] as [$proyectoFramework, $codigo, $esperado]) {
             $ast = $parser->parse($codigo);
             $echo = (new \PhpParser\NodeFinder())->findFirstInstanceOf($ast, \PhpParser\Node\Stmt\Echo_::class);
