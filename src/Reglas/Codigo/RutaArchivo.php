@@ -13,14 +13,30 @@ use ScanerPhp\Reglas\ReglaBase;
 /** Path traversal y subida de ficheros con nombre controlado por el usuario. */
 final class RutaArchivo extends ReglaBase
 {
-    /** función => índices de argumentos que son rutas */
+    /** función => [índice, nombre] de los argumentos que son rutas */
     private const FUNCIONES = [
-        'file_get_contents' => [0], 'file_put_contents' => [0], 'fopen' => [0], 'readfile' => [0],
-        'file' => [0], 'unlink' => [0], 'copy' => [0, 1], 'rename' => [0, 1], 'mkdir' => [0],
-        'rmdir' => [0], 'opendir' => [0], 'scandir' => [0], 'parse_ini_file' => [0],
-        'highlight_file' => [0], 'show_source' => [0], 'move_uploaded_file' => [1],
-        'simplexml_load_file' => [0], 'fpassthru' => [], 'touch' => [0], 'chmod' => [0],
-        'is_file' => [], 'file_exists' => [],
+        'file_get_contents' => [[0, 'filename']],
+        'file_put_contents' => [[0, 'filename']],
+        'fopen' => [[0, 'filename']],
+        'readfile' => [[0, 'filename']],
+        'file' => [[0, 'filename']],
+        'unlink' => [[0, 'filename']],
+        'copy' => [[0, 'from'], [1, 'to']],
+        'rename' => [[0, 'from'], [1, 'to']],
+        'mkdir' => [[0, 'directory']],
+        'rmdir' => [[0, 'directory']],
+        'opendir' => [[0, 'directory']],
+        'scandir' => [[0, 'directory']],
+        'parse_ini_file' => [[0, 'filename']],
+        'highlight_file' => [[0, 'filename']],
+        'show_source' => [[0, 'filename']],
+        'move_uploaded_file' => [[1, 'to']],
+        'simplexml_load_file' => [[0, 'filename']],
+        'fpassthru' => [],
+        'touch' => [[0, 'filename']],
+        'chmod' => [[0, 'filename']],
+        'is_file' => [],
+        'file_exists' => [],
     ];
 
     /** Métodos (Storage, respuestas de descarga, ficheros subidos) que reciben rutas o nombres de fichero. */
@@ -46,8 +62,8 @@ final class RutaArchivo extends ReglaBase
     {
         $funcion = $this->funcion($nodo);
         if ($funcion !== null && isset(self::FUNCIONES[$funcion])) {
-            foreach (self::FUNCIONES[$funcion] as $indice) {
-                $this->evaluar($ctx, $nodo, $this->arg($nodo, $indice), "{$funcion}()");
+            foreach (self::FUNCIONES[$funcion] as [$indice, $nombre]) {
+                $this->evaluar($ctx, $nodo, $this->argPorNombre($nodo, $nombre, $indice), "{$funcion}()");
             }
             return;
         }
