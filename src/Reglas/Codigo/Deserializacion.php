@@ -28,11 +28,11 @@ final class Deserializacion extends ReglaBase
         }
         // Solo allowed_classes=false bloquea de forma verificable la creación de objetos.
         // true, una lista de clases o unas opciones dinámicas no garantizan evitar POP chains.
-        $opciones = $this->arg($nodo, 1);
+        $opciones = $this->argPorNombre($nodo, 'options', 1);
         if ($this->desactivaClasesPermitidas($opciones)) {
             return;
         }
-        $nivel = $ctx->nivel($this->arg($nodo, 0));
+        $nivel = $ctx->nivel($this->argPorNombre($nodo, 'data', 0));
         if ($nivel === Nivel::SEGURO) {
             return;
         }
