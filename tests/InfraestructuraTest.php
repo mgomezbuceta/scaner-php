@@ -424,7 +424,7 @@ function comprobarSeguimientoPersistente(): array
         ];
         $ficheroHistorialLargo = $directorio . '/seguimiento-historial-largo.json';
         file_put_contents($ficheroHistorialLargo, json_encode($datosHistorialLargo));
-        $seguimientoHistorialLargo = new ScanerPhp\\Nucleo\\Seguimiento($ficheroHistorialLargo, $proyectoId);
+        $seguimientoHistorialLargo = new ScanerPhp\Nucleo\Seguimiento($ficheroHistorialLargo, $proyectoId);
         $registrosHistorialLargo = $seguimientoHistorialLargo->sincronizar([], 'alcance-limite', true);
         $resultados['limita historial también al marcar corregido automáticamente'] =
             count($registrosHistorialLargo[$id]['historial'] ?? []) === 1000
