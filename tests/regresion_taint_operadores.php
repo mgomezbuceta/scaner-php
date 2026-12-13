@@ -299,6 +299,10 @@ function comprobarSqlConexionTaint(): bool
             '<?php pg_query("SELECT 1");' => false,
             '<?php sqlite_query($_GET["sql"]);' => true,
             '<?php mysqli_query($connection, $_GET["sql"]);' => true,
+            '<?php $connection->executeQuery($_GET["sql"]);' => true,
+            '<?php $connection->executeStatement($_GET["sql"]);' => true,
+            '<?php $connection->executeQuery("SELECT * FROM users WHERE id = ?", [$_GET["id"]]);' => false,
+            '<?php $connection->executeStatement("UPDATE users SET name = ?", [$_GET["name"]]);' => false,
         ];
 
         foreach ($casos as $codigo => $debeDetectar) {
