@@ -95,7 +95,6 @@ final class ExposicionPublica extends ReglaProyectoBase
                 }
             }
         } catch (\\UnexpectedValueException) {
-            $truncado = true;
             $this->avisos[] = "No se pudo completar la revisión de {$publico}/ por un error de acceso al directorio.";
             $this->reportar(Severidad::MEDIA, $publico, 0,
                 "No se pudo completar la revisión de {$publico}/ por un error de acceso; pueden quedar ficheros sensibles sin detectar.",
