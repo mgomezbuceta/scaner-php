@@ -160,8 +160,8 @@ function comprobarXssEscapadores(): bool
             'number_format($_GET["q"], 2, ".", $_GET["sep"])' => true,
             'hash("sha256", $_GET["q"], true)' => true,
             'hash("sha256", $_GET["q"])' => false,
-            'h($_GET["q"])' => false,
-            'e($_GET["q"])' => false,
+            'h($_GET["q"])' => true,
+            'e($_GET["q"])' => true,
             'csrf_token()' => false,
             'htmlspecialchars($_GET["q"])' => true,
             'htmlspecialchars($_GET["q"], ENT_QUOTES)' => false,
@@ -202,6 +202,25 @@ function comprobarXssEscapadores(): bool
             }
             if (($contexto->hallazgos() !== []) !== $esperado) {
                 fwrite(STDERR, "FALLO contexto XSS: {$codigo}\n");
+                return false;
+            }
+        }
+        $proyectoCake = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
+        $proyectoLaravel = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::LARAVEL, null);
+        foreach ([
+            [$proyectoCake, '<p><?php echo h($_GET["q"]); ?></p>', false],
+            [$proyectoLaravel, '<p><?php echo e($_GET["q"]); ?></p>', false],
+            [$proyectoCake, '<p><?php echo e($_GET["q"]); ?></p>', true],
+            [$proyectoLaravel, '<p><?php echo h($_GET["q"]); ?></p>', true],
+        ] as [$proyectoFramework, $codigo, $esperado]) {
+            $ast = $parser->parse($codigo);
+            $echo = (new \PhpParser\NodeFinder())->findFirstInstanceOf($ast, \PhpParser\Node\Stmt\Echo_::class);
+            $contexto = new ScanerPhp\Analisis\Contexto($proyectoFramework, 'framework.php', $codigo);
+            if ($echo !== null) {
+                (new ScanerPhp\Reglas\Codigo\XssSalida())->inspeccionar($echo, $contexto);
+            }
+            if (($contexto->hallazgos() !== []) !== $esperado) {
+                fwrite(STDERR, "FALLO escapador de framework: {$codigo}\n");
                 return false;
             }
         }

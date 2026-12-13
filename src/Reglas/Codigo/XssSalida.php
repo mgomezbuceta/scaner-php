@@ -15,7 +15,13 @@ use ScanerPhp\Reglas\ReglaBase;
 /** XSS por salida sin escapar: echo/print en código PHP y en plantillas de CakePHP. */
 final class XssSalida extends ReglaBase
 {
-    private const ESCAPADORES = ['h', 'e', 'csrf_token'];
+    private function escapadores(Contexto $ctx): array
+    {
+        $escapadores = [];
+        if ($ctx->proyecto->esCake()) $escapadores[] = 'h';
+        if ($ctx->proyecto->esLaravel()) $escapadores[] = 'e';
+        return $escapadores;
+    }
 
     public function id(): string
     {
@@ -40,7 +46,7 @@ final class XssSalida extends ReglaBase
         }
         $plantilla = $ctx->esPlantilla();
         foreach ($expresiones as $expr) {
-            $nivel = $ctx->clasificador->nivel($expr, self::ESCAPADORES, $plantilla);
+            $nivel = $ctx->clasificador->nivel($expr, $this->escapadores($ctx), $plantilla);
             $contextoSalida = $ctx->contextoSalida($nodo->getStartFilePos());
             $escapeHtmlEnContextoInseguro = !in_array($contextoSalida, ['html', 'atributo'], true)
                 && $this->contieneEscapeHtmlConEntrada($expr, $ctx);
