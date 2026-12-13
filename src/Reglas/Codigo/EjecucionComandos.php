@@ -84,16 +84,18 @@ final class EjecucionComandos extends ReglaBase
      */
     private function ejecutableControladoPorDatoEscapado(Expr $comando, Contexto $ctx): bool
     {
+        $tokenLiteral = '';
         foreach ($this->partesConcatenadas($comando) as $parte) {
             if ($parte instanceof Node\Scalar\String_) {
-                $texto = $parte->value;
+                $texto = $tokenLiteral === '' ? ltrim($parte->value) : $parte->value;
                 if (preg_match('/[\s]/', $texto, $coincidencia, PREG_OFFSET_CAPTURE)) {
-                    $prefijo = substr($texto, 0, $coincidencia[0][1]);
+                    $prefijo = $tokenLiteral . substr($texto, 0, $coincidencia[0][1]);
                     if ($prefijo !== '') {
                         return false; // El primer token (ejecutable) ya es literal.
                     }
-                    continue; // Espacios iniciales: aún no se ha fijado el ejecutable.
+                    continue; // Solo había espacios iniciales.
                 }
+                $tokenLiteral .= $texto;
                 continue;
             }
 
