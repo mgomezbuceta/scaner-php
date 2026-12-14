@@ -40,8 +40,8 @@ final class Xxe extends ReglaBase
         $flags = null;
 
         $funcion = $this->funcion($nodo);
-        if (in_array($funcion, ['simplexml_load_string'], true)) {
-            $entrada = $this->argPorNombre($nodo, 'data', 0);
+        if (in_array($funcion, ['simplexml_load_string', 'simplexml_load_file'], true)) {
+            $entrada = $this->argPorNombre($nodo, $funcion === 'simplexml_load_file' ? 'filename' : 'data', 0);
             $flags = $this->argPorNombre($nodo, 'options', 2);
         } elseif ($nodo instanceof Expr\StaticCall
             && $nodo->class instanceof Node\Name
@@ -49,10 +49,15 @@ final class Xxe extends ReglaBase
             && $this->metodo($nodo) === 'xml') {
             $entrada = $this->argPorNombre($nodo, 'source', 0);
             $flags = $this->argPorNombre($nodo, 'flags', 2);
-        } elseif ($nodo instanceof Expr\MethodCall && $this->metodo($nodo) === 'loadxml'
+        } elseif ($nodo instanceof Expr\MethodCall
+            && in_array($this->metodo($nodo), ['load', 'loadxml'], true)
             && $this->esDomDocument($nodo, $ctx)) {
-            $entrada = $this->argPorNombre($nodo, 'source', 0);
+            $entrada = $this->argPorNombre($nodo, $this->metodo($nodo) === 'load' ? 'filename' : 'source', 0);
             $flags = $this->argPorNombre($nodo, 'options', 1);
+        } elseif ($nodo instanceof Expr\MethodCall && $this->metodo($nodo) === 'open'
+            && $this->esXmlReader($nodo, $ctx)) {
+            $entrada = $this->argPorNombre($nodo, 'uri', 0);
+            $flags = $this->argPorNombre($nodo, 'flags', 2);
         }
 
         if ($entrada === null || $flags === null
@@ -78,6 +83,29 @@ final class Xxe extends ReglaBase
             if (in_array(strtolower($constante->name->getLast()), self::FLAGS_ENTIDADES_EXTERNAS, true)) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    private function esXmlReader(Expr\MethodCall $llamada, Contexto $ctx): bool
+    {
+        $receptor = $llamada->var;
+        if ($receptor instanceof Expr\New_ && $receptor->class instanceof Node\Name) {
+            $nombre = $receptor->class->getAttribute('resolvedName');
+            $clase = $nombre instanceof Node\Name ? $nombre->toString() : $receptor->class->toString();
+            return strtolower(ltrim($clase, chr(92))) === 'xmlreader';
+        }
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
+            $clase = $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $receptor->name);
+            return $clase !== null && strtolower(ltrim($clase, chr(92))) === 'xmlreader';
+        }
+        if ($receptor instanceof Expr\PropertyFetch
+            && $receptor->var instanceof Expr\Variable && $receptor->var->name === 'this'
+            && $receptor->name instanceof Node\Identifier
+            && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
+            $clase = $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $receptor->name->toString());
+            return $clase !== null && strtolower(ltrim($clase, chr(92))) === 'xmlreader';
         }
         return false;
     }
