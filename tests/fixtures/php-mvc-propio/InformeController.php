@@ -11,6 +11,7 @@ final class InformeController
 
     public function show(): void
     {
+        $this->informes->buscarPorId($_GET['id']); // SQL_INYECCION interprocedimental
         $id = $_GET['id'];
         $sql = "SELECT * FROM informes WHERE id = " . $id;
         $this->db->query($sql); // SQL_INYECCION
