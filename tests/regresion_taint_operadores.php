@@ -357,6 +357,32 @@ function comprobarSqlConexionTaint(): bool
             return false;
         }
 
+        $codigoCake = <<<'PHP'
+<?php
+class ConsultaCakeController {
+    public function ejecutar(\Cake\Database\Connection $connection) {
+        $sql = $_GET['sql'];
+        $connection->execute($sql);
+    }
+}
+PHP;
+        file_put_contents($directorio . '/ConsultaCake.php', $codigoCake);
+        $proyectoCake = new ScanerPhp\Nucleo\Proyecto($directorio, ScanerPhp\Nucleo\TipoFramework::CAKEPHP, null);
+        $indiceCake = new ScanerPhp\Analisis\IndiceMetodos($proyectoCake, ['ConsultaCake.php']);
+        $astCake = $parser->parse($codigoCake);
+        $finderCake = new \PhpParser\NodeFinder();
+        $llamadaCake = $finderCake->findFirstInstanceOf($astCake, \PhpParser\Node\Expr\MethodCall::class);
+        $contextoCake = new ScanerPhp\Analisis\Contexto($proyectoCake, 'ConsultaCake.php', $codigoCake, $indiceCake);
+        $contextoCake->entrarClase('ConsultaCakeController', null);
+        $contextoCake->entrarMetodo('ejecutar');
+        if ($llamadaCake === null) return false;
+        $regla->inspeccionar($llamadaCake, $contextoCake);
+        $detectaCakeSqlDirecto = count(array_filter($contextoCake->hallazgos(), fn ($h) =>
+            $h->severidad === ScanerPhp\Nucleo\Severidad::CRITICA
+        )) === 1;
+        @unlink($directorio . '/ConsultaCake.php');
+        if (!$detectaCakeSqlDirecto) return false;
+
         $codigoPdo = '<?php $sql = $_GET["sql"]; $statement->execute($sql);';
         $astPdo = $parser->parse($codigoPdo);
         $contextoPdo = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigoPdo);
