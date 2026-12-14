@@ -65,7 +65,7 @@ final class ValidadorNombreArchivo
 
                 if (preg_match('/\$(\w+)\s*=\s*pathinfo\s*\(\s*\$' . $variableNombre . '\s*\)/', $texto, $info, PREG_OFFSET_CAPTURE)
                     && $info[0][1] > $posLtrim
-                    && preg_match('/\$(\w+)\s*=\s*\$' . preg_quote($info[1], '/') . '\s*\[\s*[\'"]filename[\'"]\s*\]/', $texto, $base)
+                    && preg_match('/\$(\w+)\s*=\s*\$' . preg_quote($info[1][0], '/') . '\s*\[\s*[\'"]filename[\'"]\s*\]/', $texto, $base)
                     && preg_match('/return\s+[^;]*\$' . preg_quote($base[1], '/') . '[^;]*;/i', $texto, $retorno, PREG_OFFSET_CAPTURE)
                     && $retorno[0][1] > $posLtrim) {
                     return true;
