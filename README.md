@@ -477,7 +477,7 @@ Protege los informes y los directorios de estado con los permisos adecuados, esp
 El análisis estático tiene límites inherentes. Los principales son:
 
 - **No ejecuta la aplicación.** No verifica por sí mismo permisos efectivos, configuración desplegada, rutas accesibles desde Internet ni explotabilidad real.
-- **Resolución interprocedimental parcial.** Sigue parámetros y retornos en métodos locales, llamadas estáticas resolubles y métodos de instancia con nombre único. No resuelve de forma general despacho dinámico, aliases dinámicos, factories arbitrarias ni autowiring.
+- **Resolución interprocedimental parcial.** Sigue dependencias de parámetros y retornos en métodos locales, llamadas estáticas resolubles y métodos de instancia con nombre único. No propaga de forma general la contaminación de un argumento del llamador hasta cualquier operación sensible dentro del método llamado; tampoco resuelve despacho dinámico, aliases dinámicos, factories arbitrarias ni autowiring.
 - **Flujo de control aproximado.** Modela ramas, expresiones condicionales y bucles, pero no construye un grafo de flujo de control completo. Algunas rutas de salida, excepciones y efectos complejos pueden quedar fuera.
 - **Estado de objetos limitado.** La identidad de objetos locales y algunos alias directos se siguen de forma conservadora. Parámetros de objetos, factories, retornos y alias complejos no se resuelven completamente.
 - **Configuración dinámica.** No puede conocer con certeza valores construidos en tiempo de ejecución ni todas las decisiones de configuración de cada aplicación.
