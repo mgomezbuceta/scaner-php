@@ -229,7 +229,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 : "La ruta '{$ruta}' expone la acción '{$accion}' bajo autenticación general, sin middleware de rol; la acción consulta o exporta datos de actividad de múltiples usuarios. Revisar si el rol empleado debe tener acceso global.";
             $this->reportar(
                 $severidad,
-                'routes/web.php',
+                $ficheroRutas,
                 $this->lineaDe($rutas, '/' . preg_quote(trim($ruta, '/'), '/') . '/'),
                 $descripcion,
                 'Añade middleware/política de rol para vistas globales y comprueba en servidor que el usuario autenticado puede consultar el user_id solicitado. No confíes en ocultar filtros en la interfaz.',
