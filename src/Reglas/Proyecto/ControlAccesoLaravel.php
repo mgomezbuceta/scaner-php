@@ -50,10 +50,10 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             $directorioAbsoluto = $raiz . DIRECTORY_SEPARATOR . $directorioRelativo;
             if (!is_dir($directorioAbsoluto)) continue;
 
-            $iterador = new RecursiveIteratorIterator(
-                new RecursiveCallbackFilterIterator(
-                    new RecursiveDirectoryIterator($directorioAbsoluto, FilesystemIterator::SKIP_DOTS),
-                    static function (SplFileInfo $actual) use ($directorioRelativo): bool {
+            $iterador = new \\RecursiveIteratorIterator(
+                new \\RecursiveCallbackFilterIterator(
+                    new \\RecursiveDirectoryIterator($directorioAbsoluto, \\FilesystemIterator::SKIP_DOTS),
+                    static function (\\SplFileInfo $actual) use ($directorioRelativo): bool {
                         if ($actual->isLink()) return false;
                         if ($actual->isDir()) {
                             $nombre = $actual->getFilename();
@@ -380,7 +380,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $limitadores = str_contains($this->proyecto->leer('bootstrap/app.php') ?? '', 'throttle');
         $raizProveedores = $this->proyecto->rutaAbsoluta('app/Providers');
         if (!$limitadores && is_dir($raizProveedores)) {
-            $iterador = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($raizProveedores, \FilesystemIterator::SKIP_DOTS));
+            $iterador = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($raizProveedores, \\\FilesystemIterator::SKIP_DOTS));
             foreach ($iterador as $fichero) {
                 if ($fichero->isFile() && str_ends_with($fichero->getFilename(), '.php')) {
                     $relativa = ltrim(substr($fichero->getPathname(), strlen($this->proyecto->ruta)), '/');
