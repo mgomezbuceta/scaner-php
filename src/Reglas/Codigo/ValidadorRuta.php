@@ -41,7 +41,8 @@ final class ValidadorRuta
         }
 
         if ($clase === null || $archivo === null) return false;
-        return self::metodoValida($ctx, $archivo, $clase, $expresion->name->toString(), 0);
+        return self::metodoValida($ctx, $archivo, $clase, $expresion->name->toString(), 0)
+            || ValidadorNombreArchivo::valida($ctx, $archivo, $clase, $expresion->name->toString());
     }
 
     private static function metodoValida(Contexto $ctx, string $archivo, string $claseNombre, string $metodoNombre, int $profundidad): bool

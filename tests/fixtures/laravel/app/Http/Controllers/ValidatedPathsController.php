@@ -36,6 +36,30 @@ class ValidatedPathsController
         unlink($path); // seguro: el normalizador rechaza traversal y verifica contención
     }
 
+
+    private function nombreSeguro(string $original): string
+    {
+        $nombre = basename(str_replace('\\\\', '/', $original));
+        $nombre = preg_replace('/[^A-Za-z0-9._-]/', '_', $nombre) ?? '';
+        $nombre = ltrim($nombre, '.');
+        $info = pathinfo($nombre);
+        $base = $info['filename'];
+        $extension = strtolower($info['extension'] ?? '');
+        return $base . '.' . $extension;
+    }
+
+    public function guardarConNombreSeguro($request, $archivo)
+    {
+        $nombre = $this->nombreSeguro($request->input('filename'));
+        $archivo->storeAs('uploads', $nombre); // seguro: basename, allowlist y ltrim bloquean '..'
+    }
+
+    public function guardarConNombreInseguro($request, $archivo)
+    {
+        $nombre = $request->input('filename');
+        $archivo->storeAs('uploads', $nombre); // RUTA_TRAVERSAL: nombre sin acotar
+    }
+
     private function rutaSinValidar($ruta): ?string
     {
         return $ruta;
