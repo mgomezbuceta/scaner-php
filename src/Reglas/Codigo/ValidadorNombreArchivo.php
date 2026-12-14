@@ -43,51 +43,23 @@ final class ValidadorNombreArchivo
                     continue;
                 }
 
-                $variable = preg_quote($basename[1], '/');
-                if (!preg_match('/preg_replace\s*\(\s*[\'"]\/\[\^A-Za-z0-9._-\]\/[\'"]\s*,\s*[\'"][^\'"]*[\'"]\s*,\s*\$' . $variable . '\s*\)/s', $texto)) {
-                    continue;
-                }
+                $variableNombre = preg_quote($basename[1], '/');
+                $filtro = '/preg_replace\s*\(\s*[\'"]\/\[\^A-Za-z0-9._-\]\/[\'"]\s*,\s*[\'"][^\'"]*[\'"]\s*,\s*\$' . $variableNombre . '\s*\)/s';
+                if (!preg_match($filtro, $texto)) continue;
 
-                $posFiltro = strpos($texto, 'preg_replace(');
                 $posBasename = strpos($texto, 'basename(');
-                if ($posFiltro === false || $posBasename === false || $posFiltro < $posBasename) continue;
+                $posFiltro = strpos($texto, 'preg_replace(');
+                if ($posBasename === false || $posFiltro === false || $posFiltro < $posBasename) continue;
 
-                if (preg_match('/return\s+\$' . $variable . '\s*;/i', $texto, $retorno, PREG_OFFSET_CAPTURE)
+                if (preg_match('/return\s+\$' . $variableNombre . '\s*;/i', $texto, $retorno, PREG_OFFSET_CAPTURE)
                     && $retorno[0][1] > $posFiltro) {
                     return true;
                 }
 
-                if (preg_match('/\$(\w+)\s*=\s*pathinfo\s*\(\s*\
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-}
- . $variable . '\s*\)/', $texto, $info, PREG_OFFSET_CAPTURE)
+                if (preg_match('/\$(\w+)\s*=\s*pathinfo\s*\(\s*\$' . $variableNombre . '\s*\)/', $texto, $info, PREG_OFFSET_CAPTURE)
                     && $info[0][1] > $posFiltro
-                    && preg_match('/\$(\w+)\s*=\s*\
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-}
- . preg_quote($info[1], '/') . '\s*\[\s*[\'"]filename[\'"]\s*\]/', $texto, $base)
-                    && preg_match('/return\s+[^;]*\
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-}
- . preg_quote($base[1], '/') . '[^;]*;/i', $texto, $retorno, PREG_OFFSET_CAPTURE)
+                    && preg_match('/\$(\w+)\s*=\s*\$' . preg_quote($info[1], '/') . '\s*\[\s*[\'"]filename[\'"]\s*\]/', $texto, $base)
+                    && preg_match('/return\s+[^;]*\$' . preg_quote($base[1], '/') . '[^;]*;/i', $texto, $retorno, PREG_OFFSET_CAPTURE)
                     && $retorno[0][1] > $posFiltro) {
                     return true;
                 }
