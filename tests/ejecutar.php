@@ -197,6 +197,14 @@ function verificar(string $proyecto, array $esperados, bool $incluirReglasEspeci
     fwrite(STDOUT, sprintf("  %d hallazgos\n", count($hallazgos)));
 }
 
+verificar('php-mvc-propio', [
+    ['SQL_INYECCION', 'InformeController.php'],
+    ['SQL_INYECCION', 'InformeRepository.php'],
+    ['XSS_SALIDA', 'InformeController.php'],
+    ['RUTA_TRAVERSAL', 'InformeController.php'],
+    ['COMANDO_INYECCION', 'InformeController.php'],
+]);
+
 verificar('laravel', [
     ['ASIGNACION_MASIVA', 'app/Models/Usuario.php', 6],
     ['SECRETO_EN_CODIGO', 'app/Http/Controllers/InformeController.php'],
