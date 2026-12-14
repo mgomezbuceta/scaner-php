@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 
-namespace ScanerPhp\\Reglas\\Codigo;
+namespace ScanerPhp\Reglas\Codigo;
 
-use PhpParser\\Node;
-use PhpParser\\Node\\Expr;
-use ScanerPhp\\Analisis\\Contexto;
-use ScanerPhp\\Analisis\\Nivel;
-use ScanerPhp\\Nucleo\\Certeza;
-use ScanerPhp\\Nucleo\\Severidad;
-use ScanerPhp\\Reglas\\ReglaBase;
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use ScanerPhp\Analisis\Contexto;
+use ScanerPhp\Analisis\Nivel;
+use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Reglas\ReglaBase;
 
 /**
  * Detecta el uso de entidades externas en parsers XML cuando el documento
@@ -40,16 +40,16 @@ final class Xxe extends ReglaBase
         $flags = null;
 
         $funcion = $this->funcion($nodo);
-        if (in_array($funcion, ['simplexml_load_string', 'simplexml_load_file'], true)) {
-            $entrada = $this->argPorNombre($nodo, $funcion === 'simplexml_load_file' ? 'filename' : 'data', 0);
+        if (in_array($funcion, ['simplexml_load_string'], true)) {
+            $entrada = $this->argPorNombre($nodo, 'data', 0);
             $flags = $this->argPorNombre($nodo, 'options', 2);
-        } elseif ($nodo instanceof Expr\\StaticCall
-            && $nodo->class instanceof Node\\Name
+        } elseif ($nodo instanceof Expr\StaticCall
+            && $nodo->class instanceof Node\Name
             && strtolower($nodo->class->getLast()) === 'xmlreader'
             && $this->metodo($nodo) === 'xml') {
             $entrada = $this->argPorNombre($nodo, 'source', 0);
             $flags = $this->argPorNombre($nodo, 'flags', 2);
-        } elseif ($nodo instanceof Expr\\MethodCall && $this->metodo($nodo) === 'loadxml'
+        } elseif ($nodo instanceof Expr\MethodCall && $this->metodo($nodo) === 'loadxml'
             && $this->esDomDocument($nodo, $ctx)) {
             $entrada = $this->argPorNombre($nodo, 'source', 0);
             $flags = $this->argPorNombre($nodo, 'options', 1);
@@ -73,7 +73,7 @@ final class Xxe extends ReglaBase
 
     private function habilitaEntidadesExternas(Expr $flags): bool
     {
-        $nodos = (new \\PhpParser\\NodeFinder())->findInstanceOf($flags, Expr\\ConstFetch::class);
+        $nodos = (new \PhpParser\NodeFinder())->findInstanceOf($flags, Expr\ConstFetch::class);
         foreach ($nodos as $constante) {
             if (in_array(strtolower($constante->name->getLast()), self::FLAGS_ENTIDADES_EXTERNAS, true)) {
                 return true;
@@ -82,24 +82,24 @@ final class Xxe extends ReglaBase
         return false;
     }
 
-    private function esDomDocument(Expr\\MethodCall $llamada, Contexto $ctx): bool
+    private function esDomDocument(Expr\MethodCall $llamada, Contexto $ctx): bool
     {
         $receptor = $llamada->var;
-        if ($receptor instanceof Expr\\New_ && $receptor->class instanceof Node\\Name) {
+        if ($receptor instanceof Expr\New_ && $receptor->class instanceof Node\Name) {
             $nombre = $receptor->class->getAttribute('resolvedName');
-            $clase = $nombre instanceof Node\\Name ? $nombre->toString() : $receptor->class->toString();
+            $clase = $nombre instanceof Node\Name ? $nombre->toString() : $receptor->class->toString();
             return strtolower(ltrim($clase, chr(92))) === 'domdocument';
         }
 
-        if ($receptor instanceof Expr\\Variable && is_string($receptor->name)
+        if ($receptor instanceof Expr\Variable && is_string($receptor->name)
             && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null && $ctx->metodoActual() !== null) {
             $clase = $ctx->indiceMetodos->tipoVariable($ctx->claseActual(), $ctx->metodoActual(), $receptor->name);
             return $clase !== null && strtolower(ltrim($clase, chr(92))) === 'domdocument';
         }
 
-        if ($receptor instanceof Expr\\PropertyFetch
-            && $receptor->var instanceof Expr\\Variable && $receptor->var->name === 'this'
-            && $receptor->name instanceof Node\\Identifier
+        if ($receptor instanceof Expr\PropertyFetch
+            && $receptor->var instanceof Expr\Variable && $receptor->var->name === 'this'
+            && $receptor->name instanceof Node\Identifier
             && $ctx->indiceMetodos !== null && $ctx->claseActual() !== null) {
             $clase = $ctx->indiceMetodos->tipoPropiedad($ctx->claseActual(), $receptor->name->toString());
             return $clase !== null && strtolower(ltrim($clase, chr(92))) === 'domdocument';
