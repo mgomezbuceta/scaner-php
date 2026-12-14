@@ -375,6 +375,7 @@ PHP;
         $contextoCake = new ScanerPhp\Analisis\Contexto($proyectoCake, 'ConsultaCake.php', $codigoCake, $indiceCake);
         $contextoCake->entrarClase('ConsultaCakeController', null);
         $contextoCake->entrarMetodo('ejecutar');
+        $contextoCake->alcances->asignar('sql', Nivel::CONTAMINADO);
         if ($llamadaCake === null) return false;
         $regla->inspeccionar($llamadaCake, $contextoCake);
         $detectaCakeSqlDirecto = count(array_filter($contextoCake->hallazgos(), fn ($h) =>
