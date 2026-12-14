@@ -9,7 +9,6 @@
   <a href="https://github.com/mgomezbuceta/scaner-php/actions/workflows/tests.yml"><img src="https://github.com/mgomezbuceta/scaner-php/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/PHP-%3E%3D%208.3-777BB4?logo=php&logoColor=white" alt="PHP 8.3+">
   <a href="https://github.com/mgomezbuceta/scaner-php/blob/main/LICENSE"><img src="https://img.shields.io/github/license/mgomezbuceta/scaner-php" alt="Licencia MIT"></a>
-  <a href="https://github.com/mgomezbuceta/scaner-php/releases"><img src="https://img.shields.io/github/v/release/mgomezbuceta/scaner-php?include_prereleases" alt="Última versión"></a>
 </p>
 
 **scaner-php** es una herramienta de línea de comandos que realiza análisis estático de seguridad sobre aplicaciones PHP. Está diseñada para trabajar con proyectos de distintas arquitecturas: aplicaciones PHP sin framework, desarrollos propios y proyectos que utilizan frameworks conocidos.
