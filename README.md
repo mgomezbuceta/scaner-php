@@ -259,7 +259,7 @@ Los proyectos de `tests/fixtures` contienen vulnerabilidades a propósito. En su
 línea con el comentario `// seguro` no debe generar hallazgos, y cualquier otra línea con un
 comentario `// ...` debe generar al menos uno.
 
-Flujo de ramas: `main` (estable) ← `develop` ← `feat/*` y `fix/*`.
+Las contribuciones se integran en `main` mediante pull requests. Las ramas de trabajo pueden nombrarse según su propósito (`feat/*`, `fix/*`, `docs/*`, etc.); no se requiere una rama `develop`.
 
 
 ## Licencia
