@@ -73,7 +73,7 @@ final class RutaArchivo extends ReglaBase
             && $nodo->var instanceof Expr\Variable
             && is_string($nodo->var->name)) {
             $variable = $nodo->var->name;
-            if ($this->esRutaAcotada($nodo->expr) && !isset($this->rutasLocalesInseguras[$variable])) {
+            if (($this->esRutaAcotada($nodo->expr) || ValidadorRuta::valida($nodo->expr, $ctx)) && !isset($this->rutasLocalesInseguras[$variable])) {
                 $this->rutasLocalesSeguras[$variable] = true;
             } else {
                 unset($this->rutasLocalesSeguras[$variable]);
@@ -110,7 +110,7 @@ final class RutaArchivo extends ReglaBase
 
     private function evaluar(Contexto $ctx, Node $nodo, ?Expr $ruta, string $donde): void
     {
-        if ($ruta === null || $this->esRutaAcotada($ruta)
+        if ($ruta === null || $this->esRutaAcotada($ruta) || ValidadorRuta::valida($ruta, $ctx)
             || ($ruta instanceof Expr\Variable && is_string($ruta->name) && isset($this->rutasLocalesSeguras[$ruta->name]))
             || $ctx->nivel($ruta, ['getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
             return;
