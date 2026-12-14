@@ -14,6 +14,7 @@ use PhpParser\PrettyPrinter\Standard;
 use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\TipoHallazgo;
+use ScanerPhp\Reglas\Proyecto\AutorizacionDelegadaLaravel;
 
 /** Heurísticas de autorización, IDOR y autenticación para aplicaciones Laravel. */
 final class ControlAccesoLaravel extends ReglaProyectoBase
@@ -165,7 +166,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             if (!$escritura) continue;
 
             $texto = (new Standard())->prettyPrint($closure->stmts);
-            if (preg_match('/Gate::(?:authorize|allows|denies)\s*\(|->authorize\s*\(|->can\s*\(|\bcan\s*\(/i', $texto)) {
+            if (preg_match('/Gate::(?:authorize|allows|denies)\s*\(|->authorize\s*\(|->can\s*\(|\bcan\s*\(/i', $texto)
+                || AutorizacionDelegadaLaravel::tieneAutorizacionDelegada($this->proyecto, $closure, $ast)) {
                 continue;
             }
 
