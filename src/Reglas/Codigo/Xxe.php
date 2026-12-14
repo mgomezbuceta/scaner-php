@@ -40,8 +40,8 @@ final class Xxe extends ReglaBase
         $flags = null;
 
         $funcion = $this->funcion($nodo);
-        if (in_array($funcion, ['simplexml_load_string'], true)) {
-            $entrada = $this->argPorNombre($nodo, 'data', 0);
+        if (in_array($funcion, ['simplexml_load_string', 'simplexml_load_file'], true)) {
+            $entrada = $this->argPorNombre($nodo, $funcion === 'simplexml_load_file' ? 'filename' : 'data', 0);
             $flags = $this->argPorNombre($nodo, 'options', 2);
         } elseif ($nodo instanceof Expr\StaticCall
             && $nodo->class instanceof Node\Name
