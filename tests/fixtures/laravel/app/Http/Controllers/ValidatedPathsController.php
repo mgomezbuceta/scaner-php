@@ -41,6 +41,7 @@ class ValidatedPathsController
     {
         $nombre = basename(str_replace('\\\\', '/', $original));
         $nombre = preg_replace('/[^A-Za-z0-9._-]/', '_', $nombre) ?? '';
+        $nombre = ltrim($nombre, '.');
         $info = pathinfo($nombre);
         $base = $info['filename'];
         $extension = strtolower($info['extension'] ?? '');
@@ -50,7 +51,7 @@ class ValidatedPathsController
     public function guardarConNombreSeguro($request, $archivo)
     {
         $nombre = $this->nombreSeguro($request->input('filename'));
-        $archivo->storeAs('uploads', $nombre); // seguro: basename y allowlist excluyen separadores
+        $archivo->storeAs('uploads', $nombre); // seguro: basename, allowlist y ltrim bloquean '..'
     }
 
     public function guardarConNombreInseguro($request, $archivo)
