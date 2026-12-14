@@ -13,6 +13,11 @@ use ScanerPhp\Reglas\ReglaBase;
 /** Path traversal y subida de ficheros con nombre controlado por el usuario. */
 final class RutaArchivo extends ReglaBase
 {
+    /** Variables locales cuya ruta queda acotada a un directorio fijo. */
+    private array $rutasLocalesSeguras = [];
+    /** Variables reasignadas con alguna ruta no demostrablemente segura. */
+    private array $rutasLocalesInseguras = [];
+
     /** función => [índice, nombre] de los argumentos que son rutas */
     private const FUNCIONES = [
         'file_get_contents' => [[0, 'filename']],
@@ -60,6 +65,22 @@ final class RutaArchivo extends ReglaBase
 
     public function inspeccionar(Node $nodo, Contexto $ctx): void
     {
+        if ($nodo instanceof Node\FunctionLike) {
+            $this->rutasLocalesSeguras = [];
+            $this->rutasLocalesInseguras = [];
+        }
+        if ($nodo instanceof Expr\Assign
+            && $nodo->var instanceof Expr\Variable
+            && is_string($nodo->var->name)) {
+            $variable = $nodo->var->name;
+            if ($this->esRutaAcotada($nodo->expr) && !isset($this->rutasLocalesInseguras[$variable])) {
+                $this->rutasLocalesSeguras[$variable] = true;
+            } else {
+                unset($this->rutasLocalesSeguras[$variable]);
+                $this->rutasLocalesInseguras[$variable] = true;
+            }
+        }
+
         $funcion = $this->funcion($nodo);
         if ($funcion !== null && isset(self::FUNCIONES[$funcion])) {
             foreach (self::FUNCIONES[$funcion] as [$indice, $nombre]) {
@@ -89,11 +110,59 @@ final class RutaArchivo extends ReglaBase
 
     private function evaluar(Contexto $ctx, Node $nodo, ?Expr $ruta, string $donde): void
     {
-        if ($ruta === null || $ctx->nivel($ruta, ['getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
+        if ($ruta === null || $this->esRutaAcotada($ruta)
+            || ($ruta instanceof Expr\Variable && is_string($ruta->name) && isset($this->rutasLocalesSeguras[$ruta->name]))
+            || $ctx->nivel($ruta, ['getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
             return;
         }
         $ctx->reportar($this, Severidad::ALTA, $nodo,
             "{$donde} usa una ruta o nombre de fichero procedente de la petición del usuario (path traversal / sobrescritura de ficheros; si es URL, también SSRF).",
             'No confíes en basename() ni pathinfo() como control de acceso. Genera el nombre en el servidor (UUID/hashName) y comprueba con realpath() que la ruta final queda dentro del directorio permitido.');
+    }
+
+    /**
+     * basename() acota el último segmento cuando se combina con un prefijo
+     * literal y un helper de directorio conocido. No se aplica a basename()
+     * aislado ni a rutas de inclusión, que tienen otra semántica.
+     */
+    private function esRutaAcotada(Expr $ruta): bool
+    {
+        if (!$ruta instanceof Expr\FuncCall || !$ruta->name instanceof Node\Name) {
+            return false;
+        }
+
+        $funcion = strtolower($ruta->name->getLast());
+        if (!in_array($funcion, ['storage_path', 'public_path', 'base_path', 'app_path', 'resource_path'], true)) {
+            return false;
+        }
+
+        $argumento = $ruta->args[0]->value ?? null;
+        return $argumento instanceof Expr && $this->esSegmentoAcotado($argumento);
+    }
+
+    private function esSegmentoAcotado(Expr $ruta): bool
+    {
+        if (!$ruta instanceof Expr\BinaryOp\Concat) {
+            return false;
+        }
+
+        return ($this->esPrefijoDirectorio($ruta->left) && $this->esBasename($ruta->right))
+            || ($this->esPrefijoDirectorio($ruta->right) && $this->esBasename($ruta->left));
+    }
+
+    private function esPrefijoDirectorio(Expr $expresion): bool
+    {
+        return $expresion instanceof Node\Scalar\String_
+            && str_contains($expresion->value, '/')
+            && !str_contains($expresion->value, '../')
+            && !str_contains($expresion->value, "\\");
+    }
+
+    private function esBasename(Expr $expresion): bool
+    {
+        return $expresion instanceof Expr\FuncCall
+            && $expresion->name instanceof Node\Name
+            && strtolower($expresion->name->getLast()) === 'basename'
+            && isset($expresion->args[0]);
     }
 }
