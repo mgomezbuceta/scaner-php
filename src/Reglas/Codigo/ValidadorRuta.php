@@ -5,6 +5,7 @@ namespace ScanerPhp\Reglas\Codigo;
 
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
@@ -68,7 +69,8 @@ final class ValidadorRuta
                     continue;
                 }
 
-                $parametro = preg_quote($miembro->params[0]->var->name, '/');
+                $nombreParametro = $miembro->params[0]->var->name;
+                $parametro = preg_quote($nombreParametro, '/');
                 $texto = (new Standard())->prettyPrint($miembro->stmts);
                 $devuelveEntrada = preg_match('/return\s+\$' . $parametro . '\s*;/i', $texto) === 1
                     || preg_match('/return\s+[^;]*\?\s*\$' . $parametro . '\s*:\s*null\s*;/i', $texto) === 1;
@@ -83,11 +85,39 @@ final class ValidadorRuta
                 $rechazaTraversal = preg_match('/str_contains\s*\(\s*\$' . $parametro . '\s*,\s*[\'"]\.\.[\'"]\s*\)/i', $texto) === 1
                     || preg_match('/===\s*[\'"]\.\.[\'"]/', $texto) === 1;
                 $rechazaEntradaInvalida = preg_match('/throw\s+|abort\s*\(|return\s+null\b/i', $texto) === 1;
-                $acotaDirectorio = preg_match('/str_starts_with\s*\(\s*\$' . $parametro . '\s*,\s*[\'"][^\'"]+[\'"]/i', $texto) === 1
-                    || (str_contains($texto, 'realpath(') && str_contains($texto, 'str_starts_with('))
-                    || preg_match('/(?:verificarContencion|verifyContainment|assertWithin|ensureWithin)\s*\(\s*\$' . $parametro . '\s*\)/i', $texto) === 1;
+                $acotaDirectorio = (str_contains($texto, 'realpath(') && str_contains($texto, 'str_starts_with('))
+                    || self::tieneContencionDelegada($miembro->stmts, $nombreParametro, $clase);
 
                 if ($rechazaTraversal && $rechazaEntradaInvalida && $acotaDirectorio) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** Comprueba que el helper delegado compara una ruta canónica con su raíz y rechaza el escape. */
+    private static function tieneContencionDelegada(array $stmts, string $parametro, Class_ $clase): bool
+    {
+        foreach ((new NodeFinder())->findInstanceOf($stmts, MethodCall::class) as $llamada) {
+            if (!$llamada->name instanceof Identifier
+                || !in_array(strtolower($llamada->name->toString()), ['verificarcontencion', 'verifycontainment', 'assertwithin', 'ensurewithin'], true)) {
+                continue;
+            }
+            $argumento = $llamada->args[0]->value ?? null;
+            if (!$argumento instanceof Expr\Variable || $argumento->name !== $parametro) continue;
+
+            foreach ($clase->stmts as $miembro) {
+                if (!$miembro instanceof \PhpParser\Node\Stmt\ClassMethod
+                    || strtolower($miembro->name->toString()) !== strtolower($llamada->name->toString())
+                    || $miembro->stmts === null) {
+                    continue;
+                }
+                $texto = (new Standard())->prettyPrint($miembro->stmts);
+                if (str_contains($texto, 'realpath(')
+                    && str_contains($texto, 'str_starts_with(')
+                    && preg_match('/throw\s+|abort\s*\(|return\s+false\b/i', $texto)) {
                     return true;
                 }
             }
