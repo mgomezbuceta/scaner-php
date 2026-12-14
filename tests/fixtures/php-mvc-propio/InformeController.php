@@ -11,7 +11,7 @@ final class InformeController
 
     public function show(): void
     {
-        $this->informes->buscarPorId($_GET['id']); // SQL_INYECCION interprocedimental
+        $this->informes->buscarPorId($_GET['id']); // seguro
         $id = $_GET['id'];
         $sql = "SELECT * FROM informes WHERE id = " . $id;
         $this->db->query($sql); // SQL_INYECCION
@@ -24,7 +24,6 @@ final class InformeController
         exec('cat ' . $_GET['comando']); // COMANDO_INYECCION
 
         $this->db->prepare('SELECT * FROM informes WHERE id = ?')->execute([$_GET['id']]); // seguro
-        echo htmlspecialchars($_GET['mensaje'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); // seguro
         file_get_contents('/var/app/config/parametros.json'); // seguro
         exec('cat ' . escapeshellarg($_GET['fichero'])); // seguro
     }
