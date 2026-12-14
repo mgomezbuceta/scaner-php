@@ -49,3 +49,10 @@ jobs:
 
       - name: Run regression tests
         run: php tests/ejecutar.php
+
+      - name: Verify production install
+        run: |
+          rm -rf vendor
+          composer install --no-dev --no-interaction --prefer-dist --no-progress
+          php bin/scaner --version | grep -Fx 'scaner-php 1.1.0'
+          php bin/scaner reglas >/dev/null
