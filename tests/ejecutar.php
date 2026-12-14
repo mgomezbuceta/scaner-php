@@ -16,6 +16,7 @@ require __DIR__ . '/IndiceMetodosTest.php';
 require __DIR__ . '/FlujoTaintTest.php';
 require __DIR__ . '/regresion_taint_operadores.php';
 require __DIR__ . '/InfraestructuraTest.php';
+require __DIR__ . '/XssBladeTest.php';
 
 function analizar(string $ruta, bool $incluirReglasEspecificas = false, bool $incluirTests = false, array $excluir = []): array
 {
@@ -655,6 +656,7 @@ foreach (comprobarFlujoCondicionalTaint() as $nombre => $correcta) {
 comprobar(comprobarOperadoresTaint(), 'el clasificador mantiene la semántica esperada de operadores y saneadores');
 comprobar(comprobarXssEscapadores(), 'solo se consideran seguros los escapadores HTML adecuados');
 comprobar(comprobarXssBladeJsonEncode(), 'Blade no considera json_encode seguro en salida HTML sin escapar');
+comprobar(comprobarXssBladeVistasModulares(), 'XSS_BLADE analiza vistas modulares y omite vendor');
 comprobar(comprobarClavesCondicionCake(), 'CakePHP detecta claves SQL dinámicas y acepta claves literales');
 comprobar(comprobarDeserializacionAllowedClasses(), 'unserialize solo se considera protegido con allowed_classes=false');
 comprobar(comprobarSqlConexionTaint(), 'las conexiones detectan SQL contaminado sin confundir parámetros de execute');
