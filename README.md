@@ -278,6 +278,34 @@ El informe muestra también la regla que ha generado el hallazgo, el fichero y l
 
 El código `0` no equivale a una certificación de seguridad. Comprueba también los avisos del informe y si el análisis se ha completado.
 
+### Informe JSON
+
+El formato JSON está pensado para integrarse con scripts, pipelines y herramientas externas. Incluye metadatos del análisis, resúmenes y el detalle de los hallazgos.
+
+Entre sus campos principales están:
+
+| Campo | Contenido |
+|---|---|
+| `herramienta`, `version`, `fecha` | Identificación de la herramienta y fecha de ejecución. |
+| `proyecto` | Framework detectado y versión, si se conoce. |
+| `ficheros_analizados`, `duracion_segundos` | Métricas de ejecución. |
+| `resumen` | Recuento de hallazgos por severidad. |
+| `resumen_certeza`, `resumen_tipo` | Recuentos por certeza y tipo. |
+| `ocultos_por_baseline`, `ocultos_por_severidad` | Hallazgos no mostrados por esos filtros. |
+| `avisos`, `auditoria_completa` | Incidencias del análisis e indicador de completitud. |
+| `resumen_ejecutivo`, `seguimiento` | Recuento de hallazgos visibles y estados persistentes. |
+| `hallazgos` | Lista de hallazgos con ID, regla, severidad, certeza, tipo, fichero, línea, descripción, impacto, validación y recomendación. |
+
+Ejemplo de generación:
+
+```bash
+scaner analizar /var/www/mi-proyecto \
+  --formato=json \
+  --salida=/var/reports/scaner-php.json
+```
+
+El campo `auditoria_completa` debe comprobarse antes de utilizar un informe como evidencia de que se ha revisado todo el alcance. Un JSON válido puede representar un análisis parcial.
+
 ## Baseline: gestionar ruido conocido
 
 La baseline permite ocultar hallazgos conocidos sin modificar el código del proyecto ni añadir anotaciones a sus ficheros.
@@ -397,17 +425,17 @@ scaner reglas
 | `SSRF` | Peticiones HTTP o acceso a recursos cuyo destino puede estar controlado por el usuario. |
 | `REDIRECCION_ABIERTA` | Redirecciones hacia URLs externas controladas por el usuario. |
 | `XSS_SALIDA` | Salida HTML de datos no confiables sin escape contextual adecuado. |
-| `XSS_BLADE` | Salida sin escape mediante sintaxis Blade `{!! !!}`. |
 | `ASIGNACION_MASIVA` | Asignación masiva insegura en modelos Eloquent y entidades CakePHP. |
 | `SECRETO_EN_CODIGO` | Contraseñas, tokens, claves de API y otros secretos escritos en el código. |
 | `CRIPTOGRAFIA_DEBIL` | Algoritmos o generadores inadecuados para contraseñas, tokens y operaciones criptográficas. |
 | `DEPURACION_OLVIDADA` | Funciones y llamadas de depuración que pueden exponer información o quedar en producción. |
-| `SEGURIDAD_IDENTIDAD` | Determinados riesgos de autenticación, sesión, LDAP y secretos de entorno versionados. |
 
 ### Reglas de proyecto y framework
 
 | Regla | Qué busca |
 |---|---|
+| `XSS_BLADE` | Salida sin escape mediante sintaxis Blade `{!! !!}`. |
+| `SEGURIDAD_IDENTIDAD` | Determinados riesgos de autenticación, sesión, LDAP y secretos de entorno versionados. |
 | `CONTROL_ACCESO_LARAVEL` | Rutas y acciones sensibles, comprobaciones de propiedad/IDOR y autorización mediante Policy, Gate o middleware `can`. Es específica y opcional. |
 | `CONFIG_LARAVEL` | Configuración de depuración, clave de aplicación, CSRF, CORS, cookies de sesión y paquetes de depuración. |
 | `CONFIG_CAKEPHP` | Configuración de depuración, salt, CSRF, cabeceras, HTTPS, configuración local y herramientas de depuración. |
