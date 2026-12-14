@@ -16,6 +16,7 @@ final class Registro
             new Codigo\EjecucionComandos(),
             new Codigo\EjecucionCodigo(),
             new Codigo\Deserializacion(),
+            new Codigo\Xxe(),
             new Codigo\InclusionDinamica(),
             new Codigo\RutaArchivo(),
             new Codigo\Ssrf(),
