@@ -23,17 +23,73 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
     protected function revisar(): void
     {
         if (!$this->proyecto->esLaravel()) return;
-        $rutas = $this->proyecto->leer('routes/web.php') ?? '';
-        $this->bloquesRol = $this->extraerBloquesRol($rutas);
+
         $this->revisarBypassLdap();
-        $this->revisarRutasActividad($rutas);
-        $this->revisarPropiedadActividad('routes/web.php', $rutas);
-        $rutasApi = $this->proyecto->leer('routes/api.php') ?? '';
-        if ($rutasApi !== '') $this->revisarPropiedadActividad('routes/api.php', $rutasApi);
-        $this->revisarPinesPublicos($rutas);
-        $this->revisarAsignacionRol($rutas);
         $this->revisarSeeder();
-        $this->revisarRateLimitLogin($rutas);
+
+        // Laravel permite registrar rutas desde cualquier ServiceProvider.
+        // Las aplicaciones modulares suelen usar app/Modules/*/Routes/*.php,
+        // por lo que limitarse a routes/web.php deja fuera casi toda su API web.
+        foreach ($this->archivosDeRutas() as $fichero => $rutas) {
+            $this->bloquesRol = $this->extraerBloquesRol($rutas);
+            $this->revisarRutasActividad($fichero, $rutas);
+            $this->revisarPropiedadActividad($fichero, $rutas);
+            $this->revisarPinesPublicos($fichero, $rutas);
+            $this->revisarAsignacionRol($rutas);
+            $this->revisarRateLimitLogin($fichero, $rutas);
+        }
+    }
+
+    /** @return array<string, string> */
+    private function archivosDeRutas(): array
+    {
+        $raiz = rtrim($this->proyecto->ruta, DIRECTORY_SEPARATOR);
+        $archivos = [];
+
+        foreach (['routes', 'app/Modules'] as $directorioRelativo) {
+            $directorioAbsoluto = $raiz . DIRECTORY_SEPARATOR . $directorioRelativo;
+            if (!is_dir($directorioAbsoluto)) continue;
+
+            $iterador = new RecursiveIteratorIterator(
+                new RecursiveCallbackFilterIterator(
+                    new RecursiveDirectoryIterator($directorioAbsoluto, FilesystemIterator::SKIP_DOTS),
+                    static function (SplFileInfo $actual) use ($directorioRelativo): bool {
+                        if ($actual->isLink()) return false;
+                        if ($actual->isDir()) {
+                            $nombre = $actual->getFilename();
+                            if (in_array($nombre, ['vendor', 'node_modules', 'storage', 'tests', '.git'], true)) {
+                                return false;
+                            }
+                            if ($directorioRelativo === 'app/Modules') {
+                                $relativa = str_replace('\\', '/', $actual->getPathname());
+                                $partes = explode('/Modules/', $relativa, 2);
+                                $resto = $partes[1] ?? '';
+                                $profundidad = substr_count(trim($resto, '/'), '/');
+                                return $profundidad <= 0 || $nombre === 'Routes';
+                            }
+                            return true;
+                        }
+
+                        if (!$actual->isFile() || !str_ends_with($actual->getFilename(), '.php')) return false;
+                        if ($directorioRelativo === 'routes') return true;
+                        return basename(dirname($actual->getPathname())) === 'Routes';
+                    }
+                )
+            );
+
+            foreach ($iterador as $fichero) {
+                $relativa = str_replace(
+                    DIRECTORY_SEPARATOR,
+                    '/',
+                    ltrim(substr($fichero->getPathname(), strlen($raiz)), DIRECTORY_SEPARATOR)
+                );
+                $contenido = $this->proyecto->leer($relativa);
+                if ($contenido !== null) $archivos[$relativa] = $contenido;
+            }
+        }
+
+        ksort($archivos);
+        return $archivos;
     }
 
     private function revisarBypassLdap(): void
@@ -63,7 +119,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         }
     }
 
-    private function revisarRutasActividad(string $rutas): void
+    private function revisarRutasActividad(string $ficheroRutas, string $rutas): void
     {
         $controlador = $this->proyecto->leer('app/Http/Controllers/Admin/ActividadController.php') ?? '';
         if ($controlador === '') return;
@@ -245,7 +301,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         return $segmento;
     }
 
-    private function revisarPinesPublicos(string $rutas): void
+    private function revisarPinesPublicos(string $ficheroRutas, string $rutas): void
     {
         $web = $this->proyecto->leer('app/Http/Controllers/WebController.php') ?? '';
         if ($web === '') return;
@@ -266,7 +322,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             $this->reportar(
                 Severidad::ALTA,
-                'routes/web.php',
+                $ficheroRutas,
                 $this->lineaDe($rutas, '/' . preg_quote($ruta, '/') . '/'),
                 "La ruta pública '{$ruta}' ejecuta una operación autenticada con un PIN de cuatro cifras y no declara limitación de intentos en la ruta.",
                 'Aplica throttle por IP y por identidad/PIN, añade retardos progresivos y monitoriza intentos fallidos. Valora aumentar la entropía del PIN si el modelo de uso lo permite.',
@@ -317,7 +373,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         }
     }
 
-    private function revisarRateLimitLogin(string $rutas): void
+    private function revisarRateLimitLogin(string $ficheroRutas, string $rutas): void
     {
         if (!preg_match('/Route::post\s*\(\s*[\'\"]\/admin\/login[\'\"][^;]*\);/i', $rutas, $m, PREG_OFFSET_CAPTURE)
             || str_contains(strtolower($m[0][0]), 'throttle')) return;
@@ -338,7 +394,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         if (!$limitadores) {
             $this->reportar(
                 Severidad::MEDIA,
-                'routes/web.php',
+                $ficheroRutas,
                 $this->lineaDe($rutas, '/\/admin\/login/'),
                 'El endpoint de login no declara throttle y no se encuentra una política RateLimiter::for en los proveedores revisados; facilita ataques de fuerza bruta contra cuentas locales o LDAP.',
                 'Aplica throttle al login con claves por IP y usuario, límites progresivos y registro/alertas de intentos fallidos.',
