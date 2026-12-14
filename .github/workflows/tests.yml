@@ -5,8 +5,8 @@ on:
   push:
     branches:
       - main
-      - audit-taint-fix
       - 'fix/**'
+      - 'audit/**'
   pull_request:
     branches:
       - main
