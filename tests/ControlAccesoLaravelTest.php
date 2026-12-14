@@ -19,6 +19,14 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['web', 'auth'])->group(function () {
     Route::put('/actividad/{id}', [ActividadController::class, 'update']);
+    Route::post('/relaciones/borrar', function ($request) {
+        $relacion = Relacion::findOrFail($request->input('id'));
+        $relacion->delete();
+    });
+    Route::post('/relaciones/borrar-segura', function ($request) {
+        Gate::authorize('delete', $relacion);
+        $relacion->delete();
+    });
 });
 PHP
         );
@@ -44,14 +52,20 @@ PHP
         );
         $hallazgos = (new ScanerPhp\Reglas\Proyecto\ControlAccesoLaravel())->analizar($proyecto);
 
+        $idor = false;
+        $escrituraSinPermiso = false;
         foreach ($hallazgos as $hallazgo) {
             if ($hallazgo->fichero === 'app/Http/Controllers/Admin/ActividadController.php'
                 && str_contains($hallazgo->descripcion, 'Posible IDOR')) {
-                return true;
+                $idor = true;
+            }
+            if ($hallazgo->fichero === 'app/Modules/Demo/Routes/web.php'
+                && str_contains($hallazgo->descripcion, 'modifica datos dentro de una closure')) {
+                $escrituraSinPermiso = true;
             }
         }
 
-        return false;
+        return $idor && $escrituraSinPermiso;
     } finally {
         $iterador = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
