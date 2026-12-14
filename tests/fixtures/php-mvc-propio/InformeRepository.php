@@ -9,6 +9,14 @@ final class InformeRepository
 
     public function buscarPorId(int $id): array
     {
-        return $this->db->query('SELECT * FROM informes WHERE id = ' . $id)->fetchAll();
+        $statement = $this->db->prepare('SELECT * FROM informes WHERE id = ?');
+        $statement->execute([$id]);
+        return $statement->fetchAll();
+    }
+
+    public function buscarDesdePeticion(): array
+    {
+        $id = $_GET['id'];
+        return $this->db->query('SELECT * FROM informes WHERE id = ' . $id)->fetchAll(); // SQL_INYECCION
     }
 }
