@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
+use PhpParser\Node\Expr\Closure;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
@@ -23,17 +26,160 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
     protected function revisar(): void
     {
         if (!$this->proyecto->esLaravel()) return;
-        $rutas = $this->proyecto->leer('routes/web.php') ?? '';
-        $this->bloquesRol = $this->extraerBloquesRol($rutas);
+
         $this->revisarBypassLdap();
-        $this->revisarRutasActividad($rutas);
-        $this->revisarPropiedadActividad('routes/web.php', $rutas);
-        $rutasApi = $this->proyecto->leer('routes/api.php') ?? '';
-        if ($rutasApi !== '') $this->revisarPropiedadActividad('routes/api.php', $rutasApi);
-        $this->revisarPinesPublicos($rutas);
-        $this->revisarAsignacionRol($rutas);
         $this->revisarSeeder();
-        $this->revisarRateLimitLogin($rutas);
+
+        // Laravel permite registrar rutas desde cualquier ServiceProvider.
+        // Las aplicaciones modulares suelen usar app/Modules/*/Routes/*.php,
+        // por lo que limitarse a routes/web.php deja fuera casi toda su API web.
+        foreach ($this->archivosDeRutas() as $fichero => $rutas) {
+            $this->bloquesRol = $this->extraerBloquesRol($rutas);
+            $this->revisarRutasActividad($fichero, $rutas);
+            $this->revisarPropiedadActividad($fichero, $rutas);
+            $this->revisarPinesPublicos($fichero, $rutas);
+            $this->revisarAsignacionRol($rutas);
+            $this->revisarRateLimitLogin($fichero, $rutas);
+            $this->revisarEscriturasEnClosures($fichero, $rutas);
+        }
+    }
+
+    /** @return array<string, string> */
+    private function archivosDeRutas(): array
+    {
+        $raiz = rtrim($this->proyecto->ruta, DIRECTORY_SEPARATOR);
+        $archivos = [];
+
+        foreach (['routes', 'app/Modules'] as $directorioRelativo) {
+            $directorioAbsoluto = $raiz . DIRECTORY_SEPARATOR . $directorioRelativo;
+            if (!is_dir($directorioAbsoluto)) continue;
+
+            $iterador = new \RecursiveIteratorIterator(
+                new \RecursiveCallbackFilterIterator(
+                    new \RecursiveDirectoryIterator($directorioAbsoluto, \FilesystemIterator::SKIP_DOTS),
+                    static function (\SplFileInfo $actual) use ($directorioRelativo): bool {
+                        if ($actual->isLink()) return false;
+                        if ($actual->isDir()) {
+                            $nombre = $actual->getFilename();
+                            if (in_array($nombre, ['vendor', 'node_modules', 'storage', 'tests', '.git'], true)) {
+                                return false;
+                            }
+                            if ($directorioRelativo === 'app/Modules') {
+                                $relativa = str_replace('\\', '/', $actual->getPathname());
+                                $partes = explode('/Modules/', $relativa, 2);
+                                $resto = $partes[1] ?? '';
+                                $profundidad = substr_count(trim($resto, '/'), '/');
+                                return $profundidad <= 0 || $nombre === 'Routes';
+                            }
+                            return true;
+                        }
+
+                        if (!$actual->isFile() || !str_ends_with($actual->getFilename(), '.php')) return false;
+                        if ($directorioRelativo === 'routes') return true;
+                        return basename(dirname($actual->getPathname())) === 'Routes';
+                    }
+                )
+            );
+
+            foreach ($iterador as $fichero) {
+                $relativa = str_replace(
+                    DIRECTORY_SEPARATOR,
+                    '/',
+                    ltrim(substr($fichero->getPathname(), strlen($raiz)), DIRECTORY_SEPARATOR)
+                );
+                $contenido = $this->proyecto->leer($relativa);
+                if ($contenido !== null) $archivos[$relativa] = $contenido;
+            }
+        }
+
+        ksort($archivos);
+        return $archivos;
+    }
+
+    /**
+     * Las rutas definidas con closures no pasan por FormRequest ni por el
+     * middleware de autorización de un controlador. Avisar cuando la propia
+     * closure modifica datos y no contiene una comprobación explícita.
+     */
+    private function revisarEscriturasEnClosures(string $ficheroRutas, string $rutas): void
+    {
+        try {
+            $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($rutas);
+            if ($ast === null) return;
+        } catch (\Throwable) {
+            return;
+        }
+
+        $finder = new NodeFinder();
+        foreach ($finder->findInstanceOf($ast, StaticCall::class) as $llamada) {
+            if (!$llamada->class instanceof \PhpParser\Node\Name
+                || !in_array(strtolower($llamada->class->toString()), ['route', '\illuminate\support\facades\route'], true)
+                || !in_array(strtolower($llamada->name->toString()), ['post', 'put', 'patch', 'delete', 'match', 'any'], true)) {
+                continue;
+            }
+
+            $closure = null;
+            foreach ($llamada->args as $argumento) {
+                if ($argumento->value instanceof Closure) {
+                    $closure = $argumento->value;
+                    break;
+                }
+            }
+            if ($closure === null || $closure->stmts === null) continue;
+
+            $ruta = '';
+            if (isset($llamada->args[0])) {
+                $valorRuta = $llamada->args[0]->value;
+                if ($valorRuta instanceof \PhpParser\Node\Scalar\String_) {
+                    $ruta = $valorRuta->value;
+                }
+            }
+
+            $escritura = false;
+            foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
+                if (in_array(strtolower($metodo->name->toString()), [
+                    'update', 'delete', 'save', 'forcedelete', 'increment', 'decrement',
+                ], true)) {
+                    $escritura = true;
+                    break;
+                }
+            }
+            if (!$escritura) {
+                foreach ($finder->findInstanceOf($closure->stmts, StaticCall::class) as $metodo) {
+                    if ($metodo->class instanceof \PhpParser\Node\Name
+                        && in_array(strtolower($metodo->class->toString()), ['db', '\illuminate\support\facades\db'], true)
+                        && in_array(strtolower($metodo->name->toString()), ['insert', 'update', 'delete', 'statement', 'unprepared'], true)) {
+                        $escritura = true;
+                        break;
+                    }
+                }
+            }
+            if (!$escritura && preg_match('/(?:eliminar|delete|destroy|remove|actualizar|update|guardar|save|toggle|activar|desactivar|active|activo|inactiv|enable|disable)/i', $ruta)) {
+                foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
+                    if (strtolower($metodo->name->toString()) === 'execute') {
+                        $escritura = true;
+                        break;
+                    }
+                }
+            }
+            if (!$escritura) continue;
+
+            $texto = (new Standard())->prettyPrint($closure->stmts);
+            if (preg_match('/Gate::(?:authorize|allows|denies)\s*\(|->authorize\s*\(|->can\s*\(|\bcan\s*\(/i', $texto)) {
+                continue;
+            }
+
+            $this->reportar(
+                Severidad::MEDIA,
+                $ficheroRutas,
+                $closure->getStartLine(),
+                "La ruta {$ruta} modifica datos dentro de una closure, pero no se aprecia una comprobación de autorización dentro de ella. El middleware de autenticación o acceso al módulo no necesariamente limita la acción de escritura.",
+                'Comprueba el permiso de la acción (crear, editar o borrar) mediante Gate/Policy, FormRequest o un servicio que aplique esa autorización. Verifica también que ningún middleware personalizado sustituya esta comprobación.',
+                null,
+                Certeza::POTENCIAL,
+                TipoHallazgo::RECOMENDACION,
+            );
+        }
     }
 
     private function revisarBypassLdap(): void
@@ -63,7 +209,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         }
     }
 
-    private function revisarRutasActividad(string $rutas): void
+    private function revisarRutasActividad(string $ficheroRutas, string $rutas): void
     {
         $controlador = $this->proyecto->leer('app/Http/Controllers/Admin/ActividadController.php') ?? '';
         if ($controlador === '') return;
@@ -83,7 +229,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                 : "La ruta '{$ruta}' expone la acción '{$accion}' bajo autenticación general, sin middleware de rol; la acción consulta o exporta datos de actividad de múltiples usuarios. Revisar si el rol empleado debe tener acceso global.";
             $this->reportar(
                 $severidad,
-                'routes/web.php',
+                $ficheroRutas,
                 $this->lineaDe($rutas, '/' . preg_quote(trim($ruta, '/'), '/') . '/'),
                 $descripcion,
                 'Añade middleware/política de rol para vistas globales y comprueba en servidor que el usuario autenticado puede consultar el user_id solicitado. No confíes en ocultar filtros en la interfaz.',
@@ -245,7 +391,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         return $segmento;
     }
 
-    private function revisarPinesPublicos(string $rutas): void
+    private function revisarPinesPublicos(string $ficheroRutas, string $rutas): void
     {
         $web = $this->proyecto->leer('app/Http/Controllers/WebController.php') ?? '';
         if ($web === '') return;
@@ -266,7 +412,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             $this->reportar(
                 Severidad::ALTA,
-                'routes/web.php',
+                $ficheroRutas,
                 $this->lineaDe($rutas, '/' . preg_quote($ruta, '/') . '/'),
                 "La ruta pública '{$ruta}' ejecuta una operación autenticada con un PIN de cuatro cifras y no declara limitación de intentos en la ruta.",
                 'Aplica throttle por IP y por identidad/PIN, añade retardos progresivos y monitoriza intentos fallidos. Valora aumentar la entropía del PIN si el modelo de uso lo permite.',
@@ -317,7 +463,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         }
     }
 
-    private function revisarRateLimitLogin(string $rutas): void
+    private function revisarRateLimitLogin(string $ficheroRutas, string $rutas): void
     {
         if (!preg_match('/Route::post\s*\(\s*[\'\"]\/admin\/login[\'\"][^;]*\);/i', $rutas, $m, PREG_OFFSET_CAPTURE)
             || str_contains(strtolower($m[0][0]), 'throttle')) return;
@@ -338,7 +484,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         if (!$limitadores) {
             $this->reportar(
                 Severidad::MEDIA,
-                'routes/web.php',
+                $ficheroRutas,
                 $this->lineaDe($rutas, '/\/admin\/login/'),
                 'El endpoint de login no declara throttle y no se encuentra una política RateLimiter::for en los proveedores revisados; facilita ataques de fuerza bruta contra cuentas locales o LDAP.',
                 'Aplica throttle al login con claves por IP y usuario, límites progresivos y registro/alertas de intentos fallidos.',
