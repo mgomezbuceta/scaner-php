@@ -130,7 +130,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             $escritura = false;
             foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
                 if (in_array(strtolower($metodo->name->toString()), [
-                    'update', 'delete', 'save', 'forceDelete', 'increment', 'decrement',
+                    'update', 'delete', 'save', 'forcedelete', 'increment', 'decrement',
                 ], true)) {
                     $escritura = true;
                     break;
