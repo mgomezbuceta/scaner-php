@@ -219,6 +219,8 @@ final class InyeccionSql extends ReglaBase
             'illuminate\database\mysqlconnection',
             'illuminate\database\postgresconnection',
             'illuminate\database\sqliteconnection',
+            'cake\database\connection',
+            'cake\database\connectioninterface',
         ], true)) {
             return true;
         }
