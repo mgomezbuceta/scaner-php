@@ -286,6 +286,7 @@ final class Aplicacion
           --omitir-reglas=ID,ID      No ejecuta estas reglas
           --excluir=dir,dir          Directorios adicionales a excluir (relativos al proyecto)
           --incluir-tests            Analiza también tests/
+          --incluir-reglas-especificas Activa heurísticas específicas de CakePHP/Laravel
           --con-red                  Consulta Packagist para comprobar dependencias (opt-in; envía nombres de paquetes)
           --sin-red                  Desactiva la consulta de red (comportamiento por defecto)
           --sin-color                Desactiva los colores
