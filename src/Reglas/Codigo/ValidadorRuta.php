@@ -41,7 +41,7 @@ final class ValidadorRuta
         }
 
         if ($clase === null || $archivo === null) return false;
-        return self::metodoValida($ctx, $archivo, $clase, $expresion->name->toString(), 0);
+        return self::metodoValida($ctx, $archivo, $clase, $expresion->name->toString(), 0)
             || self::metodoValidaSegmento($ctx, $archivo, $clase, $expresion->name->toString());
     }
 
