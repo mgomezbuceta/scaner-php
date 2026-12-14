@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
+use PhpParser\Node\Expr\Closure;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
@@ -37,6 +40,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             $this->revisarPinesPublicos($fichero, $rutas);
             $this->revisarAsignacionRol($rutas);
             $this->revisarRateLimitLogin($fichero, $rutas);
+            $this->revisarEscriturasEnClosures($fichero, $rutas);
         }
     }
 
@@ -90,6 +94,84 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
         ksort($archivos);
         return $archivos;
+    }
+
+    /**
+     * Las rutas definidas con closures no pasan por FormRequest ni por el
+     * middleware de autorización de un controlador. Avisar cuando la propia
+     * closure modifica datos y no contiene una comprobación explícita.
+     */
+    private function revisarEscriturasEnClosures(string $ficheroRutas, string $rutas): void
+    {
+        try {
+            $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($rutas);
+            if ($ast === null) return;
+        } catch (\Throwable) {
+            return;
+        }
+
+        $finder = new NodeFinder();
+        foreach ($finder->findInstanceOf($ast, StaticCall::class) as $llamada) {
+            if (!$llamada->class instanceof \PhpParser\Node\Name
+                || !in_array(strtolower($llamada->class->toString()), ['route', '\illuminate\support\facades\route'], true)
+                || !in_array(strtolower($llamada->name->toString()), ['post', 'put', 'patch', 'delete', 'match', 'any'], true)) {
+                continue;
+            }
+
+            $closure = null;
+            foreach ($llamada->args as $argumento) {
+                if ($argumento->value instanceof Closure) {
+                    $closure = $argumento->value;
+                    break;
+                }
+            }
+            if ($closure === null || $closure->stmts === null) continue;
+
+            $escritura = false;
+            foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
+                if (in_array(strtolower($metodo->name->toString()), [
+                    'update', 'delete', 'save', 'forceDelete', 'increment', 'decrement',
+                ], true)) {
+                    $escritura = true;
+                    break;
+                }
+            }
+            if (!$escritura) {
+                foreach ($finder->findInstanceOf($closure->stmts, StaticCall::class) as $metodo) {
+                    if ($metodo->class instanceof \PhpParser\Node\Name
+                        && in_array(strtolower($metodo->class->toString()), ['db', '\illuminate\support\facades\db'], true)
+                        && in_array(strtolower($metodo->name->toString()), ['insert', 'update', 'delete', 'statement', 'unprepared'], true)) {
+                        $escritura = true;
+                        break;
+                    }
+                }
+            }
+            if (!$escritura) continue;
+
+            $texto = (new Standard())->prettyPrint($closure->stmts);
+            if (preg_match('/Gate::(?:authorize|allows|denies)\s*\(|->authorize\s*\(|->can\s*\(|\bcan\s*\(/i', $texto)) {
+                continue;
+            }
+
+            $ruta = '';
+            if (isset($llamada->args[0])) {
+                $valorRuta = $llamada->args[0]->value;
+                if ($valorRuta instanceof \PhpParser\Node\Scalar\String_) {
+                    $ruta = $valorRuta->value;
+                }
+            }
+
+            $this->reportar(
+                Severidad::MEDIA,
+                $ficheroRutas,
+                $closure->getStartLine(),
+                "La ruta {$ruta} modifica datos dentro de una closure, pero no se aprecia una comprobación de autorización dentro de ella. El middleware de autenticación o acceso al módulo no necesariamente limita la acción de escritura.",
+                'Comprueba el permiso de la acción (crear, editar o borrar) mediante Gate/Policy, FormRequest o un servicio que aplique esa autorización. Verifica también que ningún middleware personalizado sustituya esta comprobación.',
+                null,
+                Certeza::POTENCIAL,
+                TipoHallazgo::RECOMENDACION,
+            );
+        }
     }
 
     private function revisarBypassLdap(): void
