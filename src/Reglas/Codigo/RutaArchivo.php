@@ -121,9 +121,8 @@ final class RutaArchivo extends ReglaBase
     }
 
     /**
-     * basename() acota el último segmento cuando se combina con un prefijo
-     * literal y un helper de directorio conocido. No se aplica a basename()
-     * aislado ni a rutas de inclusión, que tienen otra semántica.
+     * basename() por sí solo no basta: basename('..') sigue devolviendo '..'.
+     * Solo se acepta si también se eliminan los puntos iniciales del segmento.
      */
     private function esRutaAcotada(Expr $ruta): bool
     {
@@ -160,9 +159,18 @@ final class RutaArchivo extends ReglaBase
 
     private function esBasename(Expr $expresion): bool
     {
-        return $expresion instanceof Expr\FuncCall
-            && $expresion->name instanceof Node\Name
-            && strtolower($expresion->name->getLast()) === 'basename'
-            && isset($expresion->args[0]);
+        if (!$expresion instanceof Expr\FuncCall
+            || !$expresion->name instanceof Node\Name
+            || strtolower($expresion->name->getLast()) !== 'ltrim') {
+            return false;
+        }
+
+        $base = $expresion->args[0]->value ?? null;
+        $mascara = $expresion->args[1]->value ?? null;
+        return $base instanceof Expr\FuncCall
+            && $base->name instanceof Node\Name
+            && strtolower($base->name->getLast()) === 'basename'
+            && $mascara instanceof Node\Scalar\String_
+            && str_contains($mascara->value, '.');
     }
 }
