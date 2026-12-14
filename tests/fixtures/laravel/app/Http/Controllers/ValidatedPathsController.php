@@ -16,7 +16,12 @@ class ValidatedPathsController
             return null;
         }
 
-        return Storage::exists($ruta) ? $ruta : null;
+        $real = realpath(storage_path($ruta));
+        if ($real === false || !str_starts_with($real, storage_path('tmp/uploads/'))) {
+            return null;
+        }
+
+        return $ruta;
     }
 
     public function leerRutaTemporal($request)
