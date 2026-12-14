@@ -127,6 +127,14 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             }
             if ($closure === null || $closure->stmts === null) continue;
 
+            $ruta = '';
+            if (isset($llamada->args[0])) {
+                $valorRuta = $llamada->args[0]->value;
+                if ($valorRuta instanceof \PhpParser\Node\Scalar\String_) {
+                    $ruta = $valorRuta->value;
+                }
+            }
+
             $escritura = false;
             foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
                 if (in_array(strtolower($metodo->name->toString()), [
@@ -146,19 +154,19 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                     }
                 }
             }
+            if (!$escritura && preg_match('/(?:eliminar|delete|destroy|remove|actualizar|update|guardar|save|toggle|activar|desactivar)/i', $ruta)) {
+                foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
+                    if (strtolower($metodo->name->toString()) === 'execute') {
+                        $escritura = true;
+                        break;
+                    }
+                }
+            }
             if (!$escritura) continue;
 
             $texto = (new Standard())->prettyPrint($closure->stmts);
             if (preg_match('/Gate::(?:authorize|allows|denies)\s*\(|->authorize\s*\(|->can\s*\(|\bcan\s*\(/i', $texto)) {
                 continue;
-            }
-
-            $ruta = '';
-            if (isset($llamada->args[0])) {
-                $valorRuta = $llamada->args[0]->value;
-                if ($valorRuta instanceof \PhpParser\Node\Scalar\String_) {
-                    $ruta = $valorRuta->value;
-                }
             }
 
             $this->reportar(
