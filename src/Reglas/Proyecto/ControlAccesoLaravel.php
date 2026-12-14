@@ -154,7 +154,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
                     }
                 }
             }
-            if (!$escritura && preg_match('/(?:eliminar|delete|destroy|remove|actualizar|update|guardar|save|toggle|activar|desactivar)/i', $ruta)) {
+            if (!$escritura && preg_match('/(?:eliminar|delete|destroy|remove|actualizar|update|guardar|save|toggle|activar|desactivar|active|activo|inactiv|enable|disable)/i', $ruta)) {
                 foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
                     if (strtolower($metodo->name->toString()) === 'execute') {
                         $escritura = true;
