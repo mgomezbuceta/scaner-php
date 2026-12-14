@@ -71,7 +71,8 @@ final class ValidadorRuta
 
                 $parametro = preg_quote($miembro->params[0]->var->name, '/');
                 $texto = (new Standard())->prettyPrint($miembro->stmts);
-                $devuelveEntrada = preg_match('/return\s+\$' . $parametro . '\s*;/i', $texto) === 1;
+                $devuelveEntrada = preg_match('/return\s+\$' . $parametro . '\s*;/i', $texto) === 1
+                    || preg_match('/return\s+[^;]*\?\s*\$' . $parametro . '\s*:\s*null\s*;/i', $texto) === 1;
                 if (!$devuelveEntrada
                     && preg_match('/return\s+\$this->([A-Za-z_]\w*)\s*\(\s*\$' . $parametro . '\s*\)/i', $texto, $delegacion)) {
                     if (self::metodoValida($ctx, $archivo, $claseNombre, $delegacion[1], $profundidad + 1)) {
@@ -85,7 +86,40 @@ final class ValidadorRuta
                 $rechazaEntradaInvalida = preg_match('/throw\s+|abort\s*\(|return\s+null\b/i', $texto) === 1;
                 $acotaDirectorio = preg_match('/str_starts_with\s*\(\s*\$' . $parametro . '\s*,\s*[\'\"][^\'\"]+[\'\"]/i', $texto) === 1
                     || (str_contains($texto, 'realpath(') && str_contains($texto, 'str_starts_with('))
-                    || preg_match('/verificarContencion\s*\(\s*\$' . $parametro . '\s*\)/i', $texto) === 1;
+                    || preg_match('/(?:verificarContencion|verifyContainment|assertWithin|ensureWithin)\s*\(\s*\
+
+                if ($rechazaTraversal && $rechazaEntradaInvalida && $acotaDirectorio) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static function archivoDeClase(Contexto $ctx, string $clase): ?string
+    {
+        $composer = json_decode($ctx->proyecto->leer('composer.json') ?? '', true);
+        $mapas = array_merge(
+            $composer['autoload']['psr-4'] ?? [],
+            $composer['autoload-dev']['psr-4'] ?? [],
+        );
+        if (!isset($mapas['App\\'])) $mapas['App\\'] = 'app/';
+
+        foreach ($mapas as $prefijo => $directorios) {
+            if (!str_starts_with($clase . '\\', (string) $prefijo)) continue;
+            $resto = substr($clase, strlen((string) $prefijo));
+            foreach (is_array($directorios) ? $directorios : [$directorios] as $directorio) {
+                $ruta = trim(str_replace('\\', '/', (string) $directorio), '/') . '/'
+                    . str_replace('\\', '/', $resto) . '.php';
+                if ($ctx->proyecto->leer($ruta) !== null) return $ruta;
+            }
+        }
+
+        return null;
+    }
+}
+ . $parametro . '\s*\)/i', $texto) === 1;
 
                 if ($rechazaTraversal && $rechazaEntradaInvalida && $acotaDirectorio) {
                     return true;
