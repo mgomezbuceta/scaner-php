@@ -8,6 +8,14 @@ use ScanerPhp\Nucleo\Severidad;
 /** Salida sin escapar en plantillas Blade: {!! ... !!} */
 final class XssBlade extends ReglaProyectoBase
 {
+    private const DIRECTORIOS_EXCLUIDOS = [
+        '.git',
+        'vendor',
+        'node_modules',
+        'storage',
+        'tests',
+    ];
+
     /** Expresiones habituales que devuelven HTML generado por el propio framework. */
     private const SEGURAS = [
         '/^csrf_field\(\)$/', '/^method_field\(/', '/^\$slot$/',
@@ -31,19 +39,42 @@ final class XssBlade extends ReglaProyectoBase
         if (!$this->proyecto->esLaravel()) {
             return;
         }
-        $vistas = $this->proyecto->rutaAbsoluta('resources/views');
-        if (!is_dir($vistas)) {
-            return;
-        }
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($vistas, \FilesystemIterator::SKIP_DOTS)) as $fichero) {
-            if (!str_ends_with($fichero->getFilename(), '.blade.php')) {
-                continue;
+
+        // Laravel permite registrar vistas desde cualquier directorio mediante
+        // loadViewsFrom(). No limitar el análisis a resources/views: las
+        // aplicaciones modulares suelen alojarlas en app/Modules/*/Views.
+        $raiz = $this->proyecto->ruta;
+        $directorio = new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS);
+        $filtro = new \RecursiveCallbackFilterIterator(
+            $directorio,
+            static function (\SplFileInfo $actual) use ($raiz): bool {
+                if ($actual->isLink()) {
+                    return false;
+                }
+
+                $relativa = trim(substr($actual->getPathname(), strlen($raiz)), DIRECTORY_SEPARATOR);
+                $segmentos = explode(DIRECTORY_SEPARATOR, $relativa);
+
+                if ($actual->isDir()) {
+                    return !array_intersect($segmentos, self::DIRECTORIOS_EXCLUIDOS);
+                }
+
+                return $actual->isFile() && str_ends_with($actual->getFilename(), '.blade.php');
             }
-            $relativa = 'resources/views/' . ltrim(substr($fichero->getPathname(), strlen($vistas)), '/');
+        );
+        $iterador = new \RecursiveIteratorIterator($filtro);
+
+        foreach ($iterador as $fichero) {
+            $relativa = str_replace(
+                DIRECTORY_SEPARATOR,
+                '/',
+                ltrim(substr($fichero->getPathname(), strlen($raiz)), DIRECTORY_SEPARATOR)
+            );
             $contenido = (string) $this->proyecto->leer($relativa);
             if (!preg_match_all('/\{!!\s*(.+?)\s*!!\}/s', $contenido, $coincidencias, PREG_OFFSET_CAPTURE)) {
                 continue;
             }
+
             foreach ($coincidencias[1] as [$expresion, $offset]) {
                 if ($this->esSegura($expresion)) {
                     continue;
