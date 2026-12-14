@@ -5,7 +5,6 @@ namespace ScanerPhp\Reglas\Codigo;
 
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
-use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
@@ -81,12 +80,12 @@ final class ValidadorRuta
                 }
                 if (!$devuelveEntrada) continue;
 
-                $rechazaTraversal = preg_match('/str_contains\s*\(\s*\$' . $parametro . '\s*,\s*[\'\"]\.\.[\'\"]\s*\)/i', $texto) === 1
-                    || preg_match('/===\s*[\'\"]\.\.[\'\"]/', $texto) === 1;
+                $rechazaTraversal = preg_match('/str_contains\s*\(\s*\$' . $parametro . '\s*,\s*[\'"]\.\.[\'"]\s*\)/i', $texto) === 1
+                    || preg_match('/===\s*[\'"]\.\.[\'"]/', $texto) === 1;
                 $rechazaEntradaInvalida = preg_match('/throw\s+|abort\s*\(|return\s+null\b/i', $texto) === 1;
-                $acotaDirectorio = preg_match('/str_starts_with\s*\(\s*\$' . $parametro . '\s*,\s*[\'\"][^\'\"]+[\'\"]/i', $texto) === 1
+                $acotaDirectorio = preg_match('/str_starts_with\s*\(\s*\$' . $parametro . '\s*,\s*[\'"][^\'"]+[\'"]/i', $texto) === 1
                     || (str_contains($texto, 'realpath(') && str_contains($texto, 'str_starts_with('))
-                    || preg_match('/(?:verificarContencion|verifyContainment|assertWithin|ensureWithin)\s*\(\s*\
+                    || preg_match('/(?:verificarContencion|verifyContainment|assertWithin|ensureWithin)\s*\(\s*\$' . $parametro . '\s*\)/i', $texto) === 1;
 
                 if ($rechazaTraversal && $rechazaEntradaInvalida && $acotaDirectorio) {
                     return true;
@@ -99,39 +98,7 @@ final class ValidadorRuta
 
     private static function archivoDeClase(Contexto $ctx, string $clase): ?string
     {
-        $composer = json_decode($ctx->proyecto->leer('composer.json') ?? '', true);
-        $mapas = array_merge(
-            $composer['autoload']['psr-4'] ?? [],
-            $composer['autoload-dev']['psr-4'] ?? [],
-        );
-        if (!isset($mapas['App\\'])) $mapas['App\\'] = 'app/';
-
-        foreach ($mapas as $prefijo => $directorios) {
-            if (!str_starts_with($clase . '\\', (string) $prefijo)) continue;
-            $resto = substr($clase, strlen((string) $prefijo));
-            foreach (is_array($directorios) ? $directorios : [$directorios] as $directorio) {
-                $ruta = trim(str_replace('\\', '/', (string) $directorio), '/') . '/'
-                    . str_replace('\\', '/', $resto) . '.php';
-                if ($ctx->proyecto->leer($ruta) !== null) return $ruta;
-            }
-        }
-
-        return null;
-    }
-}
- . $parametro . '\s*\)/i', $texto) === 1;
-
-                if ($rechazaTraversal && $rechazaEntradaInvalida && $acotaDirectorio) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static function archivoDeClase(Contexto $ctx, string $clase): ?string
-    {
+        $clase = ltrim($clase, '\\');
         $composer = json_decode($ctx->proyecto->leer('composer.json') ?? '', true);
         $mapas = array_merge(
             $composer['autoload']['psr-4'] ?? [],
