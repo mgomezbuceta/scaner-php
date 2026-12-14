@@ -6,8 +6,9 @@ function comprobarControlAccesoLaravelRutasModulares(): bool
     $base = sys_get_temp_dir() . '/scaner-laravel-rutas-modulares-' . bin2hex(random_bytes(5));
     $rutas = $base . '/app/Modules/Demo/Routes';
     $controladores = $base . '/app/Http/Controllers/Admin';
+    $acciones = $base . '/app/Actions';
 
-    if (!mkdir($rutas, 0700, true) || !mkdir($controladores, 0700, true)) {
+    if (!mkdir($rutas, 0700, true) || !mkdir($controladores, 0700, true) || !mkdir($acciones, 0700, true)) {
         return false;
     }
 
@@ -15,6 +16,8 @@ function comprobarControlAccesoLaravelRutasModulares(): bool
         file_put_contents($rutas . '/web.php', <<<'PHP'
 <?php
 use App\Http\Controllers\Admin\ActividadController;
+use App\Actions\DeleteGuardedAction;
+use App\Actions\DeleteOpenAction;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['web', 'auth'])->group(function () {
@@ -26,6 +29,12 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::post('/relaciones/borrar-segura', function ($request) {
         Gate::authorize('delete', $relacion);
         $relacion->delete();
+    });
+    Route::delete('/records/{id}/delete-guarded', function ($id) {
+        app(DeleteGuardedAction::class)->execute($id);
+    });
+    Route::delete('/records/{id}/delete-open', function ($id) {
+        app(DeleteOpenAction::class)->execute($id);
     });
 });
 PHP
@@ -45,6 +54,33 @@ class ActividadController
 PHP
         );
 
+        file_put_contents($acciones . '/DeleteGuardedAction.php', <<<'PHP'
+<?php
+namespace App\Actions;
+class DeleteGuardedAction
+{
+    public function execute($id)
+    {
+        $record = Record::findOrFail($id);
+        Gate::authorize('delete', $record);
+        $record->delete();
+    }
+}
+PHP
+        );
+        file_put_contents($acciones . '/DeleteOpenAction.php', <<<'PHP'
+<?php
+namespace App\Actions;
+class DeleteOpenAction
+{
+    public function execute($id)
+    {
+        Record::findOrFail($id)->delete();
+    }
+}
+PHP
+        );
+
         $proyecto = new ScanerPhp\Nucleo\Proyecto(
             $base,
             ScanerPhp\Nucleo\TipoFramework::LARAVEL,
@@ -54,6 +90,8 @@ PHP
 
         $idor = false;
         $escrituraSinPermiso = false;
+        $delegadaAutorizadaNoAlertada = true;
+        $delegadaSinAutorizacionAlertada = false;
         foreach ($hallazgos as $hallazgo) {
             if ($hallazgo->fichero === 'app/Http/Controllers/Admin/ActividadController.php'
                 && str_contains($hallazgo->descripcion, 'Posible IDOR')) {
@@ -62,10 +100,12 @@ PHP
             if ($hallazgo->fichero === 'app/Modules/Demo/Routes/web.php'
                 && str_contains($hallazgo->descripcion, 'modifica datos dentro de una closure')) {
                 $escrituraSinPermiso = true;
+                if (str_contains($hallazgo->descripcion, '/records/{id}/delete-guarded')) $delegadaAutorizadaNoAlertada = false;
+                if (str_contains($hallazgo->descripcion, '/records/{id}/delete-open')) $delegadaSinAutorizacionAlertada = true;
             }
         }
 
-        return $idor && $escrituraSinPermiso;
+        return $idor && $escrituraSinPermiso && $delegadaAutorizadaNoAlertada && $delegadaSinAutorizacionAlertada;
     } finally {
         $iterador = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
