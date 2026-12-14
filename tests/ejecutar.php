@@ -516,7 +516,8 @@ $apiPolicyNoIdor = array_filter($hallazgosControlLaravel, fn ($h) =>
     && str_contains($h['descripcion'], "acción 'update'")
 );
 comprobar($idorApi !== [], 'Laravel debe revisar rutas api.php y resolver el controlador importado aunque exista otro candidato');
-comprobar($idorApi !== [], 'comparar request.user_id y autorizar viewAny no debe ocultar un IDOR sobre un registro individual');
+comprobar($idorCorreccion !== [], 'la acción correct dentro de middleware de rol debe comprobar también la propiedad del registro');
+comprobar($idorExportacion !== [], 'la exportación por userId debe comprobar la propiedad del registro');
 $idorResource = array_filter($hallazgosControlLaravel, fn ($h) =>
     $h['regla'] === 'CONTROL_ACCESO_LARAVEL'
     && $h['fichero'] === 'app/Http/Controllers/ActividadController.php'
