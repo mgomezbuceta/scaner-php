@@ -18,6 +18,7 @@ require __DIR__ . '/regresion_taint_operadores.php';
 require __DIR__ . '/InfraestructuraTest.php';
 require __DIR__ . '/ControlAccesoLaravelTest.php';
 require __DIR__ . '/XssBladeTest.php';
+require __DIR__ . '/XXETest.php';
 
 function analizar(string $ruta, bool $incluirReglasEspecificas = false, bool $incluirTests = false, array $excluir = []): array
 {
@@ -41,6 +42,10 @@ function comprobar(bool $condicion, string $mensaje): void
         $fallos++;
         fwrite(STDOUT, "  ✘ {$mensaje}\n");
     }
+}
+
+foreach (comprobarXXE() as $nombre => $correcta) {
+    comprobar($correcta, "XXE: {$nombre}");
 }
 
 $hallazgosPhpGenerico = analizar(__DIR__ . '/fixtures/php-generico');
