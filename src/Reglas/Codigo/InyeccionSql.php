@@ -26,7 +26,7 @@ final class InyeccionSql extends ReglaBase
     ];
 
     /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
-    private const METODOS_CONEXION = ['execute', 'executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
+    private const METODOS_CONEXION = ['executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
 
     /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
@@ -111,6 +111,22 @@ final class InyeccionSql extends ReglaBase
             }
         }
 
+        // CakePHP Connection::execute() recibe SQL como primer argumento.
+        // En PDOStatement::execute() y en servicios de aplicación suele recibir parámetros/datos.
+        if ($metodo === 'execute' && $ctx->proyecto->esCake()) {
+            $sql = $this->arg($nodo, 0);
+            $esConexion = $this->esConexionSql($nodo->var, $ctx) === true;
+            $esCadenaSqlConstruida = $sql instanceof Expr\BinaryOp\Concat
+                || $sql instanceof Node\Scalar\InterpolatedString
+                || ($sql instanceof Expr\FuncCall
+                    && in_array($this->funcion($sql), ['sprintf', 'vsprintf', 'str_replace', 'implode', 'strtr'], true))
+                || ($sql instanceof Expr\Variable && $ctx->nivel($sql) === Nivel::DINAMICO);
+            if ($sql !== null && ($esConexion || $esCadenaSqlConstruida)) {
+                $this->evaluarSql($ctx, $nodo, $sql, '->execute() de conexión CakePHP');
+            }
+            return;
+        }
+
         if (in_array($metodo, self::METODOS_CONEXION, true)) {
             $sql = $this->argumentoSql($nodo, 0);
             // $query->execute() / $tabla->query() sin argumentos o con arrays de parámetros no son SQL.
@@ -169,7 +185,7 @@ final class InyeccionSql extends ReglaBase
             in_array($metodo, ['executequery', 'executestatement', 'rawquery'], true) => 'sql',
             $metodo === 'exec' => 'statement',
             in_array($metodo, self::METODOS_RAW, true) => in_array($metodo, ['selectraw', 'fromraw', 'joinraw'], true) ? 'expression' : 'sql',
-            in_array($metodo, self::METODOS_CONEXION, true) => $metodo === 'execute' ? 'params' : 'query',
+            in_array($metodo, self::METODOS_CONEXION, true) => 'query',
             default => null,
         };
 

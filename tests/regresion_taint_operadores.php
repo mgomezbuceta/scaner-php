@@ -348,12 +348,21 @@ function comprobarSqlConexionTaint(): bool
             }
         }
 
-        $codigoVariable = '<?php $sql = $_GET["sql"]; $pdo->execute($sql);';
+        $codigoVariable = '<?php $data = $request->validated(); $action->execute($data);';
         $astVariable = $parser->parse($codigoVariable);
         $contextoVariable = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigoVariable);
-        $contextoVariable->alcances->asignar('sql', Nivel::CONTAMINADO);
+        $contextoVariable->alcances->asignar('data', Nivel::CONTAMINADO);
         $regla->inspeccionar($astVariable[1]->expr, $contextoVariable);
-        return $contextoVariable->hallazgos() !== [];
+        if ($contextoVariable->hallazgos() !== []) {
+            return false;
+        }
+
+        $codigoPdo = '<?php $sql = $_GET["sql"]; $statement->execute($sql);';
+        $astPdo = $parser->parse($codigoPdo);
+        $contextoPdo = new ScanerPhp\Analisis\Contexto($proyecto, 'consulta.php', $codigoPdo);
+        $contextoPdo->alcances->asignar('sql', Nivel::CONTAMINADO);
+        $regla->inspeccionar($astPdo[1]->expr, $contextoPdo);
+        return $contextoPdo->hallazgos() === [];
     } finally {
         @rmdir($directorio);
     }
