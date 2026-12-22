@@ -55,15 +55,25 @@ final class Proyecto
         $this->permisoEnv = $permitido;
     }
 
-    /** @return list<string> .env y, en CakePHP, config/app_local.php presentes, se puedan leer o no */
+    /**
+     * Ficheros de configuración local que exigen permiso, se puedan leer o no: los .env y, solo si
+     * no hay ninguno, config/app_local.php de CakePHP, que entonces ocupa su lugar.
+     *
+     * @return list<string>
+     */
     public function ficherosEnv(): array
     {
-        // Con config/ inaccesible tampoco se reconoce CakePHP: se comprueba en todo proyecto que no sea Laravel.
-        return array_values(array_filter($this->esLaravel() ? ['.env'] : ['config/.env', 'config/app_local.php', '.env'], function (string $relativa): bool {
+        $presente = function (string $relativa): bool {
             $ruta = $this->ruta . '/' . $relativa;
             // Sin acceso al directorio no se puede saber si el fichero existe: se trata como presente.
             return file_exists($ruta) || is_link($ruta) || (is_dir(dirname($ruta)) && !is_executable(dirname($ruta)));
-        }));
+        };
+        if ($this->esLaravel()) {
+            return array_values(array_filter(['.env'], $presente));
+        }
+        // Con config/ inaccesible tampoco se reconoce CakePHP: se comprueba en todo proyecto que no sea Laravel.
+        $env = array_values(array_filter(['config/.env', '.env'], $presente));
+        return $env !== [] ? $env : array_values(array_filter(['config/app_local.php'], $presente));
     }
 
     /** Motivo por el que un .env presente no se puede leer, sin llegar a abrirlo; null si es legible. */

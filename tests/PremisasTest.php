@@ -121,6 +121,14 @@ function comprobarPremisas(): array
         symlink($base . '/local-real.php', $cake . '/config/app_local.php');
         $detiene('app_local.php enlazado');
         unlink($cake . '/config/app_local.php');
+        file_put_contents($cake . '/config/app_local.php', "<?php return ['debug' => true];");
+        file_put_contents($cake . '/config/.env', 'A=1');
+        $ejecutar(true, $cake, "--salida={$base}/k.json");
+        $r['con .env no se pide permiso para app_local.php'] = str_contains(implode($preguntas), 'config/.env') && !str_contains(implode($preguntas), 'app_local');
+        $r['con .env autorizado también se revisa app_local.php'] = str_contains((string) file_get_contents("{$base}/k.json"), 'config/app_local.php');
+        $r['con .env denegado se detiene igualmente'] = $ejecutar(false, $cake, "--salida={$base}/l.json") === Aplicacion::SALIDA_ERROR && !file_exists("{$base}/l.json");
+        unlink($cake . '/config/.env');
+        unlink($cake . '/config/app_local.php');
         file_put_contents($cake . '/config/app_local.example.php', '<?php return [];');
         $r['app_local.example.php no necesita permiso'] = $ejecutar(null, $cake, "--salida={$base}/i.json") !== Aplicacion::SALIDA_ERROR;
         mkdir($laravel . '/config');

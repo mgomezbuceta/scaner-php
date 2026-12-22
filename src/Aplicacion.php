@@ -86,7 +86,7 @@ final class Aplicacion
     }
 
     /**
-     * Si el proyecto tiene un .env (o config/app_local.php en CakePHP), hay que poder leerlo: sin permiso, o si no se puede abrir por
+     * Si el proyecto tiene un .env (o, a falta de este, config/app_local.php en CakePHP), hay que poder leerlo: sin permiso, o si no se puede abrir por
      * cualquier otra razón, no se analiza nada. Un informe sin esa configuración podría dar una
      * falsa sensación de seguridad.
      */
@@ -102,7 +102,7 @@ final class Aplicacion
             }
         }
         if (!$autorizado) {
-            $lista = preg_replace('/, ([^,]+)$/', ' y $1', implode(', ', $ficheros)) ?? implode(', ', $ficheros);
+            $lista = implode(' y ', $ficheros);
             $respuesta = $this->preguntar(
                 "Para analizar el proyecto hay que leer {$lista}. No se modifica y sus valores no aparecen en el informe. Sin permiso, el análisis se detiene. ¿Permites leerlo?",
                 false
@@ -424,8 +424,8 @@ final class Aplicacion
         Opciones:
           --salida=FICHERO           Guarda el informe fuera del proyecto; .html o .json fijan el formato
           --formato=consola|html|json  Formato del informe (por defecto: consola)
-          --leer-env                 Autoriza a leer .env (Laravel) o config/.env y
-                                     config/app_local.php (CakePHP) sin preguntar;
+          --leer-env                 Autoriza a leer .env (Laravel) o config/.env (CakePHP;
+                                     si no hay .env, config/app_local.php) sin preguntar;
                                      si existe y no se puede leer, el análisis se detiene
           --minima=SEVERIDAD         Oculta hallazgos por debajo (baja|media|alta|critica; por defecto: baja)
           --umbral=SEVERIDAD         Devuelve código 1 si hay hallazgos de esta severidad o mayor (por defecto: alta)
