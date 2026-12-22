@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Reglas\Proyecto;
 
 use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\Git;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\TipoHallazgo;
 
@@ -493,6 +494,16 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         $claves = 'APP_KEY|APP_SECRET|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|STRIPE_SECRET_KEY|SMTP_PASSWORD|SMTP_PASS|MAILER_DSN|DATABASE_URL|REDIS_PASSWORD|SENTRY_AUTH_TOKEN|GITHUB_TOKEN|PRIVATE_KEY';
         foreach ($rutas as $ruta) {
             if (!$this->proyecto->existe($ruta) || !$this->estaVersionado($ruta)) continue;
+            if (!$this->proyecto->puedeLeerEnv()) {
+                // Que esté versionado se sabe por el índice de Git, sin abrir el fichero.
+                $this->reportar(
+                    Severidad::ALTA, $ruta, 0,
+                    'Hay un fichero .env en el control de versiones. No se ha leído porque no se ha dado permiso, pero este fichero suele contener credenciales.',
+                    'Retira el fichero del control de versiones, rota las credenciales que contenga y distribuye solo un .env.example sin valores.',
+                    '', Certeza::PROBABLE, TipoHallazgo::RIESGO_CONFIGURACION
+                );
+                break;
+            }
             $contenido = $this->proyecto->leer($ruta) ?? '';
             if (!preg_match('/^\s*(?:export\s+)?(?:' . $claves . ')\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
                 continue;
@@ -513,22 +524,11 @@ final class SeguridadIdentidad extends ReglaProyectoBase
     {
         if (!function_exists('proc_open')) return false;
         $proceso = @proc_open(
-            // La configuración del repositorio analizado no es de confianza: core.fsmonitor permite
-            // ejecutar un programa arbitrario con un simple ls-files.
-            [
-                'git', '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'),
-                '-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa,
-            ],
+            Git::orden('-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa),
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             null,
-            [
-                // Sin red ni descargas diferidas, y sin escribir en el índice del proyecto.
-                'GIT_ALLOW_PROTOCOL' => 'none',
-                'GIT_NO_LAZY_FETCH' => '1',
-                'GIT_OPTIONAL_LOCKS' => '0',
-                'GIT_TERMINAL_PROMPT' => '0',
-            ] + array_diff_key(getenv(), array_flip(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT']))
+            Git::entorno()
         );
         if (!is_resource($proceso)) return false;
         fclose($pipes[0]);

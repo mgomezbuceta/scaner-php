@@ -45,6 +45,8 @@ No necesita que la aplicación analizada instale scaner-php ni que modifique su 
 - **Reglas genéricas** para vulnerabilidades frecuentes, aplicables sin depender de Laravel o CakePHP.
 - **Comprobaciones específicas de framework** cuando se reconoce una tecnología compatible.
 - **Revisión del proyecto**: configuración, exposición de ficheros en directorios públicos y dependencias con avisos de seguridad conocidos.
+- **Análisis de un repositorio por su URL**, descargado en un directorio temporal que se borra al terminar.
+- **Informe HTML para decidir y corregir**, con resumen, orden de corrección y guía por problema.
 - **Informes en consola o JSON**, con severidad, certeza, tipo, ubicación y recomendación.
 - **Baseline externa** para silenciar hallazgos conocidos sin modificar el proyecto auditado.
 - **Seguimiento persistente** del ciclo de vida de cada hallazgo.
@@ -158,7 +160,14 @@ composer install --no-dev --no-interaction --prefer-dist
 
 ## Uso rápido
 
-Analizar un proyecto:
+Analizar un repositorio sin tener una copia (usa tu acceso de Git; admite HTTPS y SSH):
+
+```bash
+scaner analizar https://github.com/usuario/proyecto.git --salida=informe.html
+scaner analizar git@github.com:usuario/privado.git --rama=develop --salida=informe.html
+```
+
+Analizar un proyecto guardado en el equipo:
 
 ```bash
 scaner analizar /var/www/mi-proyecto
@@ -194,6 +203,7 @@ scaner --help
 
 | Comando | Función |
 |---|---|
+| `analizar <url>` | Descarga la última revisión del repositorio en un directorio temporal, la analiza y la borra. |
 | `analizar <ruta>` | Analiza el proyecto indicado. Si no se indica ruta, utiliza el directorio actual. |
 | `reglas` | Muestra las reglas disponibles y señala las específicas opcionales. |
 | `seguimiento <ruta>` | Lista los hallazgos registrados para el proyecto. |
@@ -208,7 +218,11 @@ scaner --help
 |---|---|
 | `--formato=consola` | Genera el informe legible por terminal (valor predeterminado). |
 | `--formato=json` | Genera el informe en JSON. |
-| `--salida=FICHERO` | Guarda el informe en un fichero. Se crea de forma segura con permisos `0600`. |
+| `--formato=html` | Genera el informe para decidir y corregir. Es un único fichero, sin scripts, que se puede imprimir en PDF. |
+| `--salida=FICHERO` | Guarda el informe con permisos `0600`. Las extensiones `.html` y `.json` fijan el formato. No puede estar dentro del proyecto analizado. |
+| `--rama=RAMA` | Rama que se descarga al analizar una URL. |
+| `--leer-env` | Autoriza a leer `.env` (Laravel) o `config/.env` (CakePHP) sin preguntar. |
+| `--sin-env` | No lee ningún `.env` y no pregunta. |
 | `--minima=SEVERIDAD` | Oculta en el informe los hallazgos inferiores a `baja`, `media`, `alta` o `critica`. |
 | `--umbral=SEVERIDAD` | Define el umbral que hace que el proceso devuelva código `1`. Por defecto, `alta`. |
 | `--reglas=ID,ID` | Ejecuta únicamente las reglas indicadas. Un ID desconocido es un error (código `2`). |
@@ -224,9 +238,9 @@ scaner --help
 |---|---|
 | `--generar-baseline` | Guarda los hallazgos actuales en la baseline para que no aparezcan en informes posteriores. |
 | `--sin-baseline` | Muestra también los hallazgos silenciados por la baseline. |
-| `--baseline=FICHERO` | Utiliza una ruta alternativa para la baseline. El fichero se crea con permisos `0600`; no se modifican los de un directorio existente. |
-| `--con-red` | Consulta Packagist para comprobar avisos de seguridad de las dependencias. |
-| `--sin-red` | Desactiva la consulta de red (comportamiento predeterminado). |
+| `--baseline=FICHERO` | Utiliza una ruta alternativa para la baseline. El fichero se crea con permisos `0600`; no se modifican los de un directorio existente. No puede estar dentro del proyecto analizado. |
+| `--con-red` | Consulta Packagist sin preguntar para comprobar avisos de seguridad de las dependencias. |
+| `--sin-red` | No consulta la red y no pregunta. |
 
 > [!NOTE]
 > `--minima` controla lo que se muestra; `--umbral` controla el código de salida. Son opciones independientes. La baseline tampoco elimina los hallazgos del seguimiento persistente.
@@ -441,7 +455,7 @@ scaner reglas
 | `CONFIG_CAKEPHP` | Configuración de depuración, salt, CSRF, cabeceras, HTTPS, configuración local y herramientas de depuración. |
 | `CONTROL_ACCESO_CAKE` | Comprobaciones de acceso y propiedad propias de la aplicación de referencia. Es específica y opcional. |
 | `EXPOSICION_PUBLICA` | Ficheros sensibles, copias, volcados, logs, claves y directorios internos expuestos bajo `public/` o `webroot/`. |
-| `DEPENDENCIA_VULNERABLE` | Dependencias de `composer.lock` afectadas por avisos de seguridad publicados. |
+| `DEPENDENCIA_VULNERABLE` | Dependencias de `composer.lock` (o, si falta, de `composer.json`) con avisos de seguridad publicados, y paquetes abandonados. |
 
 La detección depende del contexto y de la información que el analizador pueda resolver. Por ejemplo:
 
@@ -452,12 +466,16 @@ La detección depende del contexto y de la información que el analizador pueda 
 
 ## Privacidad y conexiones de red
 
-El análisis local no necesita conexión a Internet. La consulta remota de dependencias está desactivada por defecto.
+El escáner **nunca escribe en el proyecto analizado**: rechaza guardar en él informes, baseline o seguimiento.
+
+El contenido de `.env` (en CakePHP, `config/.env`) solo se lee con tu permiso. En una terminal se pregunta; en un script hay que indicar `--leer-env`. Sin permiso se analiza el resto y el informe indica qué no se ha revisado. En un repositorio descargado por URL no se pregunta: si contiene un `.env`, ya está publicado en él.
+
+El análisis local no necesita conexión a Internet. En una terminal se pregunta antes de consultar las dependencias; en un script la consulta está desactivada salvo con `--con-red`.
 
 Cuando se utiliza `--con-red`:
 
 - Se consulta Packagist para contrastar las dependencias de `composer.lock` con avisos de seguridad publicados.
-- Se envían los nombres de los paquetes necesarios para la consulta.
+- Se envían solo los nombres de los paquetes. Los que `composer.lock` no atribuye a Packagist se omiten; sin `composer.lock` se envían todos los nombres de `composer.json`.
 - No se envía el código fuente del proyecto ni sus credenciales.
 
 Si no quieres revelar los nombres de los paquetes, no actives esta opción.
@@ -486,7 +504,7 @@ El análisis estático tiene límites inherentes. Los principales son:
 - **Frameworks y versiones.** Las comprobaciones específicas se han probado para Laravel 11–13 y CakePHP 4–5. En otras versiones puede haber diferencias de comportamiento.
 - **Falsos positivos y negativos.** Una heurística conservadora puede señalar un patrón que la aplicación protege por otros medios o no detectar un flujo que no consigue resolver.
 - **Límites de exploración.** El recorrido de código está limitado a 20.000 ficheros, 32 niveles y 2 MiB por fichero PHP. La revisión de exposición pública tiene sus propios límites. Los ficheros omitidos, errores y recorridos truncados se notifican para no presentar un análisis parcial como completo.
-- **Dependencias.** La revisión requiere un `composer.lock` legible y estructuralmente válido. La consulta de avisos remotos necesita `--con-red`.
+- **Dependencias.** Con `composer.lock` se comprueba la versión exacta instalada. Sin él solo se revisan las versiones que permite `composer.json`. La consulta de avisos remotos necesita `--con-red`.
 
 Consulta los avisos del informe antes de interpretar el resultado como completo. Un análisis sin hallazgos no equivale a ausencia de vulnerabilidades.
 

@@ -5,6 +5,7 @@ namespace ScanerPhp\Reglas\Codigo;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use ScanerPhp\Analisis\Clasificador;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
 use ScanerPhp\Nucleo\Certeza;
@@ -88,10 +89,31 @@ final class InyeccionSql extends ReglaBase
             return;
         }
 
+        // User::whereRaw(...), User::selectRaw(...): Eloquent los reenvía al query builder.
+        if ($nodo instanceof Expr\StaticCall && $this->metodo($nodo) !== 'raw'
+            && in_array($this->metodo($nodo), self::METODOS_RAW, true)) {
+            $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), "::{$this->nombreOriginal($nodo)}()");
+            return;
+        }
+
         if (!$nodo instanceof Expr\MethodCall && !$nodo instanceof Expr\NullsafeMethodCall) {
             return;
         }
         $metodo = $this->metodo($nodo) ?? '';
+
+        // DB::connection('x')->update(...) recibe SQL igual que DB::update(...).
+        if ($this->claseEstatica($nodo->var) === 'db' && $this->metodo($nodo->var) === 'connection'
+            && in_array($metodo, self::ESTATICOS_DB, true)) {
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), "DB::connection()->{$this->nombreOriginal($nodo)}()");
+            return;
+        }
+
+        // CakePHP: las condiciones de updateAll()/deleteAll() siguen las mismas reglas que where().
+        if ($ctx->proyecto->esCake() && in_array($metodo, ['updateall', 'deleteall'], true)) {
+            $condiciones = $this->argPorNombre($nodo, 'conditions', $metodo === 'updateall' ? 1 : 0);
+            $this->evaluarCondicionCake($ctx, $nodo, $condiciones, "->{$this->nombreOriginal($nodo)}()");
+            return;
+        }
 
         if (in_array($metodo, self::METODOS_RAW, true)) {
             $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), "->{$this->nombreOriginal($nodo)}()");
@@ -238,7 +260,7 @@ final class InyeccionSql extends ReglaBase
 
     private function nombreOriginal(Node $nodo): string
     {
-        return ($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall) && $nodo->name instanceof Node\Identifier
+        return ($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall || $nodo instanceof Expr\StaticCall) && $nodo->name instanceof Node\Identifier
             ? $nodo->name->toString()
             : '';
     }
@@ -262,7 +284,15 @@ final class InyeccionSql extends ReglaBase
     private function evaluarSql(Contexto $ctx, Node $nodo, ?Expr $sql, string $donde): void
     {
         $nivel = $ctx->nivel($sql);
-        if ($nivel === Nivel::CONTAMINADO) {
+        if ($nivel === Nivel::CONTAMINADO && $ctx->nivel($sql, Clasificador::ESCAPADORES_SQL) !== Nivel::CONTAMINADO) {
+            $ctx->reportar(
+                $this,
+                Severidad::MEDIA,
+                $nodo,
+                "Se construye SQL en {$donde} con datos de la petición escapados a mano. El escape solo protege si cada valor va entre comillas y la conexión usa el juego de caracteres correcto.",
+                'Sustituye el escape manual por consultas parametrizadas; no dependen de las comillas ni del juego de caracteres.'
+            );
+        } elseif ($nivel === Nivel::CONTAMINADO) {
             $ctx->reportar(
                 $this,
                 Severidad::CRITICA,

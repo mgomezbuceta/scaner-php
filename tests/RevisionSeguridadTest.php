@@ -148,6 +148,22 @@ function comprobarRevisionFlujo(): array
     $caso('callable parcial 8.6','php','$f=foo(?, $x); eval($_GET["x"]);','CODIGO_EJECUCION',true);
     $caso('blade {!! ternario','laravel','{!! e($a) ?: $b !!}','XSS_BLADE',true,null,'resources/views/a.blade.php');
     $caso('blade attributes merge','laravel','{!! $attributes->merge(["a"=>"b.c"]) !!}','XSS_BLADE',false,null,'resources/views/a.blade.php');
+    // Inyección SQL: formas vulnerables y seguras en PHP, Laravel y CakePHP.
+    foreach ([
+     'PDO query interp'=>'$pdo->query("SELECT * FROM t WHERE a=\'{$_GET["x"]}\'");','PDO exec'=>'$pdo->exec("DELETE FROM t WHERE a=".$_GET["x"]);','PDO prepare concat'=>'$s=$pdo->prepare("SELECT 1 WHERE a=".$_POST["x"]); $s->execute();',
+     'mysqli_query'=>'mysqli_query($c,"a".$_GET["x"]);','sprintf'=>'$sql=sprintf("SELECT * FROM t WHERE a=\'%s\'",$_GET["x"]); $pdo->query($sql);','heredoc'=>"\$i=\$_GET['x']; \$sql=<<<SQL\nSELECT * FROM t WHERE a=\$i\nSQL;\n\$pdo->query(\$sql);",
+     'append'=>'$sql="SELECT 1"; $sql.=" AND a=".$_COOKIE["x"]; $pdo->query($sql);','order by'=>'$o=$_GET["o"]; $pdo->query("SELECT * FROM t ORDER BY $o");','implode IN'=>'$pdo->query("a IN (".implode(",",$_POST["ids"]).")");','addslashes'=>'$pdo->query("a=".addslashes($_GET["x"]));',
+     'cabecera'=>'$pdo->query("a=".$_SERVER["HTTP_USER_AGENT"]);','new PDO inline'=>'(new PDO($d))->query("a".$_GET["x"]);'
+    ] as $n => $c) $caso("php $n",'php',$c,'SQL_INYECCION',true,$C);
+    foreach (['bind'=>'$s=$pdo->prepare("SELECT 1 WHERE a=?"); $s->execute([$_GET["x"]]);','int'=>'$pdo->query("a=".(int)$_GET["x"]);','bindParam'=>'$s=$pdo->prepare("a=:x"); $s->bindValue(":x",$_GET["x"]);','quote'=>'$pdo->query("a=".$pdo->quote($_GET["x"]));','real_escape'=>'$x=mysqli_real_escape_string($c,$_GET["x"]); mysqli_query($c,"SELECT 1 WHERE a=\'$x\'");'] as $n => $c) $caso("php seguro $n",'php',$c,'SQL_INYECCION',false,$C);
+    foreach (['whereRaw'=>'User::whereRaw("a=".$request->input("x"))->get();','whereRaw query'=>'User::query()->whereRaw("a={$request->x}")->get();','DB::select'=>'DB::select("a=".$request->get("x"));','DB::connection select'=>'DB::connection("b")->select("a=".$request->x);','DB::connection update'=>'DB::connection("b")->update("update t set a=".$request->x);','orderByRaw'=>'DB::table("t")->orderByRaw($request->o)->get();','DB::raw en select'=>'DB::table("t")->select(DB::raw("a ".$request->x))->get();','DB::statement'=>'DB::statement("a".$request->x);','getPdo'=>'DB::getPdo()->exec("a".$request->x);','selectRaw estatico'=>'User::selectRaw("a ".$request->x)->get();'] as $n => $c) $caso("laravel $n",'laravel',$cl($c),'SQL_INYECCION',true,$C);
+    foreach (['whereRaw bind'=>'User::whereRaw("a=?",[$request->x])->get();','where'=>'User::where("a",$request->x)->get();','DB::select bind'=>'DB::select("a=?",[$request->x]);'] as $n => $c) $caso("laravel seguro $n",'laravel',$cl($c),'SQL_INYECCION',false);
+    foreach (['where string'=>'$this->Users->find()->where("a=".$this->request->getQuery("x"));','clave'=>'$this->Users->find()->where([$this->request->getQuery("c")=>1]);','order'=>'$this->Users->find()->order($this->request->getQuery("s"));','execute'=>'$c=ConnectionManager::get("default"); $c->execute("SELECT a=".$this->request->getData("x"));','query conexion'=>'$c->query("a".$this->request->getData("x"));','func literal'=>'$q=$this->Users->find(); $q->where($q->newExpr("a=".$this->request->getData("x")));','updateAll'=>'$this->Users->updateAll(["a"=>1],"b=".$this->request->getData("x"));','deleteAll'=>'$this->Users->deleteAll(["b=".$this->request->getData("x")]);','getConnection'=>'$this->Users->getConnection()->execute("a".$this->request->getData("x"));','orderBy'=>'$this->Users->find()->orderBy([$this->request->getQuery("s")=>"ASC"]);'] as $n => $c) $caso("cake $n",'cake',$ck($c),'SQL_INYECCION',true,$C);
+    foreach (['where'=>'$this->Users->find()->where(["a"=>$this->request->getQuery("x")]);','execute bind'=>'$c->execute("a=:x",["x"=>$this->request->getData("x")]);','updateAll'=>'$this->Users->updateAll(["a"=>$this->request->getData("x")],["id"=>$this->request->getData("i")]);'] as $n => $c) $caso("cake seguro $n",'cake',$ck($c),'SQL_INYECCION',false);
+    $caso('escape sin comillas', 'php', '$x=mysqli_real_escape_string($c,$_GET["x"]); $s="SELECT 1 WHERE a=$x"; mysqli_query($c,$s);', 'SQL_INYECCION', true, $C);
+    $caso('escape concatenado sin comillas', 'php', 'mysqli_query($c,"SELECT 1 WHERE a=".mysqli_real_escape_string($c,$_GET["x"]));', 'SQL_INYECCION', true, $C);
+    $caso('escape entre comillas', 'php', '$x=mysqli_real_escape_string($c,$_GET["x"]); $s="SELECT 1 WHERE a=\'$x\' AND b LIKE \'%$x%\'"; mysqli_query($c,$s);', 'SQL_INYECCION', false, $C);
+    $caso('escape manual se informa como medio', 'php', '$x=mysqli_real_escape_string($c,$_GET["x"]); mysqli_query($c,"SELECT 1 WHERE a=\'$x\'");', 'SQL_INYECCION', true, ['media']);
 
     return $resultados;
 }
@@ -160,14 +176,17 @@ function comprobarRevisionInfraestructura(): array
     $proyecto = $base . '/proyecto';
     mkdir($proyecto, 0755, true);
     chmod($proyecto, 0755);
+    $compartido = $base . '/compartido';
+    mkdir($compartido);
+    chmod($compartido, 0755);
     file_put_contents($proyecto . '/a.php', '<?php eval($a);');
-    $ejecutar = static fn (string ...$opciones): int => (new ScanerPhp\Aplicacion())->ejecutar(['scaner', 'analizar', $proyecto, ...$opciones]);
+    $ejecutar = static fn (string ...$opciones): int => (new ScanerPhp\Aplicacion(static fn (): ?bool => null))->ejecutar(['scaner', 'analizar', $proyecto, ...$opciones]);
 
     try {
-        $ejecutar('--generar-baseline', "--baseline={$proyecto}/baseline.json");
+        $ejecutar('--generar-baseline', "--baseline={$compartido}/baseline.json");
         clearstatcache();
-        $resultados['--baseline no cambia los permisos de un directorio existente'] = (fileperms($proyecto) & 0777) === 0755;
-        $resultados['--baseline guarda el fichero con permisos 0600'] = (fileperms($proyecto . '/baseline.json') & 0777) === 0600;
+        $resultados['--baseline no cambia los permisos de un directorio existente'] = (fileperms($compartido) & 0777) === 0755;
+        $resultados['--baseline guarda el fichero con permisos 0600'] = (fileperms($compartido . '/baseline.json') & 0777) === 0600;
         $resultados['una regla desconocida es un error, no un resultado limpio'] = $ejecutar('--reglas=NO_EXISTE') === ScanerPhp\Aplicacion::SALIDA_ERROR;
 
         if (function_exists('posix_mkfifo') && posix_mkfifo($base . '/tuberia', 0600)) {

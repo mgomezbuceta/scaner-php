@@ -11,6 +11,8 @@ final class Proyecto
     private ?string $errorLock = null;
     /** @var list<string> */
     private array $avisos = [];
+    private bool $permisoEnv = false;
+    private ?string $identidad = null;
 
     public function __construct(
         public readonly string $ruta,
@@ -43,6 +45,59 @@ final class Proyecto
             return new self($real, TipoFramework::CAKEPHP, null, $proyecto->avisos());
         }
         return $proyecto;
+    }
+
+    /** El contenido de los .env solo se lee si el usuario lo ha autorizado. */
+    public function permitirEnv(bool $permitido = true): void
+    {
+        $this->permisoEnv = $permitido;
+    }
+
+    public function puedeLeerEnv(): bool
+    {
+        return $this->permisoEnv;
+    }
+
+    /** @return list<string> ficheros .env presentes en las rutas que usa cada framework */
+    public function ficherosEnv(): array
+    {
+        return array_values(array_filter(
+            $this->esCake() ? ['config/.env', '.env'] : ['.env'],
+            fn (string $ruta): bool => is_file($this->ruta . '/' . $ruta) && !is_link($this->ruta . '/' . $ruta)
+        ));
+    }
+
+    /** Clave estable para el seguimiento: la URL en un repositorio descargado, la ruta en uno local. */
+    public function establecerIdentidad(string $identidad): void
+    {
+        $this->identidad = $identidad;
+    }
+
+    public function identidad(): string
+    {
+        return $this->identidad ?? $this->ruta;
+    }
+
+    /** Nombre para el informe, sin la ruta absoluta. */
+    public function nombre(): string
+    {
+        return basename($this->identidad());
+    }
+
+    /** Indica si una ruta, exista o no, queda dentro del proyecto. */
+    public function contiene(string $ruta): bool
+    {
+        $pendiente = '';
+        $actual = $ruta;
+        while (($real = realpath($actual)) === false) {
+            $padre = dirname($actual);
+            if ($padre === $actual) {
+                return false;
+            }
+            $pendiente = '/' . basename($actual) . $pendiente;
+            $actual = $padre;
+        }
+        return str_starts_with(rtrim($real, '/') . $pendiente . '/', rtrim($this->ruta, '/') . '/');
     }
 
     public function versionMayor(): ?int
@@ -111,6 +166,9 @@ final class Proyecto
     {
         $ruta = $this->rutaSegura($relativa);
         if ($ruta === null) {
+            return null;
+        }
+        if (!$this->permisoEnv && preg_match('/^\.env(?!\.(?:example|dist|sample|template)$)(?:\..*)?$/i', basename($relativa))) {
             return null;
         }
 

@@ -63,6 +63,9 @@ final class Clasificador
     /** Datos de $_FILES que genera PHP, no el cliente. */
     private const FILES_FIABLES = ['tmp_name', 'error', 'size'];
 
+    /** Escape manual de SQL: solo protege si el valor va además entre comillas. */
+    public const ESCAPADORES_SQL = ['mysqli_real_escape_string', 'real_escape_string', 'escape_string', 'pg_escape_string', 'pg_escape_literal', 'quote'];
+
     /** Deshacen un escape previo: h() deja de proteger si después se decodifica. */
     private const DECODIFICADORES = ['html_entity_decode', 'htmlspecialchars_decode', 'urldecode', 'rawurldecode', 'base64_decode', 'hex2bin', 'stripslashes', 'stripcslashes'];
 
@@ -116,7 +119,7 @@ final class Clasificador
      */
     public function saneadoresPorContexto(): array
     {
-        return ['html' => $this->escapadoresHtml, 'shell' => ['escapeshellarg']];
+        return ['html' => $this->escapadoresHtml, 'shell' => ['escapeshellarg'], 'sql' => self::ESCAPADORES_SQL];
     }
 
     private function contextoDe(array $saneadores): ?string
@@ -124,6 +127,7 @@ final class Clasificador
         return match (true) {
             in_array('escapeshellarg', $saneadores, true) => 'shell',
             in_array('htmlspecialchars', $saneadores, true) => 'html',
+            in_array('mysqli_real_escape_string', $saneadores, true) => 'sql',
             default => null,
         };
     }
@@ -238,6 +242,36 @@ final class Clasificador
         return $ruta instanceof Scalar\String_ && strtolower(trim($ruta->value)) === 'php://input';
     }
 
+    /** Un valor escapado que no va entre comillas (WHERE id = $id) sigue permitiendo inyección. */
+    private function escapeSqlSinComillas(Scalar\InterpolatedString|Expr\BinaryOp\Concat $cadena): bool
+    {
+        $partes = $this->partesCadena($cadena);
+        $entreComillas = false;
+        foreach ($partes as $i => $parte) {
+            if ($parte instanceof Scalar\String_ || $parte instanceof Node\InterpolatedStringPart) {
+                $entreComillas = preg_match('/[\'"][%_]*$/D', $parte->value) === 1;
+                continue;
+            }
+            $incluyeComillas = $parte instanceof Expr\FuncCall && $parte->name instanceof Node\Name
+                && strtolower($parte->name->getLast()) === 'pg_escape_literal';
+            // Al principio de la cadena no se sabe qué la precederá.
+            if ($i > 0 && !$entreComillas && !$incluyeComillas && $this->nivel($parte) === Nivel::CONTAMINADO) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return list<Node> */
+    private function partesCadena(Node $nodo): array
+    {
+        return match (true) {
+            $nodo instanceof Expr\BinaryOp\Concat => array_merge($this->partesCadena($nodo->left), $this->partesCadena($nodo->right)),
+            $nodo instanceof Scalar\InterpolatedString => array_values($nodo->parts),
+            default => [$nodo],
+        };
+    }
+
     /** En PHP, array + array une los arrays y conserva sus claves y valores. */
     private function esUnionDeArrays(Expr\BinaryOp\Plus $nodo): bool
     {
@@ -303,6 +337,10 @@ final class Clasificador
             case $nodo instanceof Expr\Closure:
             case $nodo instanceof Expr\ArrowFunction:
                 return Nivel::SEGURO;
+
+            case ($nodo instanceof Scalar\InterpolatedString || $nodo instanceof Expr\BinaryOp\Concat)
+                && $this->contextoDe($saneadores) === 'sql' && $this->escapeSqlSinComillas($nodo):
+                return Nivel::CONTAMINADO;
 
             case $nodo instanceof Scalar\InterpolatedString:
                 $max = Nivel::max(...array_map($r, $nodo->parts));

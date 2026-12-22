@@ -3,18 +3,25 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Reglas\Proyecto;
 
+use Composer\Semver\Intervals;
 use Composer\Semver\Semver;
+use Composer\Semver\VersionParser;
 use ScanerPhp\Nucleo\Certeza;
 use ScanerPhp\Nucleo\Severidad;
+use ScanerPhp\Nucleo\TipoHallazgo;
 
-/** Vulnerabilidades conocidas en composer.lock, consultando la API de avisos de Packagist. */
+/**
+ * Dependencias comprometidas o abandonadas. Usa composer.lock (versión instalada) y, si no
+ * existe, las restricciones de composer.json (versiones que se podrían instalar).
+ */
 final class Dependencias extends ReglaProyectoBase
 {
     private const API = 'https://packagist.org/api/security-advisories/';
     private const LOTE = 40;
     private const MAX_RESPUESTA = 5242880;
 
-    public function __construct(private readonly bool $conRed = true)
+    /** @param (\Closure(list<string>):?array<string,mixed>)|null $consulta sustituye a la API en las pruebas */
+    public function __construct(private readonly bool $conRed = true, private readonly ?\Closure $consulta = null)
     {
     }
 
@@ -35,59 +42,214 @@ final class Dependencias extends ReglaProyectoBase
             $this->avisos[] = "No se pudo analizar composer.lock: {$errorLock}. Las dependencias no se han comprobado.";
             return;
         }
+        $restricciones = [];
         if ($paquetes === []) {
-            if ($this->proyecto->existe('composer.json') && !$this->proyecto->existe('composer.lock')) {
-                $this->avisos[] = 'No hay composer.lock: no se pueden comprobar las dependencias.';
+            if (!$this->proyecto->existe('composer.json') || $this->proyecto->existe('composer.lock')) {
+                return;
             }
-            return;
+            $this->avisos[] = 'No hay composer.lock: solo se pueden revisar las versiones que permite composer.json, no las instaladas.';
+            $restricciones = $this->restricciones();
         }
+        $this->revisarAbandonados($paquetes);
         if (!$this->conRed) {
             $this->avisos[] = 'Comprobación de dependencias desactivada; usa --con-red para consultar Packagist.';
             return;
         }
-        foreach (array_chunk(array_keys($paquetes), self::LOTE) as $lote) {
-            $respuesta = $this->consultar($lote);
-            if ($respuesta === null) {
-                $this->avisos[] = 'No se pudo consultar la API de avisos de Packagist; las dependencias no se han comprobado.';
-                return;
+
+        $publicos = array_filter($paquetes, $this->esDePackagist(...));
+        if (($privados = count($paquetes) - count($publicos)) > 0) {
+            // Sus nombres pueden revelar proyectos internos y Packagist no tiene avisos sobre ellos.
+            $this->avisos[] = "{$privados} paquete(s) no proceden de Packagist: no se ha enviado su nombre ni se han comprobado.";
+        }
+        $avisos = $this->consultarTodos(array_keys($publicos + $restricciones));
+        if ($avisos === null) {
+            $this->avisos[] = 'No se pudo consultar la API de avisos de Packagist; las dependencias no se han comprobado.';
+            return;
+        }
+        $ramas = 0;
+        foreach ($publicos as $nombre => $paquete) {
+            if ($this->esRama((string) $paquete['version'])) {
+                $ramas++;
+                continue;
             }
-            foreach ($respuesta as $nombre => $avisos) {
-                $paquete = $paquetes[$nombre] ?? null;
-                if ($paquete === null || !is_array($avisos)) {
-                    continue;
+            $this->evaluarPaquete($paquete, $avisos[$nombre] ?? []);
+        }
+        if ($ramas > 0) {
+            $this->avisos[] = "{$ramas} paquete(s) instalados desde una rama de desarrollo: su versión no se puede comparar con los avisos.";
+        }
+        foreach ($restricciones as $nombre => $restriccion) {
+            $this->evaluarRestriccion($nombre, $restriccion, $avisos[$nombre] ?? []);
+        }
+    }
+
+    /** @return array<string,array{texto:string,dev:bool}> paquetes de composer.json (sin php ni extensiones) */
+    private function restricciones(): array
+    {
+        $datos = json_decode($this->proyecto->leer('composer.json') ?? '', true);
+        if (!is_array($datos)) {
+            $this->avisos[] = 'composer.json no contiene JSON válido: las dependencias no se han comprobado.';
+            return [];
+        }
+        $restricciones = [];
+        foreach (['require-dev' => true, 'require' => false] as $clave => $dev) {
+            foreach (is_array($datos[$clave] ?? null) ? $datos[$clave] : [] as $nombre => $texto) {
+                if (is_string($texto) && str_contains((string) $nombre, '/')) {
+                    $restricciones[strtolower((string) $nombre)] = ['texto' => $texto, 'dev' => $dev];
                 }
-                $this->evaluarPaquete($paquete, $avisos);
             }
         }
+        return $restricciones;
+    }
+
+    private function esDePackagist(array $paquete): bool
+    {
+        return is_string($paquete['notification-url'] ?? null)
+            && str_starts_with($paquete['notification-url'], 'https://packagist.org/');
+    }
+
+    private function esRama(string $version): bool
+    {
+        return str_starts_with($version, 'dev-') || str_ends_with($version, '-dev');
+    }
+
+    /** Composer anota en composer.lock los paquetes abandonados: no hace falta red. */
+    private function revisarAbandonados(array $paquetes): void
+    {
+        foreach ($paquetes as $nombre => $paquete) {
+            $abandonado = $paquete['abandoned'] ?? false;
+            if ($abandonado === false) {
+                continue;
+            }
+            $this->reportar(Severidad::BAJA, 'composer.lock', 0,
+                "{$nombre} está abandonado por sus autores: no recibirá correcciones de seguridad.",
+                is_string($abandonado) && $abandonado !== ''
+                    ? "Sustitúyelo por {$abandonado}, el reemplazo que proponen sus autores."
+                    : 'Busca una alternativa mantenida o asume su mantenimiento.',
+                $nombre, Certeza::PROBABLE, TipoHallazgo::RECOMENDACION);
+        }
+    }
+
+    /** @return array<string,list<array<string,mixed>>>|null */
+    private function consultarTodos(array $nombres): ?array
+    {
+        $todos = [];
+        foreach (array_chunk($nombres, self::LOTE) as $lote) {
+            $respuesta = $this->consulta === null ? $this->consultar($lote) : ($this->consulta)($lote);
+            if ($respuesta === null) {
+                return null;
+            }
+            foreach ($respuesta as $nombre => $avisos) {
+                if (is_array($avisos)) {
+                    $todos[$nombre] = array_values(array_filter($avisos, 'is_array'));
+                }
+            }
+        }
+        return $todos;
     }
 
     /** @param list<array<string,mixed>> $avisos */
     private function evaluarPaquete(array $paquete, array $avisos): void
     {
         $version = ltrim((string) $paquete['version'], 'v');
-        if (str_starts_with($version, 'dev-') || str_ends_with($version, '-dev')) {
-            return; // ramas de desarrollo: no comparables por versión
-        }
+        $corregida = null;
         foreach ($avisos as $aviso) {
-            $restriccion = (string) ($aviso['affectedVersions'] ?? '');
-            try {
-                if ($restriccion === '' || !Semver::satisfies($version, $restriccion)) {
-                    continue;
-                }
-            } catch (\Throwable) {
+            if (!$this->afecta($version, $aviso)) {
                 continue;
             }
+            $corregida ??= $this->versionCorregida($version, $avisos) ?? '';
             $severidad = $this->severidad($aviso['severity'] ?? null);
             if ($paquete['dev']) {
                 $severidad = $severidad->rebajar();
             }
-            $identificador = $aviso['cve'] ?? null ?: ($aviso['advisoryId'] ?? '');
             $this->reportar($severidad, 'composer.lock', 0,
-                sprintf('%s %s%s: %s [%s] %s', $paquete['name'], $version, $paquete['dev'] ? ' (require-dev)' : '',
-                    $aviso['title'] ?? 'vulnerabilidad', $identificador, $aviso['link'] ?? ''),
-                "Actualiza {$paquete['name']} a una versión no afectada (afectadas: {$restriccion}). Ejecuta composer update {$paquete['name']} y revisa composer audit.",
+                sprintf('%s %s%s: %s', $paquete['name'], $version, $paquete['dev'] ? ' (require-dev)' : '', $this->resumenAviso($aviso)),
+                $corregida === ''
+                    ? "No consta una versión corregida de {$paquete['name']}. Revisa el aviso, aplica la mitigación que indique o sustituye la librería."
+                    : "Actualiza {$paquete['name']} al menos a {$corregida} (composer update {$paquete['name']} --with-dependencies) y confirma el resultado con composer audit.",
                 $paquete['name'] . ' ' . $version, Certeza::PROBABLE);
         }
+    }
+
+    /** @param array{texto:string,dev:bool} $restriccion @param list<array<string,mixed>> $avisos */
+    private function evaluarRestriccion(string $nombre, array $restriccion, array $avisos): void
+    {
+        $analizador = new VersionParser();
+        try {
+            $permitidas = $analizador->parseConstraints($restriccion['texto']);
+        } catch (\Throwable) {
+            return;
+        }
+        $posibles = 0;
+        foreach ($avisos as $aviso) {
+            try {
+                $afectadas = $analizador->parseConstraints((string) ($aviso['affectedVersions'] ?? ''));
+                if (($aviso['affectedVersions'] ?? '') === '' || !Intervals::haveIntersections($permitidas, $afectadas)) {
+                    continue;
+                }
+                $todas = Intervals::isSubsetOf($permitidas, $afectadas);
+            } catch (\Throwable) {
+                continue;
+            }
+            if (!$todas) {
+                $posibles++;
+                continue;
+            }
+            $severidad = $this->severidad($aviso['severity'] ?? null);
+            $this->reportar($restriccion['dev'] ? $severidad->rebajar() : $severidad, 'composer.json', 0,
+                "Todas las versiones de {$nombre} que permite composer.json están afectadas: " . $this->resumenAviso($aviso),
+                "Cambia la restricción de {$nombre} para admitir una versión corregida (afectadas: {$aviso['affectedVersions']}).",
+                $nombre, Certeza::PROBABLE);
+        }
+        if ($posibles > 0) {
+            $this->reportar(Severidad::BAJA, 'composer.json', 0,
+                "La restricción de {$nombre} admite versiones con {$posibles} aviso(s) de seguridad. Sin composer.lock no se puede saber cuál se instala.",
+                'Versiona composer.lock y vuelve a analizar el proyecto; así se comprueba la versión exacta.',
+                $nombre, Certeza::POTENCIAL, TipoHallazgo::RECOMENDACION);
+        }
+    }
+
+    private function resumenAviso(array $aviso): string
+    {
+        $texto = static fn (string $clave): string => is_string($aviso[$clave] ?? null) ? $aviso[$clave] : '';
+        $id = $texto('cve') ?: ($texto('remoteId') ?: $texto('advisoryId'));
+        return trim(($texto('title') ?: 'vulnerabilidad') . " [{$id}] " . $texto('link'));
+    }
+
+    private function afecta(string $version, array $aviso): bool
+    {
+        $afectadas = $aviso['affectedVersions'] ?? null;
+        try {
+            return is_string($afectadas) && $afectadas !== '' && Semver::satisfies($version, $afectadas);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** Menor versión posterior a la instalada que no incluye ningún aviso, si se puede deducir. */
+    private function versionCorregida(string $version, array $avisos): ?string
+    {
+        $analizador = new VersionParser();
+        for ($vuelta = 0; $vuelta < 100; $vuelta++) {
+            $aviso = array_values(array_filter($avisos, fn (array $a): bool => $this->afecta($version, $a)))[0] ?? null;
+            if ($aviso === null) {
+                return $vuelta === 0 ? null : $version;
+            }
+            $siguiente = null;
+            $normalizada = $analizador->normalize($version);
+            foreach (Intervals::get($analizador->parseConstraints($aviso['affectedVersions']))['numeric'] as $intervalo) {
+                $fin = $intervalo->getEnd();
+                if ($fin->getOperator() === '<' && Semver::satisfies($normalizada, "{$intervalo->getStart()->getOperator()}{$intervalo->getStart()->getVersion()}")
+                    && version_compare($normalizada, $fin->getVersion(), '<')) {
+                    $siguiente = $fin->getVersion();
+                    break;
+                }
+            }
+            if ($siguiente === null || preg_match('/^(\d+\.\d+\.\d+)(?:\.0)?(?:-dev)?$/', $siguiente, $m) !== 1 || (int) $m[1] > 9000000) {
+                return null;
+            }
+            $version = $m[1];
+        }
+        return null;
     }
 
     private function severidad(mixed $texto): Severidad

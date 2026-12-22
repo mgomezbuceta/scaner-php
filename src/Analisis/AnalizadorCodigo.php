@@ -59,7 +59,7 @@ final class AnalizadorCodigo
         } catch (\Throwable $e) {
             // Un fichero que el analizador no sabe tratar no debe impedir revisar el resto:
             // se avisa, la auditoría deja de ser completa y se conserva lo ya encontrado.
-            $this->errores[] = "{$relativa}: error interno (" . get_class($e) . ": {$e->getMessage()})";
+            $this->errores[] = "{$relativa}: error interno (" . get_class($e) . ')'; // el mensaje puede contener rutas absolutas
         }
         return $contexto->hallazgos();
     }
