@@ -26,6 +26,7 @@ No necesita que la aplicación analizada instale scaner-php ni que modifique su 
 - [Requisitos](#requisitos)
 - [Instalación](#instalación)
 - [Uso rápido](#uso-rápido)
+- [Manual de uso](#manual-de-uso)
 - [Comandos y opciones](#comandos-y-opciones)
 - [Interpretar los resultados](#interpretar-los-resultados)
 - [Baseline: gestionar ruido conocido](#baseline-gestionar-ruido-conocido)
@@ -50,7 +51,7 @@ No necesita que la aplicación analizada instale scaner-php ni que modifique su 
 - **Informes en consola o JSON**, con severidad, certeza, tipo, ubicación y recomendación.
 - **Baseline externa** para silenciar hallazgos conocidos sin modificar el proyecto auditado.
 - **Seguimiento persistente** del ciclo de vida de cada hallazgo.
-- **Ejecución sin red por defecto**. La consulta remota de dependencias requiere activación expresa.
+- **Sin conexiones no solicitadas**. Solo usa la red para descargar el repositorio que le indiques y, con tu autorización, para consultar las dependencias.
 - **Diseñada para no alterar el proyecto analizado**: no inserta comentarios, anotaciones ni ficheros de configuración en él.
 
 ## Cómo funciona
@@ -59,7 +60,10 @@ El proceso general puede resumirse así:
 
 ```mermaid
 flowchart TD
-    A["Proyecto PHP"] --> B["Detección de estructura y tecnologías"]
+    U["URL de un repositorio"] --> T["Copia temporal"]
+    T --> A
+    A["Proyecto PHP"] --> P["Permiso para leer la configuración local"]
+    P --> B["Detección de estructura y tecnologías"]
     B --> C["Exploración de ficheros"]
     C --> D["Análisis AST y flujo de datos"]
     B --> E["Revisión de configuración y exposición pública"]
@@ -68,10 +72,10 @@ flowchart TD
     E --> G
     F --> G
     G --> H["Baseline y seguimiento"]
-    H --> I["Informe consola / JSON"]
+    H --> I["Informe HTML / JSON / consola"]
 ```
 
-1. **Identifica el proyecto** y detecta las tecnologías reconocibles.
+1. **Identifica el proyecto**, detecta las tecnologías reconocibles y pide permiso para leer su configuración local. Si se le pasa una URL, antes descarga una copia temporal.
 2. **Recorre los ficheros** dentro de los límites configurados, respetando exclusiones y evitando seguir enlaces simbólicos.
 3. **Analiza el código PHP** mediante su árbol sintáctico. Reconoce fuentes de entrada, operaciones sensibles y determinadas transformaciones o validaciones.
 4. **Revisa el proyecto** y, si se solicita, consulta avisos de seguridad de las dependencias.
@@ -106,13 +110,15 @@ Las reglas `CONTROL_ACCESO_CAKE` y `CONTROL_ACCESO_LARAVEL` conservan heurístic
 
 - PHP CLI 8.3 o superior.
 - Composer.
-- Acceso a Internet únicamente si se utiliza `--con-red` para consultar avisos de dependencias.
+- Git, para analizar un repositorio por su URL y para detectar ficheros `.env` versionados.
+- Acceso a Internet solo para descargar un repositorio o consultar los avisos de dependencias.
 
 Comprueba las versiones instaladas:
 
 ```bash
 php -v
 composer --version
+git --version
 ```
 
 ## Instalación
@@ -179,10 +185,10 @@ Mostrar únicamente hallazgos de severidad alta o crítica:
 scaner analizar /var/www/mi-proyecto --minima=alta
 ```
 
-Generar un informe JSON:
+Generar un informe JSON (fuera del proyecto analizado):
 
 ```bash
-scaner analizar /var/www/mi-proyecto --formato=json --salida=informe.json
+scaner analizar /var/www/mi-proyecto --salida=/ruta/informes/informe.json
 ```
 
 Listar las reglas disponibles:
@@ -191,11 +197,114 @@ Listar las reglas disponibles:
 scaner reglas
 ```
 
-Consultar la ayuda completa:
+Para una explicación paso a paso, consulta el [manual de uso](#manual-de-uso). Consultar la ayuda completa:
 
 ```bash
 scaner --help
 ```
+
+## Manual de uso
+
+Esta guía recorre un análisis completo, desde la primera ejecución hasta comprobar las correcciones. Los ejemplos usan `scaner`; si no has creado el enlace de la [instalación](#uso-desde-cualquier-directorio), escribe `php /ruta/a/scaner-php/bin/scaner`.
+
+### 1. Elige qué analizar
+
+**Un repositorio, por su URL.** Es la opción más limpia: se descarga la última revisión en un directorio temporal, se analiza y se borra.
+
+```bash
+scaner analizar https://github.com/usuario/proyecto.git --salida="$HOME/informe.html"
+```
+
+Para un repositorio privado se usa el acceso de Git que ya tengas configurado. No escribas usuario ni contraseña en la URL: se rechaza. Con `--rama=develop` se analiza otra rama.
+
+**Un proyecto guardado en el equipo.** Se lee, pero nunca se modifica.
+
+```bash
+scaner analizar /var/www/mi-proyecto --salida="$HOME/informe.html"
+```
+
+El informe debe guardarse **fuera** del proyecto analizado.
+
+### 2. Responde a las preguntas
+
+En una terminal, el escáner puede hacer dos preguntas antes de empezar:
+
+| Pregunta | Qué ocurre si aceptas | Qué ocurre si no aceptas |
+|---|---|---|
+| Leer la configuración local | Se revisa la depuración, las claves y la sesión. Los valores no aparecen en el informe. | **El análisis se detiene** y no se guarda nada. |
+| Consultar Packagist | Se comprueba si las librerías tienen vulnerabilidades conocidas. Solo se envían los nombres de los paquetes. | Se analiza el resto y el informe indica que las dependencias no se han comprobado. |
+
+La configuración local es `.env` en Laravel y `config/.env` en CakePHP. Si un proyecto CakePHP no tiene `.env`, se pide permiso para `config/app_local.php`. Si no existe ninguno, no se pregunta. Al analizar una URL solo se hace la segunda pregunta.
+
+Para no responder cada vez, añade `--leer-env` y `--con-red` (o `--sin-red`).
+
+### 3. Lee el informe
+
+Abre el fichero HTML en el navegador. Para compartirlo en PDF, usa la opción de imprimir. Tiene estas partes:
+
+1. **Resumen para decidir.** Indica si conviene publicar, cuántos hallazgos hay por severidad y un plazo orientativo.
+2. **Orden de corrección.** Los problemas, de más a menos grave.
+3. **Guía de corrección.** Para cada problema: qué puede ocurrir, un ejemplo inseguro y otro corregido, cómo comprobarlo y la lista de ficheros y líneas.
+4. **Alcance y límites.** Qué no se ha podido revisar. Léelo siempre antes de dar un proyecto por bueno.
+
+El informe describe puntos débiles: compártelo solo con quien deba corregirlos o decidir sobre ellos.
+
+### 4. Confirma y corrige
+
+1. Empieza por los hallazgos críticos y altos con certeza `probable`.
+2. Abre el fichero y la línea indicados y confirma si el dato puede venir de un usuario. Es un análisis automático y puede haber falsas alarmas.
+3. Aplica la solución y haz la comprobación que propone la guía, siempre en un entorno de pruebas.
+4. Para las librerías, actualiza a la versión indicada y ejecuta `composer audit`.
+
+### 5. Vuelve a analizar
+
+Repite la misma orden. Los problemas corregidos dejan de aparecer en el informe.
+
+Cada hallazgo tiene un identificador que permite anotar su estado:
+
+```bash
+scaner seguimiento /var/www/mi-proyecto
+scaner seguimiento /var/www/mi-proyecto --id=ID --estado=en_curso --responsable="Equipo backend"
+```
+
+Si analizas por URL, usa también la URL en `seguimiento`. Más información en [Seguimiento de hallazgos](#seguimiento-de-hallazgos).
+
+### 6. Trata las falsas alarmas y los riesgos aceptados
+
+- **Riesgo real que decides asumir:** márcalo como `aceptado` y explica el motivo. Seguirá apareciendo en el informe con ese estado.
+
+  ```bash
+  scaner seguimiento /var/www/mi-proyecto --id=ID --estado=aceptado --nota="Solo accesible desde la red interna"
+  ```
+
+- **Ruido ya revisado que no quieres volver a ver:** genera una baseline. Oculta **todos** los hallazgos actuales, así que corrige antes los que sean reales.
+
+  ```bash
+  scaner analizar /var/www/mi-proyecto --generar-baseline
+  ```
+
+### 7. Automatiza el análisis
+
+En un script o en integración continua no hay quien conteste, así que hay que indicar las opciones:
+
+```bash
+scaner analizar /ruta/al/proyecto --leer-env --con-red --umbral=alta --salida=/ruta/informes/informe.json
+```
+
+La orden devuelve `1` si hay hallazgos de severidad alta o crítica, lo que permite detener un despliegue. Consulta los [códigos de salida](#códigos-de-salida).
+
+### Problemas frecuentes
+
+| Mensaje | Causa y solución |
+|---|---|
+| `Análisis detenido: no has dado permiso para leer...` | Has rechazado leer la configuración local. Responde `s` o añade `--leer-env`. |
+| `Análisis detenido: hace falta permiso para leer...` | Se ejecuta sin terminal, por ejemplo en cron. Añade `--leer-env`. |
+| `no se puede leer .env: ...` | El mensaje indica el motivo: permisos del sistema, enlace simbólico o tamaño. Con un enlace simbólico, analiza la URL del repositorio o una copia con el fichero real. |
+| `... no puede guardarse dentro del proyecto analizado` | Elige para `--salida` o `--baseline` una ruta fuera del proyecto. |
+| `No se pudo descargar el repositorio` | Comprueba la URL y la rama, y que `git clone` funciona con esa misma URL en tu equipo. |
+| `Reglas desconocidas: ...` | Hay un identificador mal escrito. Consulta los válidos con `scaner reglas`. |
+| `No se encuentra vendor/autoload.php` | Falta ejecutar `composer install` en el directorio de scaner-php. |
+| `Auditoría parcial` | No es un error: algo no se ha revisado. Los avisos explican qué. |
 
 ## Comandos y opciones
 
