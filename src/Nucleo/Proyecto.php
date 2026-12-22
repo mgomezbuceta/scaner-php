@@ -53,11 +53,6 @@ final class Proyecto
         $this->permisoEnv = $permitido;
     }
 
-    public function puedeLeerEnv(): bool
-    {
-        return $this->permisoEnv;
-    }
-
     /** @return list<string> ficheros .env presentes en las rutas que usa cada framework */
     public function ficherosEnv(): array
     {

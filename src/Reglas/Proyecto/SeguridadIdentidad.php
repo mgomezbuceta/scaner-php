@@ -494,16 +494,6 @@ final class SeguridadIdentidad extends ReglaProyectoBase
         $claves = 'APP_KEY|APP_SECRET|SECURITY_SALT|DB_PASSWORD|LDAP_PASSWORD|API_KEY_[A-Z0-9_]+|MAIL_PASSWORD|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|STRIPE_SECRET_KEY|SMTP_PASSWORD|SMTP_PASS|MAILER_DSN|DATABASE_URL|REDIS_PASSWORD|SENTRY_AUTH_TOKEN|GITHUB_TOKEN|PRIVATE_KEY';
         foreach ($rutas as $ruta) {
             if (!$this->proyecto->existe($ruta) || !$this->estaVersionado($ruta)) continue;
-            if (!$this->proyecto->puedeLeerEnv()) {
-                // Que esté versionado se sabe por el índice de Git, sin abrir el fichero.
-                $this->reportar(
-                    Severidad::ALTA, $ruta, 0,
-                    'Hay un fichero .env en el control de versiones. No se ha leído porque no se ha dado permiso, pero este fichero suele contener credenciales.',
-                    'Retira el fichero del control de versiones, rota las credenciales que contenga y distribuye solo un .env.example sin valores.',
-                    '', Certeza::PROBABLE, TipoHallazgo::RIESGO_CONFIGURACION
-                );
-                break;
-            }
             $contenido = $this->proyecto->leer($ruta) ?? '';
             if (!preg_match('/^\s*(?:export\s+)?(?:' . $claves . ')\s*=/mi', $contenido, $m, PREG_OFFSET_CAPTURE)) {
                 continue;

@@ -30,7 +30,7 @@ final class Aplicacion
     public const SALIDA_ERROR = 2;
 
     private const OPCIONES_VALOR = ['formato', 'salida', 'umbral', 'minima', 'baseline', 'excluir', 'reglas', 'omitir-reglas', 'id', 'estado', 'nota', 'responsable', 'rama'];
-    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'con-red', 'sin-red', 'leer-env', 'sin-env', 'incluir-tests', 'incluir-reglas-especificas', 'sin-color', 'ayuda', 'version'];
+    private const OPCIONES_BANDERA = ['generar-baseline', 'sin-baseline', 'con-red', 'sin-red', 'leer-env', 'incluir-tests', 'incluir-reglas-especificas', 'sin-color', 'ayuda', 'version'];
 
     /** @param (\Closure(string,bool):?bool)|null $preguntar pregunta de sí o no con respuesta por defecto; null si nadie puede contestar */
     public function __construct(private readonly ?\Closure $preguntar = null)
@@ -67,7 +67,8 @@ final class Aplicacion
                 throw new \InvalidArgumentException('--rama solo se aplica al analizar la URL de un repositorio');
             }
             $proyecto = Proyecto::detectar($origen);
-            return $this->analizarProyecto($proyecto, $opciones, $this->autorizarEnv($proyecto, $opciones));
+            $this->exigirPermisoEnv($proyecto, $opciones);
+            return $this->analizarProyecto($proyecto, $opciones);
         }
 
         $this->atenderInterrupciones();
@@ -77,31 +78,36 @@ final class Aplicacion
             $proyecto = Proyecto::detectar($copia);
             $proyecto->establecerIdentidad(Repositorio::identidad($origen));
             // Un .env de la copia ya está publicado en el repositorio: no es el del equipo del usuario.
-            $proyecto->permitirEnv(!isset($opciones['sin-env']));
-            return $this->analizarProyecto($proyecto, $opciones, []);
+            $proyecto->permitirEnv();
+            return $this->analizarProyecto($proyecto, $opciones);
         } finally {
             Repositorio::eliminar($copia);
         }
     }
 
     /**
-     * El .env contiene credenciales: solo se abre con permiso expreso.
-     * @return list<string> avisos
+     * El .env contiene credenciales: solo se abre con permiso expreso. Sin él no se analiza nada,
+     * porque un informe sin esa configuración podría dar una falsa sensación de seguridad.
      */
-    private function autorizarEnv(Proyecto $proyecto, array $opciones): array
+    private function exigirPermisoEnv(Proyecto $proyecto, array $opciones): void
     {
         $ficheros = $proyecto->ficherosEnv();
         if ($ficheros === []) {
-            return [];
+            return;
         }
         $lista = implode(' y ', $ficheros);
-        $permitido = match (true) {
-            isset($opciones['leer-env']) => true,
-            isset($opciones['sin-env']) => false,
-            default => $this->preguntar("¿Permites leer {$lista} para revisar su configuración? No se modifica y sus valores no aparecen en el informe.", false) ?? false,
-        };
-        $proyecto->permitirEnv($permitido);
-        return $permitido ? [] : ["No se ha leído {$lista}: sin permiso no se revisa su configuración (usa --leer-env para autorizarlo)."];
+        $respuesta = isset($opciones['leer-env']) ? true : $this->preguntar(
+            "Para analizar el proyecto hay que leer {$lista}. No se modifica y sus valores no aparecen en el informe. Sin permiso, el análisis se detiene. ¿Permites leerlo?",
+            false
+        );
+        if ($respuesta !== true) {
+            throw new \RuntimeException(
+                ($respuesta === false ? "Análisis detenido: no has dado permiso para leer {$lista}." : "Análisis detenido: hace falta permiso para leer {$lista} y no hay una terminal donde pedirlo.")
+                . ' Ese fichero define la configuración de seguridad (depuración, claves, sesión, LDAP); sin revisarlo el informe estaría incompleto y podría dar por seguro un proyecto que no lo es.'
+                . ' No se ha analizado ni guardado nada. Para autorizarlo, responde «s» o usa --leer-env.'
+            );
+        }
+        $proyecto->permitirEnv();
     }
 
     private function autorizarRed(Proyecto $proyecto, array $opciones): bool
@@ -151,9 +157,9 @@ final class Aplicacion
         }
     }
 
-    /** @param list<string> $avisos */
-    private function analizarProyecto(Proyecto $proyecto, array $opciones, array $avisos): int
+    private function analizarProyecto(Proyecto $proyecto, array $opciones): int
     {
+        $avisos = [];
         $inicio = microtime(true);
         $rutaSeguimiento = Seguimiento::rutaPorDefecto($proyecto->identidad());
         $rutaBaseline = is_string($opciones['baseline'] ?? null) ? $opciones['baseline'] : Baseline::rutaPorDefecto($proyecto->identidad());
@@ -395,8 +401,8 @@ final class Aplicacion
         Opciones:
           --salida=FICHERO           Guarda el informe fuera del proyecto; .html o .json fijan el formato
           --formato=consola|html|json  Formato del informe (por defecto: consola)
-          --leer-env                 Autoriza a leer .env (Laravel) o config/.env (CakePHP) sin preguntar
-          --sin-env                  No lee ningún .env y no pregunta
+          --leer-env                 Autoriza a leer .env (Laravel) o config/.env (CakePHP) sin preguntar;
+                                     si existe y no se autoriza, el análisis se detiene
           --minima=SEVERIDAD         Oculta hallazgos por debajo (baja|media|alta|critica; por defecto: baja)
           --umbral=SEVERIDAD         Devuelve código 1 si hay hallazgos de esta severidad o mayor (por defecto: alta)
           --generar-baseline         Silencia los hallazgos actuales en los informes
@@ -486,9 +492,6 @@ final class Aplicacion
         }
         if (isset($opciones['con-red'], $opciones['sin-red'])) {
             throw new \InvalidArgumentException('--con-red y --sin-red son opciones incompatibles');
-        }
-        if (isset($opciones['leer-env'], $opciones['sin-env'])) {
-            throw new \InvalidArgumentException('--leer-env y --sin-env son opciones incompatibles');
         }
         if (isset($opciones['generar-baseline'], $opciones['sin-baseline'])) {
             throw new \InvalidArgumentException('--generar-baseline y --sin-baseline son opciones incompatibles');

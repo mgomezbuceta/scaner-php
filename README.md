@@ -222,7 +222,6 @@ scaner --help
 | `--salida=FICHERO` | Guarda el informe con permisos `0600`. Las extensiones `.html` y `.json` fijan el formato. No puede estar dentro del proyecto analizado. |
 | `--rama=RAMA` | Rama que se descarga al analizar una URL. |
 | `--leer-env` | Autoriza a leer `.env` (Laravel) o `config/.env` (CakePHP) sin preguntar. |
-| `--sin-env` | No lee ningún `.env` y no pregunta. |
 | `--minima=SEVERIDAD` | Oculta en el informe los hallazgos inferiores a `baja`, `media`, `alta` o `critica`. |
 | `--umbral=SEVERIDAD` | Define el umbral que hace que el proceso devuelva código `1`. Por defecto, `alta`. |
 | `--reglas=ID,ID` | Ejecuta únicamente las reglas indicadas. Un ID desconocido es un error (código `2`). |
@@ -468,7 +467,7 @@ La detección depende del contexto y de la información que el analizador pueda 
 
 El escáner **nunca escribe en el proyecto analizado**: rechaza guardar en él informes, baseline o seguimiento.
 
-El contenido de `.env` (en CakePHP, `config/.env`) solo se lee con tu permiso. En una terminal se pregunta; en un script hay que indicar `--leer-env`. Sin permiso se analiza el resto y el informe indica qué no se ha revisado. En un repositorio descargado por URL no se pregunta: si contiene un `.env`, ya está publicado en él.
+El contenido de `.env` (en CakePHP, `config/.env`) solo se lee con tu permiso. En una terminal se pregunta; en un script hay que indicar `--leer-env`. Si el fichero existe y no se autoriza, **el análisis se detiene** con código `2`, explica el motivo y no guarda nada: un informe sin esa configuración podría dar por seguro un proyecto que no lo es. En un repositorio descargado por URL no se pregunta: si contiene un `.env`, ya está publicado en él.
 
 El análisis local no necesita conexión a Internet. En una terminal se pregunta antes de consultar las dependencias; en un script la consulta está desactivada salvo con `--con-red`.
 

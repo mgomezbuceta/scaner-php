@@ -65,20 +65,24 @@ function comprobarPremisas(): array
     try {
         // Permiso para leer .env
         $antes = huellaDeArbol($laravel);
-        $ejecutar(null, $laravel, "--salida={$base}/a.json");
-        $r['pregunta antes de leer .env en Laravel'] = str_contains($preguntas[0] ?? '', '.env');
-        $r['sin respuesta no lee .env y lo avisa'] = !$debug($leer("{$base}/a.json"))
-            && str_contains(implode($leer("{$base}/a.json")['avisos']), 'No se ha leído .env');
+        foreach (['sin terminal' => null, 'permiso denegado' => false] as $motivo => $respuesta) {
+            $codigo = $ejecutar($respuesta, $laravel, "--salida={$base}/a.json");
+            $r["{$motivo}: el análisis se detiene sin generar informe"] = $codigo === Aplicacion::SALIDA_ERROR && !file_exists("{$base}/a.json");
+        }
+        $r['pregunta por .env en Laravel y no sigue preguntando'] = count($preguntas) === 1 && str_contains($preguntas[0], '.env');
+        $estado = ScanerPhp\Nucleo\Seguimiento::rutaPorDefecto((string) realpath($laravel));
+        $r['sin permiso no se crea seguimiento'] = !file_exists($estado);
         $ejecutar(true, $laravel, "--salida={$base}/b.json");
         $r['con permiso revisa .env'] = $debug($leer("{$base}/b.json"));
-        $ejecutar(true, $laravel, '--sin-env', "--salida={$base}/c.json");
-        $r['--sin-env no pregunta por .env ni lo lee'] = !$debug($leer("{$base}/c.json")) && !str_contains(implode($preguntas), '.env');
-        $ejecutar(false, $cake, "--salida={$base}/d.json");
-        $r['pregunta por config/.env en CakePHP'] = str_contains(implode($preguntas), 'config/.env');
-        $salt = static fn (string $f): bool => str_contains((string) file_get_contents($f), '__SALT__');
-        $r['CakePHP sin permiso no lee config/.env'] = !$salt("{$base}/d.json");
+        $ejecutar(null, $laravel, '--leer-env', "--salida={$base}/c.json");
+        $r['--leer-env autoriza sin preguntar'] = $debug($leer("{$base}/c.json")) && !str_contains(implode($preguntas), '.env');
+        $r['CakePHP se detiene sin permiso para config/.env'] = $ejecutar(false, $cake, "--salida={$base}/d.json") === Aplicacion::SALIDA_ERROR
+            && str_contains(implode($preguntas), 'config/.env') && !file_exists("{$base}/d.json");
         $ejecutar(true, $cake, "--salida={$base}/e.json");
-        $r['CakePHP con permiso revisa config/.env'] = $salt("{$base}/e.json");
+        $r['CakePHP con permiso revisa config/.env'] = str_contains((string) file_get_contents("{$base}/e.json"), '__SALT__');
+        unlink($cake . '/config/.env');
+        $ejecutar(null, $cake, "--salida={$base}/f.json");
+        $r['sin .env no hace falta permiso'] = is_file("{$base}/f.json");
 
         // Informe HTML
         $ejecutar(true, $laravel, "--salida={$base}/informe.html");
@@ -88,7 +92,7 @@ function comprobarPremisas(): array
             && str_contains($html, 'app/Http/Controllers/PagoController.php:6') && str_contains($html, 'CWE-89');
         $r['el informe HTML no carga recursos ni scripts'] = !preg_match('/<script|<link|<img|@import|url\(/i', $html);
         $expuesto = false;
-        foreach (['a.json', 'b.json', 'informe.html'] as $f) {
+        foreach (['b.json', 'c.json', 'informe.html'] as $f) {
             foreach (['ValorPrivado123', 'ClavePrivada987654', 'tabla_reservada', $base] as $dato) {
                 $expuesto = $expuesto || str_contains((string) file_get_contents("{$base}/{$f}"), $dato);
             }
@@ -100,10 +104,10 @@ function comprobarPremisas(): array
         ) === [];
 
         // No escribir en el proyecto
-        $r['rechaza guardar el informe en el proyecto'] = $ejecutar(false, $laravel, "--salida={$laravel}/informe.html") === Aplicacion::SALIDA_ERROR;
-        $r['rechaza la ruta con directorios que no existen'] = $ejecutar(false, $laravel, "--salida={$laravel}/app/../nuevo/informe.html") === Aplicacion::SALIDA_ERROR;
+        $r['rechaza guardar el informe en el proyecto'] = $ejecutar(true, $laravel, "--salida={$laravel}/informe.html") === Aplicacion::SALIDA_ERROR;
+        $r['rechaza la ruta con directorios que no existen'] = $ejecutar(true, $laravel, "--salida={$laravel}/app/../nuevo/informe.html") === Aplicacion::SALIDA_ERROR;
         $r['rechaza guardar la baseline en el proyecto'] = (new Aplicacion(static fn (): ?bool => null))
-            ->ejecutar(['scaner', 'analizar', $laravel, '--generar-baseline', "--baseline={$laravel}/b.json"]) === Aplicacion::SALIDA_ERROR;
+            ->ejecutar(['scaner', 'analizar', $laravel, '--leer-env', '--generar-baseline', "--baseline={$laravel}/b.json"]) === Aplicacion::SALIDA_ERROR;
         $r['el proyecto queda exactamente igual'] = huellaDeArbol($laravel) === $antes;
 
         $r += comprobarDependencias($base);
