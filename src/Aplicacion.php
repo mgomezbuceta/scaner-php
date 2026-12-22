@@ -86,7 +86,7 @@ final class Aplicacion
     }
 
     /**
-     * Si el proyecto tiene un .env, hay que poder leerlo: sin permiso, o si no se puede abrir por
+     * Si el proyecto tiene un .env (o config/app_local.php en CakePHP), hay que poder leerlo: sin permiso, o si no se puede abrir por
      * cualquier otra razón, no se analiza nada. Un informe sin esa configuración podría dar una
      * falsa sensación de seguridad.
      */
@@ -102,7 +102,7 @@ final class Aplicacion
             }
         }
         if (!$autorizado) {
-            $lista = implode(' y ', $ficheros);
+            $lista = preg_replace('/, ([^,]+)$/', ' y $1', implode(', ', $ficheros)) ?? implode(', ', $ficheros);
             $respuesta = $this->preguntar(
                 "Para analizar el proyecto hay que leer {$lista}. No se modifica y sus valores no aparecen en el informe. Sin permiso, el análisis se detiene. ¿Permites leerlo?",
                 false
@@ -124,7 +124,7 @@ final class Aplicacion
     private function detenerPorEnv(string $motivo): never
     {
         throw new \RuntimeException("Análisis detenido: {$motivo}"
-            . ' El .env define la configuración de seguridad (depuración, claves, sesión, LDAP); sin revisarlo, el informe estaría incompleto y podría dar por seguro un proyecto que no lo es.'
+            . ' Esa configuración es la que activa la depuración y guarda las claves del proyecto; sin revisarla, el informe estaría incompleto y podría dar por seguro un proyecto que no lo es.'
             . ' No se ha analizado ni guardado nada.');
     }
 
@@ -424,7 +424,8 @@ final class Aplicacion
         Opciones:
           --salida=FICHERO           Guarda el informe fuera del proyecto; .html o .json fijan el formato
           --formato=consola|html|json  Formato del informe (por defecto: consola)
-          --leer-env                 Autoriza a leer .env (Laravel) o config/.env (CakePHP) sin preguntar;
+          --leer-env                 Autoriza a leer .env (Laravel) o config/.env y
+                                     config/app_local.php (CakePHP) sin preguntar;
                                      si existe y no se puede leer, el análisis se detiene
           --minima=SEVERIDAD         Oculta hallazgos por debajo (baja|media|alta|critica; por defecto: baja)
           --umbral=SEVERIDAD         Devuelve código 1 si hay hallazgos de esta severidad o mayor (por defecto: alta)

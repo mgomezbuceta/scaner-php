@@ -49,17 +49,17 @@ final class Proyecto
         return $proyecto;
     }
 
-    /** El contenido de los .env solo se lee si el usuario lo ha autorizado. */
+    /** El contenido de los .env y de config/app_local.php solo se lee si el usuario lo ha autorizado. */
     public function permitirEnv(bool $permitido = true): void
     {
         $this->permisoEnv = $permitido;
     }
 
-    /** @return list<string> .env presentes en las rutas que usa cada framework, se puedan leer o no */
+    /** @return list<string> .env y, en CakePHP, config/app_local.php presentes, se puedan leer o no */
     public function ficherosEnv(): array
     {
         // Con config/ inaccesible tampoco se reconoce CakePHP: se comprueba en todo proyecto que no sea Laravel.
-        return array_values(array_filter($this->esLaravel() ? ['.env'] : ['config/.env', '.env'], function (string $relativa): bool {
+        return array_values(array_filter($this->esLaravel() ? ['.env'] : ['config/.env', 'config/app_local.php', '.env'], function (string $relativa): bool {
             $ruta = $this->ruta . '/' . $relativa;
             // Sin acceso al directorio no se puede saber si el fichero existe: se trata como presente.
             return file_exists($ruta) || is_link($ruta) || (is_dir(dirname($ruta)) && !is_executable(dirname($ruta)));
@@ -195,6 +195,9 @@ final class Proyecto
         }
         $ruta = $this->rutaSegura($relativa);
         if ($ruta === null) {
+            return null;
+        }
+        if (!$this->permisoEnv && !$this->esLaravel() && $this->normalizarRelativa($relativa) === 'config/app_local.php') {
             return null;
         }
         if (!$this->permisoEnv && preg_match('/^\.env(?!\.(?:example|dist|sample|template)$)(?:\..*)?$/i', basename($relativa))) {

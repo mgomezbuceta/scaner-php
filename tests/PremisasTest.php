@@ -109,6 +109,28 @@ function comprobarPremisas(): array
         $ejecutar(null, $cake, "--salida={$base}/f.json");
         $r['sin .env no hace falta permiso'] = is_file("{$base}/f.json");
 
+        file_put_contents($cake . '/config/app_local.php', "<?php return ['debug' => true, 'Datasources' => ['default' => ['password' => 'ClaveLocal45678']]];");
+        $r['CakePHP se detiene sin permiso para app_local.php'] = $ejecutar(false, $cake, "--salida={$base}/g.json") === Aplicacion::SALIDA_ERROR
+            && str_contains(implode($preguntas), 'config/app_local.php') && !file_exists("{$base}/g.json");
+        $ejecutar(true, $cake, "--salida={$base}/h.json");
+        $local = (string) file_get_contents("{$base}/h.json");
+        $r['CakePHP con permiso revisa app_local.php'] = array_filter($leer("{$base}/h.json")['hallazgos'], static fn (array $h): bool =>
+            $h['fichero'] === 'config/app_local.php' && $h['regla'] === 'CONFIG_CAKEPHP') !== [];
+        $r['los valores de app_local.php no llegan al informe'] = !str_contains($local, 'ClaveLocal45678');
+        rename($cake . '/config/app_local.php', $base . '/local-real.php');
+        symlink($base . '/local-real.php', $cake . '/config/app_local.php');
+        $detiene('app_local.php enlazado');
+        unlink($cake . '/config/app_local.php');
+        file_put_contents($cake . '/config/app_local.example.php', '<?php return [];');
+        $r['app_local.example.php no necesita permiso'] = $ejecutar(null, $cake, "--salida={$base}/i.json") !== Aplicacion::SALIDA_ERROR;
+        mkdir($laravel . '/config');
+        file_put_contents($laravel . '/config/app_local.php', '<?php return [];');
+        $ejecutar(true, $laravel, "--salida={$base}/j.json");
+        $r['en Laravel app_local.php es un fichero más'] = !str_contains(implode($preguntas), 'app_local') && is_file("{$base}/j.json");
+        unlink($laravel . '/config/app_local.php');
+        rmdir($laravel . '/config');
+        $antes = huellaDeArbol($laravel);
+
         // Informe HTML
         $ejecutar(true, $laravel, "--salida={$base}/informe.html");
         $html = (string) file_get_contents("{$base}/informe.html");
