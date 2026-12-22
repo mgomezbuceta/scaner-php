@@ -165,7 +165,7 @@ final class Dependencias extends ReglaProyectoBase
                 sprintf('%s %s%s: %s', $paquete['name'], $version, $paquete['dev'] ? ' (require-dev)' : '', $this->resumenAviso($aviso)),
                 $corregida === ''
                     ? "No consta una versión corregida de {$paquete['name']}. Revisa el aviso, aplica la mitigación que indique o sustituye la librería."
-                    : "Actualiza {$paquete['name']} al menos a {$corregida} (composer update {$paquete['name']} --with-dependencies) y confirma el resultado con composer audit.",
+                    : "Actualiza {$paquete['name']} {$corregida} (composer update {$paquete['name']} --with-dependencies) y confirma el resultado con composer audit.",
                 $paquete['name'] . ' ' . $version, Certeza::PROBABLE);
         }
     }
@@ -225,22 +225,25 @@ final class Dependencias extends ReglaProyectoBase
         }
     }
 
-    /** Menor versión posterior a la instalada que no incluye ningún aviso, si se puede deducir. */
+    /** Destino de la actualización («al menos a X» o «a una versión posterior a X»), si se puede deducir. */
     private function versionCorregida(string $version, array $avisos): ?string
     {
         $analizador = new VersionParser();
+        $destino = null;
         for ($vuelta = 0; $vuelta < 100; $vuelta++) {
             $aviso = array_values(array_filter($avisos, fn (array $a): bool => $this->afecta($version, $a)))[0] ?? null;
             if ($aviso === null) {
-                return $vuelta === 0 ? null : $version;
+                return $destino;
             }
             $siguiente = null;
+            $incluida = false;
             $normalizada = $analizador->normalize($version);
             foreach (Intervals::get($analizador->parseConstraints($aviso['affectedVersions']))['numeric'] as $intervalo) {
                 $fin = $intervalo->getEnd();
-                if ($fin->getOperator() === '<' && Semver::satisfies($normalizada, "{$intervalo->getStart()->getOperator()}{$intervalo->getStart()->getVersion()}")
-                    && version_compare($normalizada, $fin->getVersion(), '<')) {
+                if (in_array($fin->getOperator(), ['<', '<='], true) && Semver::satisfies($normalizada, "{$intervalo->getStart()->getOperator()}{$intervalo->getStart()->getVersion()}")
+                    && version_compare($normalizada, $fin->getVersion(), $fin->getOperator())) {
                     $siguiente = $fin->getVersion();
+                    $incluida = $fin->getOperator() === '<=';
                     break;
                 }
             }
@@ -248,6 +251,14 @@ final class Dependencias extends ReglaProyectoBase
                 return null;
             }
             $version = $m[1];
+            $destino = "al menos a {$version}";
+            if ($incluida) {
+                // «<=3.0.59» no dice cuál es la siguiente versión publicada, solo que debe ser posterior.
+                $destino = "a una versión posterior a {$version}";
+                $partes = explode('.', $version);
+                $partes[2] = (string) ((int) $partes[2] + 1);
+                $version = implode('.', $partes);
+            }
         }
         return null;
     }

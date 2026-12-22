@@ -128,18 +128,21 @@ function comprobarDependencias(string $base): array
             'acme/web' => [$aviso('>=1.0.0,<1.2.0'), $aviso('>=1.2.0,<1.4.1|<0.5')],
             'acme/viejo' => [$aviso('<2.0.0')],
             'acme/sano' => [$aviso('<1.0.0')],
+            'acme/tope' => [$aviso('<=2.0.57|>=3.0.0,<=3.0.59'), $aviso('>=3.0.0,<=3.0.58')],
         ];
     });
     $packagist = ['notification-url' => 'https://packagist.org/downloads/'];
     file_put_contents($proyecto . '/composer.lock', json_encode(['packages' => [
         ['name' => 'acme/web', 'version' => 'v1.1.0'] + $packagist,
         ['name' => 'acme/sano', 'version' => '1.0.0', 'abandoned' => 'acme/nuevo'] + $packagist,
+        ['name' => 'acme/tope', 'version' => '3.0.59'] + $packagist,
         ['name' => 'empresa/interno', 'version' => '1.0.0'],
     ], 'packages-dev' => []]));
     $descripciones = array_map(static fn ($h): string => $h->fichero . ' ' . $h->descripcion . ' ' . $h->recomendacion, $regla->analizar(Proyecto::detectar($proyecto)));
     $texto = implode("\n", $descripciones);
     $r['composer.lock: detecta la versión comprometida'] = str_contains($texto, 'acme/web 1.1.0');
     $r['composer.lock: propone la primera versión sin avisos'] = str_contains($texto, 'al menos a 1.4.1');
+    $r['composer.lock: interpreta un límite incluido (<=)'] = str_contains($texto, 'Actualiza acme/tope a una versión posterior a 3.0.59');
     $r['composer.lock: no avisa de una versión corregida'] = !str_contains($texto, 'acme/sano 1.0.0:');
     $r['composer.lock: avisa de paquetes abandonados'] = str_contains($texto, 'acme/nuevo');
     $r['no envía nombres de paquetes privados'] = !in_array('empresa/interno', $enviados, true)
