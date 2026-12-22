@@ -218,7 +218,7 @@ final class Seguimiento
                 || $abierto['size'] > self::MAX_BYTES) {
                 throw new \RuntimeException('El registro de seguimiento no es un fichero regular válido o supera el tamaño permitido.');
             }
-            if (!@chmod($this->fichero, 0600) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+            if (!@chmod($this->fichero, 0600) || !Permisos::privados($this->fichero)) {
                 throw new \RuntimeException('El registro de seguimiento no tiene permisos privados.');
             }
             $contenido = stream_get_contents($handle, self::MAX_BYTES + 1);
@@ -255,7 +255,7 @@ final class Seguimiento
             throw new \RuntimeException('No se pudo crear el directorio privado de seguimiento.');
         }
         if (is_link($directorio)) throw new \RuntimeException('El directorio de seguimiento no puede ser un enlace simbólico.');
-        if (!@chmod($directorio, 0700) || ((fileperms($directorio) ?: 0) & 0077) !== 0) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
+        if (!@chmod($directorio, 0700) || !Permisos::privados($directorio)) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
         $temporal = tempnam($directorio, '.seguimiento-');
         if ($temporal === false) {
             throw new \RuntimeException('No se pudo crear el fichero temporal de seguimiento.');
@@ -266,7 +266,7 @@ final class Seguimiento
                 throw new \RuntimeException('No se pudo escribir el registro de seguimiento con permisos privados.');
             }
             if (!@rename($temporal, $this->fichero) || is_link($this->fichero)
-                || !is_file($this->fichero) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+                || !is_file($this->fichero) || !Permisos::privados($this->fichero)) {
                 throw new \RuntimeException('No se pudo publicar el registro de seguimiento con permisos privados.');
             }
         } finally {
@@ -283,7 +283,7 @@ final class Seguimiento
             throw new \RuntimeException('No se pudo crear el directorio privado de seguimiento.');
         }
         if (is_link($directorio)) throw new \RuntimeException('El directorio de seguimiento no puede ser un enlace simbólico.');
-        if (!@chmod($directorio, 0700) || ((fileperms($directorio) ?: 0) & 0077) !== 0) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
+        if (!@chmod($directorio, 0700) || !Permisos::privados($directorio)) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
         $lockPath = $this->fichero . '.lock';
         if (is_link($lockPath)) {
             throw new \RuntimeException('El bloqueo del seguimiento no puede ser un enlace simbólico.');
@@ -301,7 +301,7 @@ final class Seguimiento
             fclose($lock);
             throw new \RuntimeException('El bloqueo no es un fichero regular seguro.');
         }
-        if (!@chmod($lockPath, 0600) || ((fileperms($lockPath) ?: 0) & 0077) !== 0) {
+        if (!@chmod($lockPath, 0600) || !Permisos::privados($lockPath)) {
             fclose($lock);
             throw new \RuntimeException('No se pudieron asegurar los permisos del bloqueo de seguimiento.');
         }

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace ScanerPhp\Informe;
 
+use ScanerPhp\Nucleo\Permisos;
+
 /** Escritura atómica de informes sin permisos de lectura para grupo/otros. */
 final class EscritorSeguro
 {
@@ -22,7 +24,7 @@ final class EscritorSeguro
                 || !@chmod($temporal, 0600)) {
                 throw new \RuntimeException('No se pudo escribir el informe con permisos restrictivos.');
             }
-            if (!@rename($temporal, $destino) || ((fileperms($destino) ?: 0) & 0077) !== 0) {
+            if (!@rename($temporal, $destino) || !Permisos::privados($destino)) {
                 throw new \RuntimeException('No se pudo publicar el informe con permisos privados.');
             }
         } finally {
