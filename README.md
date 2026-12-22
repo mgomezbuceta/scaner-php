@@ -211,7 +211,7 @@ scaner --help
 | `--salida=FICHERO` | Guarda el informe en un fichero. Se crea de forma segura con permisos `0600`. |
 | `--minima=SEVERIDAD` | Oculta en el informe los hallazgos inferiores a `baja`, `media`, `alta` o `critica`. |
 | `--umbral=SEVERIDAD` | Define el umbral que hace que el proceso devuelva código `1`. Por defecto, `alta`. |
-| `--reglas=ID,ID` | Ejecuta únicamente las reglas indicadas. |
+| `--reglas=ID,ID` | Ejecuta únicamente las reglas indicadas. Un ID desconocido es un error (código `2`). |
 | `--omitir-reglas=ID,ID` | Excluye las reglas indicadas. |
 | `--excluir=dir,dir` | Excluye directorios adicionales, relativos al proyecto. |
 | `--incluir-tests` | Incluye el directorio `tests/` en el análisis. |
@@ -224,7 +224,7 @@ scaner --help
 |---|---|
 | `--generar-baseline` | Guarda los hallazgos actuales en la baseline para que no aparezcan en informes posteriores. |
 | `--sin-baseline` | Muestra también los hallazgos silenciados por la baseline. |
-| `--baseline=FICHERO` | Utiliza una ruta alternativa para la baseline. |
+| `--baseline=FICHERO` | Utiliza una ruta alternativa para la baseline. El fichero se crea con permisos `0600`; no se modifican los de un directorio existente. |
 | `--con-red` | Consulta Packagist para comprobar avisos de seguridad de las dependencias. |
 | `--sin-red` | Desactiva la consulta de red (comportamiento predeterminado). |
 
@@ -467,6 +467,7 @@ Otras medidas de protección:
 - Los informes no incluyen fragmentos literales del código fuente ni rutas absolutas del proyecto.
 - El texto exportado se sanea para retirar controles de terminal y patrones habituales de credenciales.
 - La alerta sobre `.env` distribuido comprueba que Git tenga el fichero en su índice; un fichero local ignorado no se considera publicado.
+- Git se invoca sin red e ignorando `core.fsmonitor` y los hooks del repositorio analizado, que podrían ejecutar programas ajenos.
 - Los informes escritos con `--salida` se guardan de forma atómica y con permisos `0600`.
 - El saneamiento de salida es una defensa adicional, no una garantía de que se reconozca cualquier secreto imaginable.
 
@@ -480,6 +481,7 @@ El análisis estático tiene límites inherentes. Los principales son:
 - **Resolución interprocedimental parcial.** Sigue dependencias de parámetros y retornos en métodos locales, llamadas estáticas resolubles y métodos de instancia con nombre único. No propaga de forma general la contaminación de un argumento del llamador hasta cualquier operación sensible dentro del método llamado; tampoco resuelve despacho dinámico, aliases dinámicos, factories arbitrarias ni autowiring.
 - **Flujo de control aproximado.** Modela ramas, expresiones condicionales y bucles, pero no construye un grafo de flujo de control completo. Algunas rutas de salida, excepciones y efectos complejos pueden quedar fuera.
 - **Estado de objetos limitado.** La identidad de objetos locales y algunos alias directos se siguen de forma conservadora. Parámetros de objetos, factories, retornos y alias complejos no se resuelven completamente.
+- **Validaciones por lista blanca.** Comprobaciones previas como `in_array($x, [...], true)` o `ctype_digit($x)` seguidas de `return` no eliminan la contaminación de la variable; esos casos se señalan y deben revisarse a mano.
 - **Configuración dinámica.** No puede conocer con certeza valores construidos en tiempo de ejecución ni todas las decisiones de configuración de cada aplicación.
 - **Frameworks y versiones.** Las comprobaciones específicas se han probado para Laravel 11–13 y CakePHP 4–5. En otras versiones puede haber diferencias de comportamiento.
 - **Falsos positivos y negativos.** Una heurística conservadora puede señalar un patrón que la aplicación protege por otros medios o no detectar un flujo que no consigue resolver.
