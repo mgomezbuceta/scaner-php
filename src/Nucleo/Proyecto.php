@@ -11,6 +11,10 @@ final class Proyecto
     private ?string $errorLock = null;
     /** @var list<string> */
     private array $avisos = [];
+    private bool $permisoEnv = false;
+    /** @var array<string,string> contenido de los .env autorizados */
+    private array $env = [];
+    private ?string $identidad = null;
 
     public function __construct(
         public readonly string $ruta,
@@ -43,6 +47,93 @@ final class Proyecto
             return new self($real, TipoFramework::CAKEPHP, null, $proyecto->avisos());
         }
         return $proyecto;
+    }
+
+    /** El contenido de los .env y de config/app_local.php solo se lee si el usuario lo ha autorizado. */
+    public function permitirEnv(bool $permitido = true): void
+    {
+        $this->permisoEnv = $permitido;
+    }
+
+    /**
+     * Ficheros de configuración local que exigen permiso, se puedan leer o no: los .env y, solo si
+     * no hay ninguno, config/app_local.php de CakePHP, que entonces ocupa su lugar.
+     *
+     * @return list<string>
+     */
+    public function ficherosEnv(): array
+    {
+        $presente = function (string $relativa): bool {
+            $ruta = $this->ruta . '/' . $relativa;
+            // Sin acceso al directorio no se puede saber si el fichero existe: se trata como presente.
+            return file_exists($ruta) || is_link($ruta) || (is_dir(dirname($ruta)) && !is_executable(dirname($ruta)));
+        };
+        if ($this->esLaravel()) {
+            return array_values(array_filter(['.env'], $presente));
+        }
+        // Con config/ inaccesible tampoco se reconoce CakePHP: se comprueba en todo proyecto que no sea Laravel.
+        $env = array_values(array_filter(['config/.env', '.env'], $presente));
+        return $env !== [] ? $env : array_values(array_filter(['config/app_local.php'], $presente));
+    }
+
+    /** Motivo por el que un .env presente no se puede leer, sin llegar a abrirlo; null si es legible. */
+    public function impedimentoEnv(string $relativa): ?string
+    {
+        $ruta = $this->ruta . '/' . $relativa;
+        return match (true) {
+            is_link($ruta) || is_link(dirname($ruta)) && dirname($ruta) !== $this->ruta
+                => 'es o está dentro de un enlace simbólico, y scaner-php no sigue enlaces para no salir del proyecto. Analiza la URL del repositorio o una copia que contenga el fichero real',
+            !is_executable(dirname($ruta)) => 'no hay permiso para acceder a su directorio',
+            !is_file($ruta) => 'no es un fichero normal',
+            !is_readable($ruta) => 'el usuario que ejecuta scaner-php no tiene permiso de lectura sobre él',
+            filesize($ruta) > self::MAX_BYTES_LECTURA => 'supera el tamaño máximo de 10 MiB',
+            default => null,
+        };
+    }
+
+    /** Lee un .env ya autorizado y lo conserva en memoria: el análisis usa siempre ese mismo contenido. */
+    public function cargarEnv(string $relativa): bool
+    {
+        $this->permisoEnv = true;
+        $contenido = $this->leer($relativa);
+        if ($contenido === null) {
+            return false;
+        }
+        $this->env[$relativa] = $contenido;
+        return true;
+    }
+
+    /** Clave estable para el seguimiento: la URL en un repositorio descargado, la ruta en uno local. */
+    public function establecerIdentidad(string $identidad): void
+    {
+        $this->identidad = $identidad;
+    }
+
+    public function identidad(): string
+    {
+        return $this->identidad ?? $this->ruta;
+    }
+
+    /** Nombre para el informe, sin la ruta absoluta. */
+    public function nombre(): string
+    {
+        return basename($this->identidad());
+    }
+
+    /** Indica si una ruta, exista o no, queda dentro del proyecto. */
+    public function contiene(string $ruta): bool
+    {
+        $pendiente = '';
+        $actual = $ruta;
+        while (($real = realpath($actual)) === false) {
+            $padre = dirname($actual);
+            if ($padre === $actual) {
+                return false;
+            }
+            $pendiente = '/' . basename($actual) . $pendiente;
+            $actual = $padre;
+        }
+        return str_starts_with(rtrim($real, '/') . $pendiente . '/', rtrim($this->ruta, '/') . '/');
     }
 
     public function versionMayor(): ?int
@@ -109,8 +200,17 @@ final class Proyecto
 
     public function leer(string $relativa): ?string
     {
+        if (isset($this->env[$relativa])) {
+            return $this->env[$relativa];
+        }
         $ruta = $this->rutaSegura($relativa);
         if ($ruta === null) {
+            return null;
+        }
+        if (!$this->permisoEnv && !$this->esLaravel() && $this->normalizarRelativa($relativa) === 'config/app_local.php') {
+            return null;
+        }
+        if (!$this->permisoEnv && preg_match('/^\.env(?!\.(?:example|dist|sample|template)$)(?:\..*)?$/i', basename($relativa))) {
             return null;
         }
 
@@ -260,16 +360,19 @@ final class Proyecto
             return false;
         }
         $relativa = ltrim($relativa, '/');
+        // En .gitignore decide el último patrón que coincide, y '!' vuelve a incluir la ruta.
+        $ignorado = false;
         foreach (preg_split('/\R/', $gitignore) ?: [] as $linea) {
             $patron = trim($linea);
-            if ($patron === '' || str_starts_with($patron, '#') || str_starts_with($patron, '!')) {
+            if ($patron === '' || str_starts_with($patron, '#')) {
                 continue;
             }
-            $patron = ltrim($patron, '/');
+            $negado = str_starts_with($patron, '!');
+            $patron = ltrim($negado ? substr($patron, 1) : $patron, '/');
             if (fnmatch($patron, $relativa) || fnmatch($patron, basename($relativa)) || fnmatch(rtrim($patron, '/') . '/*', $relativa)) {
-                return true;
+                $ignorado = !$negado;
             }
         }
-        return false;
+        return $ignorado;
     }
 }

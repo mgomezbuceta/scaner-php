@@ -114,14 +114,15 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
         $finder = new NodeFinder();
         foreach ($finder->findInstanceOf($ast, StaticCall::class) as $llamada) {
             if (!$llamada->class instanceof \PhpParser\Node\Name
-                || !in_array(strtolower($llamada->class->toString()), ['route', '\illuminate\support\facades\route'], true)
+                || !$llamada->name instanceof \PhpParser\Node\Identifier
+                || strtolower($llamada->class->getLast()) !== 'route'
                 || !in_array(strtolower($llamada->name->toString()), ['post', 'put', 'patch', 'delete', 'match', 'any'], true)) {
                 continue;
             }
 
             $closure = null;
             foreach ($llamada->args as $argumento) {
-                if ($argumento->value instanceof Closure) {
+                if ($argumento instanceof \PhpParser\Node\Arg && $argumento->value instanceof Closure) {
                     $closure = $argumento->value;
                     break;
                 }
@@ -129,7 +130,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             if ($closure === null || $closure->stmts === null) continue;
 
             $ruta = '';
-            if (isset($llamada->args[0])) {
+            if (($llamada->args[0] ?? null) instanceof \PhpParser\Node\Arg) {
                 $valorRuta = $llamada->args[0]->value;
                 if ($valorRuta instanceof \PhpParser\Node\Scalar\String_) {
                     $ruta = $valorRuta->value;
@@ -138,7 +139,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
 
             $escritura = false;
             foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
-                if (in_array(strtolower($metodo->name->toString()), [
+                if ($metodo->name instanceof \PhpParser\Node\Identifier && in_array(strtolower($metodo->name->toString()), [
                     'update', 'delete', 'save', 'forcedelete', 'increment', 'decrement',
                 ], true)) {
                     $escritura = true;
@@ -148,7 +149,8 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             if (!$escritura) {
                 foreach ($finder->findInstanceOf($closure->stmts, StaticCall::class) as $metodo) {
                     if ($metodo->class instanceof \PhpParser\Node\Name
-                        && in_array(strtolower($metodo->class->toString()), ['db', '\illuminate\support\facades\db'], true)
+                        && $metodo->name instanceof \PhpParser\Node\Identifier
+                        && strtolower($metodo->class->getLast()) === 'db'
                         && in_array(strtolower($metodo->name->toString()), ['insert', 'update', 'delete', 'statement', 'unprepared'], true)) {
                         $escritura = true;
                         break;
@@ -157,7 +159,7 @@ final class ControlAccesoLaravel extends ReglaProyectoBase
             }
             if (!$escritura && preg_match('/(?:eliminar|delete|destroy|remove|actualizar|update|guardar|save|toggle|activar|desactivar|active|activo|inactiv|enable|disable)/i', $ruta)) {
                 foreach ($finder->findInstanceOf($closure->stmts, MethodCall::class) as $metodo) {
-                    if (strtolower($metodo->name->toString()) === 'execute') {
+                    if ($metodo->name instanceof \PhpParser\Node\Identifier && strtolower($metodo->name->toString()) === 'execute') {
                         $escritura = true;
                         break;
                     }

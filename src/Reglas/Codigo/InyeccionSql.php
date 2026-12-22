@@ -5,6 +5,7 @@ namespace ScanerPhp\Reglas\Codigo;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use ScanerPhp\Analisis\Clasificador;
 use ScanerPhp\Analisis\Contexto;
 use ScanerPhp\Analisis\Nivel;
 use ScanerPhp\Nucleo\Certeza;
@@ -26,7 +27,7 @@ final class InyeccionSql extends ReglaBase
     ];
 
     /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
-    private const METODOS_CONEXION = ['executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
+    private const METODOS_CONEXION = ['executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery', 'multi_query', 'real_query', 'querysingle'];
 
     /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
@@ -35,7 +36,9 @@ final class InyeccionSql extends ReglaBase
     private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby', 'table', 'from', 'join', 'leftjoin', 'rightjoin'];
 
     /** Funciones nativas de bases de datos. */
-    private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0];
+    private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0,
+        'mysqli_prepare' => 1, 'mysqli_execute_query' => 1, 'pg_query_params' => 1, 'pg_prepare' => 2, 'pg_send_query' => 1,
+        'sqlsrv_query' => 1, 'sqlsrv_prepare' => 1, 'odbc_exec' => 1, 'odbc_prepare' => 1, 'oci_parse' => 1];
 
     public function id(): string
     {
@@ -75,6 +78,9 @@ final class InyeccionSql extends ReglaBase
             $indiceSql = match ($funcion) {
                 // pg_query() admite tanto pg_query($sql) como pg_query($connection, $sql).
                 'pg_query' => count($nodo->args) === 1 ? 0 : 1,
+                // La conexión es opcional también en estas dos.
+                'pg_query_params' => count($nodo->args) === 2 ? 0 : 1,
+                'pg_prepare' => count($nodo->args) === 2 ? 1 : 2,
                 // En la extensión SQLite antigua, la consulta es siempre el primer argumento.
                 'sqlite_query' => 0,
                 default => self::FUNCIONES[$funcion],
@@ -83,10 +89,31 @@ final class InyeccionSql extends ReglaBase
             return;
         }
 
+        // User::whereRaw(...), User::selectRaw(...): Eloquent los reenvía al query builder.
+        if ($nodo instanceof Expr\StaticCall && $this->metodo($nodo) !== 'raw'
+            && in_array($this->metodo($nodo), self::METODOS_RAW, true)) {
+            $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), "::{$this->nombreOriginal($nodo)}()");
+            return;
+        }
+
         if (!$nodo instanceof Expr\MethodCall && !$nodo instanceof Expr\NullsafeMethodCall) {
             return;
         }
         $metodo = $this->metodo($nodo) ?? '';
+
+        // DB::connection('x')->update(...) recibe SQL igual que DB::update(...).
+        if ($this->claseEstatica($nodo->var) === 'db' && $this->metodo($nodo->var) === 'connection'
+            && in_array($metodo, self::ESTATICOS_DB, true)) {
+            $this->evaluarSql($ctx, $nodo, $this->arg($nodo, 0), "DB::connection()->{$this->nombreOriginal($nodo)}()");
+            return;
+        }
+
+        // CakePHP: las condiciones de updateAll()/deleteAll() siguen las mismas reglas que where().
+        if ($ctx->proyecto->esCake() && in_array($metodo, ['updateall', 'deleteall'], true)) {
+            $condiciones = $this->argPorNombre($nodo, 'conditions', $metodo === 'updateall' ? 1 : 0);
+            $this->evaluarCondicionCake($ctx, $nodo, $condiciones, "->{$this->nombreOriginal($nodo)}()");
+            return;
+        }
 
         if (in_array($metodo, self::METODOS_RAW, true)) {
             $this->evaluarSql($ctx, $nodo, $this->argumentoSql($nodo, 0), "->{$this->nombreOriginal($nodo)}()");
@@ -233,7 +260,7 @@ final class InyeccionSql extends ReglaBase
 
     private function nombreOriginal(Node $nodo): string
     {
-        return ($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall) && $nodo->name instanceof Node\Identifier
+        return ($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall || $nodo instanceof Expr\StaticCall) && $nodo->name instanceof Node\Identifier
             ? $nodo->name->toString()
             : '';
     }
@@ -257,7 +284,15 @@ final class InyeccionSql extends ReglaBase
     private function evaluarSql(Contexto $ctx, Node $nodo, ?Expr $sql, string $donde): void
     {
         $nivel = $ctx->nivel($sql);
-        if ($nivel === Nivel::CONTAMINADO) {
+        if ($nivel === Nivel::CONTAMINADO && $ctx->nivel($sql, Clasificador::ESCAPADORES_SQL) !== Nivel::CONTAMINADO) {
+            $ctx->reportar(
+                $this,
+                Severidad::MEDIA,
+                $nodo,
+                "Se construye SQL en {$donde} con datos de la petición escapados a mano. El escape solo protege si cada valor va entre comillas y la conexión usa el juego de caracteres correcto.",
+                'Sustituye el escape manual por consultas parametrizadas; no dependen de las comillas ni del juego de caracteres.'
+            );
+        } elseif ($nivel === Nivel::CONTAMINADO) {
             $ctx->reportar(
                 $this,
                 Severidad::CRITICA,

@@ -43,7 +43,9 @@ function comprobarEnvVersionado(): array
         }
         fclose($pipes[0]); stream_get_contents($pipes[1]); fclose($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[2]);
         $estado += proc_close($agregar);
-        $hallazgosVersionados = $regla->analizar(new Proyecto($base, TipoFramework::LARAVEL, null));
+        $proyectoAutorizado = new Proyecto($base, TipoFramework::LARAVEL, null);
+        $proyectoAutorizado->permitirEnv();
+        $hallazgosVersionados = $regla->analizar($proyectoAutorizado);
         $resultados['detecta .env versionado con claves proveedor'] = $estado === 0 && (bool) array_filter(
             $hallazgosVersionados,
             fn ($h) => str_contains($h->descripcion, '.env versionado')
@@ -198,7 +200,7 @@ function comprobarInfraestructura(): array
             $resultados['rechazar destino de baseline imposible'] = true;
         }
 
-        $app = new ScanerPhp\Aplicacion();
+        $app = new ScanerPhp\Aplicacion(static fn (): ?bool => null);
         $resultados['error si no puede escribir informe'] = $app->ejecutar([
             'scaner', 'analizar', __DIR__ . '/fixtures/cakephp',
             '--formato=json', '--sin-red', '--sin-baseline', '--salida=/dev/null/scaner.json',

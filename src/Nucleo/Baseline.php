@@ -23,7 +23,7 @@ final class Baseline
             return;
         }
         if (!is_file($fichero) || (filesize($fichero) ?: 0) > self::MAX_BYTES
-            || !@chmod($fichero, 0600) || ((fileperms($fichero) ?: 0) & 0077) !== 0) {
+            || !@chmod($fichero, 0600) || !Permisos::privados($fichero)) {
             throw new \RuntimeException('La baseline no es un fichero regular válido, supera el tamaño permitido o no puede protegerse.');
         }
 
@@ -71,10 +71,16 @@ final class Baseline
         if (is_link($directorio)) {
             throw new \RuntimeException('El directorio de baseline no puede ser un enlace simbólico.');
         }
+        // Con --baseline=ruta/propia.json el directorio puede ser el del proyecto: cambiar sus
+        // permisos lo dejaría inaccesible para el servidor web. El fichero sí es siempre 0600.
+        $esPropio = !file_exists($directorio) || $directorio === dirname(self::rutaPorDefecto($rutaProyecto));
         if (!is_dir($directorio) && !@mkdir($directorio, 0700, true) && !is_dir($directorio)) {
             throw new \RuntimeException('No se pudo crear el directorio privado de baseline.');
         }
-        if (!@chmod($directorio, 0700) || ((fileperms($directorio) ?: 0) & 0077) !== 0) {
+        if (!$esPropio && !is_writable($directorio)) {
+            throw new \RuntimeException('El directorio indicado para la baseline no permite escritura.');
+        }
+        if ($esPropio && (!@chmod($directorio, 0700) || !Permisos::privados($directorio))) {
             throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de baseline.');
         }
 
@@ -98,10 +104,10 @@ final class Baseline
         }
         try {
             if (!@chmod($temporal, 0600) || file_put_contents($temporal, $json, LOCK_EX) === false
-                || !@chmod($temporal, 0600) || ((fileperms($temporal) ?: 0) & 0077) !== 0) {
+                || !@chmod($temporal, 0600) || !Permisos::privados($temporal)) {
                 throw new \RuntimeException('No se pudo escribir la baseline con permisos privados.');
             }
-            if (!rename($temporal, $this->fichero) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+            if (!rename($temporal, $this->fichero) || !Permisos::privados($this->fichero)) {
                 throw new \RuntimeException('No se pudo publicar la baseline con permisos privados.');
             }
         } finally {

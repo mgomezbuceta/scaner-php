@@ -10,7 +10,7 @@ namespace ScanerPhp\Nucleo;
 final class Seguimiento
 {
     public const ESTADOS = ['abierto', 'en_curso', 'corregido', 'aceptado', 'reabierto'];
-    private const MAX_BYTES = 10485760;
+    private const MAX_BYTES = 67108864;
     private array $datos;
 
     public function __construct(public readonly string $fichero, private readonly string $proyectoId)
@@ -118,7 +118,14 @@ final class Seguimiento
                     $registro['historial'][] = ['fecha' => $ahora, 'estado' => 'reabierto', 'evento' => 'detectado de nuevo'];
                     if (count($registro['historial']) > 1000) $registro['historial'] = array_slice($registro['historial'], -1000);
                 } elseif ($estadoAnterior === 'aceptado') {
-                    $registro['historial'][] = ['fecha' => $ahora, 'estado' => 'aceptado', 'evento' => 'riesgo aceptado detectado de nuevo'];
+                    // Una entrada por ejecución haría crecer el registro sin límite: se actualiza la última.
+                    $repetido = 'riesgo aceptado detectado de nuevo';
+                    $ultimo = array_key_last($registro['historial']);
+                    if ($ultimo !== null && ($registro['historial'][$ultimo]['evento'] ?? null) === $repetido) {
+                        $registro['historial'][$ultimo]['fecha'] = $ahora;
+                    } else {
+                        $registro['historial'][] = ['fecha' => $ahora, 'estado' => 'aceptado', 'evento' => $repetido];
+                    }
                     if (count($registro['historial']) > 1000) $registro['historial'] = array_slice($registro['historial'], -1000);
                 }
                 unset($registro);
@@ -218,7 +225,7 @@ final class Seguimiento
                 || $abierto['size'] > self::MAX_BYTES) {
                 throw new \RuntimeException('El registro de seguimiento no es un fichero regular válido o supera el tamaño permitido.');
             }
-            if (!@chmod($this->fichero, 0600) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+            if (!@chmod($this->fichero, 0600) || !Permisos::privados($this->fichero)) {
                 throw new \RuntimeException('El registro de seguimiento no tiene permisos privados.');
             }
             $contenido = stream_get_contents($handle, self::MAX_BYTES + 1);
@@ -255,18 +262,22 @@ final class Seguimiento
             throw new \RuntimeException('No se pudo crear el directorio privado de seguimiento.');
         }
         if (is_link($directorio)) throw new \RuntimeException('El directorio de seguimiento no puede ser un enlace simbólico.');
-        if (!@chmod($directorio, 0700) || ((fileperms($directorio) ?: 0) & 0077) !== 0) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
+        if (!@chmod($directorio, 0700) || !Permisos::privados($directorio)) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
         $temporal = tempnam($directorio, '.seguimiento-');
         if ($temporal === false) {
             throw new \RuntimeException('No se pudo crear el fichero temporal de seguimiento.');
         }
         try {
             $json = json_encode($this->datos, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n";
+            if (strlen($json) > self::MAX_BYTES) {
+                // Publicarlo dejaría un registro que ya no se podría volver a leer.
+                throw new \RuntimeException('El registro de seguimiento supera el tamaño permitido; se conserva la versión anterior.');
+            }
             if (@chmod($temporal, 0600) === false || file_put_contents($temporal, $json, LOCK_EX) === false || !@chmod($temporal, 0600)) {
                 throw new \RuntimeException('No se pudo escribir el registro de seguimiento con permisos privados.');
             }
             if (!@rename($temporal, $this->fichero) || is_link($this->fichero)
-                || !is_file($this->fichero) || ((fileperms($this->fichero) ?: 0) & 0077) !== 0) {
+                || !is_file($this->fichero) || !Permisos::privados($this->fichero)) {
                 throw new \RuntimeException('No se pudo publicar el registro de seguimiento con permisos privados.');
             }
         } finally {
@@ -283,7 +294,7 @@ final class Seguimiento
             throw new \RuntimeException('No se pudo crear el directorio privado de seguimiento.');
         }
         if (is_link($directorio)) throw new \RuntimeException('El directorio de seguimiento no puede ser un enlace simbólico.');
-        if (!@chmod($directorio, 0700) || ((fileperms($directorio) ?: 0) & 0077) !== 0) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
+        if (!@chmod($directorio, 0700) || !Permisos::privados($directorio)) throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de seguimiento.');
         $lockPath = $this->fichero . '.lock';
         if (is_link($lockPath)) {
             throw new \RuntimeException('El bloqueo del seguimiento no puede ser un enlace simbólico.');
@@ -301,7 +312,7 @@ final class Seguimiento
             fclose($lock);
             throw new \RuntimeException('El bloqueo no es un fichero regular seguro.');
         }
-        if (!@chmod($lockPath, 0600) || ((fileperms($lockPath) ?: 0) & 0077) !== 0) {
+        if (!@chmod($lockPath, 0600) || !Permisos::privados($lockPath)) {
             fclose($lock);
             throw new \RuntimeException('No se pudieron asegurar los permisos del bloqueo de seguimiento.');
         }
@@ -319,6 +330,7 @@ final class Seguimiento
     private static function limpiar(string $texto, int $max): string
     {
         $texto = SanitizadorSalida::texto($texto);
-        return substr($texto, 0, $max);
+        // Corta por caracteres completos para no dejar UTF-8 inválido al final.
+        return preg_match('/^.{0,' . $max . '}/us', $texto, $m) === 1 ? $m[0] : substr($texto, 0, $max);
     }
 }

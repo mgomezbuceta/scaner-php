@@ -81,7 +81,11 @@ final class EjecucionCodigo extends ReglaBase
             $ctx->reportar($this, Severidad::CRITICA, $nodo, 'Llamada a una función cuyo nombre controla el usuario.', 'Usa una lista blanca de funciones permitidas.');
         } elseif ($nodo instanceof Expr\New_ && $nodo->class instanceof Expr && $ctx->nivel($nodo->class) === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::ALTA, $nodo, 'Se instancia una clase cuyo nombre controla el usuario.', 'Usa una lista blanca de clases permitidas.');
-        } elseif ($nodo instanceof Expr\MethodCall && $nodo->name instanceof Expr && $ctx->nivel($nodo->name) === Nivel::CONTAMINADO) {
+        } elseif ($nodo instanceof Expr\StaticCall
+            && (($nodo->class instanceof Expr && $ctx->nivel($nodo->class) === Nivel::CONTAMINADO)
+                || ($nodo->name instanceof Expr && $ctx->nivel($nodo->name) === Nivel::CONTAMINADO))) {
+            $ctx->reportar($this, Severidad::ALTA, $nodo, 'Se invoca un método estático cuya clase o nombre controla el usuario.', 'Usa una lista blanca de clases y métodos permitidos.');
+        } elseif (($nodo instanceof Expr\MethodCall || $nodo instanceof Expr\NullsafeMethodCall) && $nodo->name instanceof Expr && $ctx->nivel($nodo->name) === Nivel::CONTAMINADO) {
             $ctx->reportar($this, Severidad::ALTA, $nodo, 'Se invoca un método cuyo nombre controla el usuario.', 'Usa una lista blanca de métodos permitidos.');
         }
     }

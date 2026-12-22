@@ -19,12 +19,20 @@ require __DIR__ . '/InfraestructuraTest.php';
 require __DIR__ . '/ControlAccesoLaravelTest.php';
 require __DIR__ . '/XssBladeTest.php';
 require __DIR__ . '/XXETest.php';
+require __DIR__ . '/RevisionSeguridadTest.php';
+require __DIR__ . '/PremisasTest.php';
+
+// Las pruebas no deben dejar registros de proyectos temporales en el seguimiento real del usuario.
+$estadoPruebas = sys_get_temp_dir() . '/scaner-estado-pruebas-' . bin2hex(random_bytes(6));
+mkdir($estadoPruebas, 0700);
+putenv("XDG_STATE_HOME={$estadoPruebas}");
+register_shutdown_function(static fn () => eliminarProyectoRevision($estadoPruebas));
 
 function analizar(string $ruta, bool $incluirReglasEspecificas = false, bool $incluirTests = false, array $excluir = []): array
 {
     $tmp = tempnam(sys_get_temp_dir(), 'scaner');
-    $app = new ScanerPhp\Aplicacion();
-    $argumentos = ['scaner', 'analizar', $ruta, '--formato=json', '--sin-red', '--sin-baseline', "--salida={$tmp}"];
+    $app = new ScanerPhp\Aplicacion(static fn (): ?bool => null);
+    $argumentos = ['scaner', 'analizar', $ruta, '--formato=json', '--sin-red', '--leer-env', '--sin-baseline', "--salida={$tmp}"];
     if ($incluirReglasEspecificas) $argumentos[] = '--incluir-reglas-especificas';
     if ($incluirTests) $argumentos[] = '--incluir-tests';
     foreach ($excluir as $directorio) $argumentos[] = '--excluir=' . $directorio;
@@ -707,6 +715,15 @@ foreach (comprobarSeguimientoPersistente() as $nombre => $correcta) {
 }
 foreach (comprobarAislamientoProyecto() as $nombre => $correcta) {
     comprobar($correcta, "aislamiento: {$nombre}");
+}
+foreach (comprobarRevisionFlujo() as $nombre => $correcta) {
+    comprobar($correcta, "revisión, flujo: {$nombre}");
+}
+foreach (comprobarRevisionInfraestructura() as $nombre => $correcta) {
+    comprobar($correcta, "revisión, infraestructura: {$nombre}");
+}
+foreach (comprobarPremisas() as $nombre => $correcta) {
+    comprobar($correcta, "premisas: {$nombre}");
 }
 comprobar(comprobarEnlacesDirectorioPublico(), 'exposición pública: detecta enlaces simbólicos');
 

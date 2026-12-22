@@ -12,9 +12,11 @@ final class SanitizadorSalida
     public static function texto(string $valor): string
     {
         // Evita ANSI, C0/C1 y controles bidireccionales que permiten falsificar la salida.
-        $valor = preg_replace('/[\\x00-\\x1F\\x7F-\\x9F]/', '', $valor) ?? $valor;
+        // Con UTF-8 válido hay que filtrar caracteres, no bytes: 0x80-0x9F también forma parte de Á, É, Ñ o —.
         if (preg_match('//u', $valor)) {
-            $valor = preg_replace('/[\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]/u', '', $valor) ?? $valor;
+            $valor = preg_replace('/[\\x{00}-\\x{1F}\\x{7F}-\\x{9F}\\x{061C}\\x{200E}\\x{200F}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]/u', '', $valor) ?? $valor;
+        } else {
+            $valor = preg_replace('/[\\x00-\\x1F\\x7F-\\x9F]/', '', $valor) ?? $valor;
         }
 
         // Cabeceras de autenticación y valores asignados, incluidos valores entrecomillados con espacios.

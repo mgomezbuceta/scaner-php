@@ -39,7 +39,7 @@ final class Registro
             new Proyecto\ControlAccesoLaravel(),
             new Proyecto\SeguridadIdentidad($incluirTests, $excluidos),
             new Proyecto\ExposicionPublica(),
-            new Proyecto\XssBlade(),
+            new Proyecto\XssBlade($excluidos),
             new Proyecto\Dependencias($conRed),
         ];
     }

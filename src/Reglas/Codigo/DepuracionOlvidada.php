@@ -47,6 +47,6 @@ final class DepuracionOlvidada extends ReglaBase
         if ($opcion instanceof Node\Expr\ConstFetch) {
             return strtolower($opcion->name->toString()) === 'true';
         }
-        return $opcion instanceof Node\Scalar\LNumber && $opcion->value === 1;
+        return $opcion instanceof Node\Scalar\Int_ && $opcion->value === 1;
     }
 }

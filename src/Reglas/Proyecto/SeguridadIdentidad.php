@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ScanerPhp\Reglas\Proyecto;
 
 use ScanerPhp\Nucleo\Certeza;
+use ScanerPhp\Nucleo\Git;
 use ScanerPhp\Nucleo\Severidad;
 use ScanerPhp\Nucleo\TipoHallazgo;
 
@@ -513,9 +514,11 @@ final class SeguridadIdentidad extends ReglaProyectoBase
     {
         if (!function_exists('proc_open')) return false;
         $proceso = @proc_open(
-            ['git', '-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa],
+            Git::orden('-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa),
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes
+            $pipes,
+            null,
+            Git::entorno()
         );
         if (!is_resource($proceso)) return false;
         fclose($pipes[0]);
