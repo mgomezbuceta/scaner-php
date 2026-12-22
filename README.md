@@ -536,7 +536,7 @@ El workflow de GitHub Actions ejecuta las comprobaciones con PHP 8.3, 8.4 y 8.5,
 
 ## Contribuir
 
-Las contribuciones se integran en `main` mediante pull requests. Las ramas de trabajo pueden nombrarse según su propósito (`feat/*`, `fix/*`, `docs/*`, etc.).
+Las ramas de trabajo parten de `develop`, se nombran según su propósito (`feat/*`, `fix/*`, `docs/*`, etc.) y se integran en `develop` mediante pull requests. `main` solo recibe versiones publicables, mediante una pull request desde `develop`.
 
 Para proponer una mejora:
 
