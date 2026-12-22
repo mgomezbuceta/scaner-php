@@ -80,6 +80,31 @@ function comprobarPremisas(): array
             && str_contains(implode($preguntas), 'config/.env') && !file_exists("{$base}/d.json");
         $ejecutar(true, $cake, "--salida={$base}/e.json");
         $r['CakePHP con permiso revisa config/.env'] = str_contains((string) file_get_contents("{$base}/e.json"), '__SALT__');
+        $detiene = static function (string $nombre) use (&$r, $ejecutar, $cake, $base, &$preguntas): void {
+            $codigo = $ejecutar(true, $cake, '--leer-env', "--salida={$base}/x.json");
+            $r["{$nombre}: se detiene aunque haya permiso"] = $codigo === Aplicacion::SALIDA_ERROR && !file_exists("{$base}/x.json") && $preguntas === [];
+        };
+        rename($cake . '/config/.env', $base . '/env-real');
+        symlink($base . '/env-real', $cake . '/config/.env');
+        $detiene('.env enlazado');
+        unlink($cake . '/config/.env');
+        symlink($base . '/no-existe', $cake . '/config/.env');
+        $detiene('.env con enlace roto');
+        unlink($cake . '/config/.env');
+        mkdir($cake . '/config/.env');
+        $detiene('.env que no es un fichero');
+        rmdir($cake . '/config/.env');
+        file_put_contents($cake . '/config/.env', str_repeat('#', 10485761));
+        $detiene('.env demasiado grande');
+        file_put_contents($cake . '/config/.env', 'A=1');
+        if (function_exists('posix_geteuid') && posix_geteuid() !== 0) { // root puede leerlo todo
+            chmod($cake . '/config/.env', 0000);
+            $detiene('.env sin permiso de lectura');
+            chmod($cake . '/config/.env', 0600);
+            chmod($cake . '/config', 0600);
+            $detiene('directorio de .env inaccesible');
+            chmod($cake . '/config', 0700);
+        }
         unlink($cake . '/config/.env');
         $ejecutar(null, $cake, "--salida={$base}/f.json");
         $r['sin .env no hace falta permiso'] = is_file("{$base}/f.json");

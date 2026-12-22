@@ -467,7 +467,7 @@ La detección depende del contexto y de la información que el analizador pueda 
 
 El escáner **nunca escribe en el proyecto analizado**: rechaza guardar en él informes, baseline o seguimiento.
 
-El contenido de `.env` (en CakePHP, `config/.env`) solo se lee con tu permiso. En una terminal se pregunta; en un script hay que indicar `--leer-env`. Si el fichero existe y no se autoriza, **el análisis se detiene** con código `2`, explica el motivo y no guarda nada: un informe sin esa configuración podría dar por seguro un proyecto que no lo es. En un repositorio descargado por URL no se pregunta: si contiene un `.env`, ya está publicado en él.
+El contenido de `.env` (en CakePHP, `config/.env`) solo se lee con tu permiso. En una terminal se pregunta; en un script hay que indicar `--leer-env`. Si el fichero existe y no se puede leer por cualquier razón (sin autorización, sin permisos de lectura, enlace simbólico, tamaño excesivo), **el análisis se detiene** con código `2`, explica el motivo y no guarda nada: un informe sin esa configuración podría dar por seguro un proyecto que no lo es. En un repositorio descargado por URL no se pregunta: si contiene un `.env`, ya está publicado en él.
 
 El análisis local no necesita conexión a Internet. En una terminal se pregunta antes de consultar las dependencias; en un script la consulta está desactivada salvo con `--con-red`.
 

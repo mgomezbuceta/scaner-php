@@ -67,7 +67,7 @@ final class Aplicacion
                 throw new \InvalidArgumentException('--rama solo se aplica al analizar la URL de un repositorio');
             }
             $proyecto = Proyecto::detectar($origen);
-            $this->exigirPermisoEnv($proyecto, $opciones);
+            $this->exigirEnv($proyecto, isset($opciones['leer-env']));
             return $this->analizarProyecto($proyecto, $opciones);
         }
 
@@ -78,7 +78,7 @@ final class Aplicacion
             $proyecto = Proyecto::detectar($copia);
             $proyecto->establecerIdentidad(Repositorio::identidad($origen));
             // Un .env de la copia ya está publicado en el repositorio: no es el del equipo del usuario.
-            $proyecto->permitirEnv();
+            $this->exigirEnv($proyecto, true);
             return $this->analizarProyecto($proyecto, $opciones);
         } finally {
             Repositorio::eliminar($copia);
@@ -86,28 +86,46 @@ final class Aplicacion
     }
 
     /**
-     * El .env contiene credenciales: solo se abre con permiso expreso. Sin él no se analiza nada,
-     * porque un informe sin esa configuración podría dar una falsa sensación de seguridad.
+     * Si el proyecto tiene un .env, hay que poder leerlo: sin permiso, o si no se puede abrir por
+     * cualquier otra razón, no se analiza nada. Un informe sin esa configuración podría dar una
+     * falsa sensación de seguridad.
      */
-    private function exigirPermisoEnv(Proyecto $proyecto, array $opciones): void
+    private function exigirEnv(Proyecto $proyecto, bool $autorizado): void
     {
         $ficheros = $proyecto->ficherosEnv();
         if ($ficheros === []) {
             return;
         }
-        $lista = implode(' y ', $ficheros);
-        $respuesta = isset($opciones['leer-env']) ? true : $this->preguntar(
-            "Para analizar el proyecto hay que leer {$lista}. No se modifica y sus valores no aparecen en el informe. Sin permiso, el análisis se detiene. ¿Permites leerlo?",
-            false
-        );
-        if ($respuesta !== true) {
-            throw new \RuntimeException(
-                ($respuesta === false ? "Análisis detenido: no has dado permiso para leer {$lista}." : "Análisis detenido: hace falta permiso para leer {$lista} y no hay una terminal donde pedirlo.")
-                . ' Ese fichero define la configuración de seguridad (depuración, claves, sesión, LDAP); sin revisarlo el informe estaría incompleto y podría dar por seguro un proyecto que no lo es.'
-                . ' No se ha analizado ni guardado nada. Para autorizarlo, responde «s» o usa --leer-env.'
-            );
+        foreach ($ficheros as $fichero) {
+            if (($motivo = $proyecto->impedimentoEnv($fichero)) !== null) {
+                $this->detenerPorEnv("no se puede leer {$fichero}: {$motivo}.");
+            }
         }
-        $proyecto->permitirEnv();
+        if (!$autorizado) {
+            $lista = implode(' y ', $ficheros);
+            $respuesta = $this->preguntar(
+                "Para analizar el proyecto hay que leer {$lista}. No se modifica y sus valores no aparecen en el informe. Sin permiso, el análisis se detiene. ¿Permites leerlo?",
+                false
+            );
+            if ($respuesta !== true) {
+                $this->detenerPorEnv(($respuesta === false
+                    ? "no has dado permiso para leer {$lista}."
+                    : "hace falta permiso para leer {$lista} y no hay una terminal donde pedirlo.")
+                    . ' Para autorizarlo, responde «s» o usa --leer-env.');
+            }
+        }
+        foreach ($ficheros as $fichero) {
+            if (!$proyecto->cargarEnv($fichero)) {
+                $this->detenerPorEnv("no se ha podido leer {$fichero}: se produjo un error al abrirlo o cambió durante la lectura. Vuelve a intentarlo.");
+            }
+        }
+    }
+
+    private function detenerPorEnv(string $motivo): never
+    {
+        throw new \RuntimeException("Análisis detenido: {$motivo}"
+            . ' El .env define la configuración de seguridad (depuración, claves, sesión, LDAP); sin revisarlo, el informe estaría incompleto y podría dar por seguro un proyecto que no lo es.'
+            . ' No se ha analizado ni guardado nada.');
     }
 
     private function autorizarRed(Proyecto $proyecto, array $opciones): bool
@@ -257,6 +275,11 @@ final class Aplicacion
         );
         $registrosSeguimiento = $seguimiento->sincronizar($hallazgos, $alcance, $auditoriaCompleta, isset($opciones['incluir-tests']));
 
+        if ($proyecto->esLaravel() && $proyecto->ficherosEnv() === []) {
+            // Informativo: que no exista (lo normal en un repositorio) no hace parcial la auditoría.
+            $avisos[] = 'El proyecto no contiene .env: no se ha revisado la configuración del entorno desplegado.';
+        }
+
         // 4. Baseline
         $baseline = new Baseline($rutaBaseline);
         if (isset($opciones['generar-baseline'])) {
@@ -402,7 +425,7 @@ final class Aplicacion
           --salida=FICHERO           Guarda el informe fuera del proyecto; .html o .json fijan el formato
           --formato=consola|html|json  Formato del informe (por defecto: consola)
           --leer-env                 Autoriza a leer .env (Laravel) o config/.env (CakePHP) sin preguntar;
-                                     si existe y no se autoriza, el análisis se detiene
+                                     si existe y no se puede leer, el análisis se detiene
           --minima=SEVERIDAD         Oculta hallazgos por debajo (baja|media|alta|critica; por defecto: baja)
           --umbral=SEVERIDAD         Devuelve código 1 si hay hallazgos de esta severidad o mayor (por defecto: alta)
           --generar-baseline         Silencia los hallazgos actuales en los informes

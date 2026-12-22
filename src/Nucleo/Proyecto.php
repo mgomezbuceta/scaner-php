@@ -12,6 +12,8 @@ final class Proyecto
     /** @var list<string> */
     private array $avisos = [];
     private bool $permisoEnv = false;
+    /** @var array<string,string> contenido de los .env autorizados */
+    private array $env = [];
     private ?string $identidad = null;
 
     public function __construct(
@@ -53,13 +55,42 @@ final class Proyecto
         $this->permisoEnv = $permitido;
     }
 
-    /** @return list<string> ficheros .env presentes en las rutas que usa cada framework */
+    /** @return list<string> .env presentes en las rutas que usa cada framework, se puedan leer o no */
     public function ficherosEnv(): array
     {
-        return array_values(array_filter(
-            $this->esCake() ? ['config/.env', '.env'] : ['.env'],
-            fn (string $ruta): bool => is_file($this->ruta . '/' . $ruta) && !is_link($this->ruta . '/' . $ruta)
-        ));
+        // Con config/ inaccesible tampoco se reconoce CakePHP: se comprueba en todo proyecto que no sea Laravel.
+        return array_values(array_filter($this->esLaravel() ? ['.env'] : ['config/.env', '.env'], function (string $relativa): bool {
+            $ruta = $this->ruta . '/' . $relativa;
+            // Sin acceso al directorio no se puede saber si el fichero existe: se trata como presente.
+            return file_exists($ruta) || is_link($ruta) || (is_dir(dirname($ruta)) && !is_executable(dirname($ruta)));
+        }));
+    }
+
+    /** Motivo por el que un .env presente no se puede leer, sin llegar a abrirlo; null si es legible. */
+    public function impedimentoEnv(string $relativa): ?string
+    {
+        $ruta = $this->ruta . '/' . $relativa;
+        return match (true) {
+            is_link($ruta) || is_link(dirname($ruta)) && dirname($ruta) !== $this->ruta
+                => 'es o está dentro de un enlace simbólico, y scaner-php no sigue enlaces para no salir del proyecto. Analiza la URL del repositorio o una copia que contenga el fichero real',
+            !is_executable(dirname($ruta)) => 'no hay permiso para acceder a su directorio',
+            !is_file($ruta) => 'no es un fichero normal',
+            !is_readable($ruta) => 'el usuario que ejecuta scaner-php no tiene permiso de lectura sobre él',
+            filesize($ruta) > self::MAX_BYTES_LECTURA => 'supera el tamaño máximo de 10 MiB',
+            default => null,
+        };
+    }
+
+    /** Lee un .env ya autorizado y lo conserva en memoria: el análisis usa siempre ese mismo contenido. */
+    public function cargarEnv(string $relativa): bool
+    {
+        $this->permisoEnv = true;
+        $contenido = $this->leer($relativa);
+        if ($contenido === null) {
+            return false;
+        }
+        $this->env[$relativa] = $contenido;
+        return true;
     }
 
     /** Clave estable para el seguimiento: la URL en un repositorio descargado, la ruta en uno local. */
@@ -159,6 +190,9 @@ final class Proyecto
 
     public function leer(string $relativa): ?string
     {
+        if (isset($this->env[$relativa])) {
+            return $this->env[$relativa];
+        }
         $ruta = $this->rutaSegura($relativa);
         if ($ruta === null) {
             return null;
