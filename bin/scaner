@@ -7,6 +7,9 @@ if (PHP_VERSION_ID < 80300) {
     exit(2);
 }
 
+// Un aviso de PHP en STDOUT corrompería el informe JSON.
+ini_set('display_errors', 'stderr');
+
 foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if (is_file($autoload)) {
         require $autoload;

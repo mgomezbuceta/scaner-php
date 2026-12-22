@@ -39,12 +39,12 @@ final class ConfiguracionLaravel extends ReglaProyectoBase
 
     private function revisarEnv(): void
     {
+        if ($this->proyecto->existe('.env') && !$this->proyecto->ignoradoPorGit('.env')) {
+            $this->reportar(Severidad::ALTA, '.gitignore', 0, '.env no está en .gitignore: las credenciales pueden acabar en el repositorio.', 'Añade .env a .gitignore y, si ya se subió, rota las credenciales.', '');
+        }
         $env = $this->leerEnv('.env');
         if ($env === null) {
             return;
-        }
-        if (!$this->proyecto->ignoradoPorGit('.env')) {
-            $this->reportar(Severidad::ALTA, '.gitignore', 0, '.env no está en .gitignore: las credenciales pueden acabar en el repositorio.', 'Añade .env a .gitignore y, si ya se subió, rota las credenciales.', '');
         }
         $entorno = strtolower($env['APP_ENV']['valor'] ?? '');
         $produccion = in_array($entorno, ['production', 'prod', 'produccion'], true);
@@ -53,7 +53,7 @@ final class ConfiguracionLaravel extends ReglaProyectoBase
             $this->reportar($produccion ? Severidad::CRITICA : Severidad::BAJA, '.env', $env['APP_DEBUG']['linea'],
                 $produccion
                     ? 'APP_DEBUG=true con APP_ENV=production: los errores muestran trazas, variables de entorno y credenciales.'
-                    : "APP_DEBUG=true (APP_ENV={$entorno}). Correcto en local, crítico si este .env llega a producción.",
+                    : 'APP_DEBUG=true con un APP_ENV distinto de producción. Correcto en local, crítico si este .env llega a producción.',
                 'En producción: APP_DEBUG=false.');
         }
         if (isset($env['APP_KEY']) && $env['APP_KEY']['valor'] === '') {
@@ -102,7 +102,7 @@ final class ConfiguracionLaravel extends ReglaProyectoBase
                     $this->reportar($comodin ? Severidad::CRITICA : Severidad::BAJA, $fichero, $linea,
                         $comodin
                             ? 'La protección CSRF está desactivada para todas las rutas (*).'
-                            : 'Rutas excluidas de la protección CSRF: ' . implode(', ', $rutas[1]) . '.',
+                            : 'Hay ' . count($rutas[1]) . ' ruta(s) excluida(s) de la protección CSRF.',
                         'Excluye solo webhooks firmados por el proveedor y verifica la firma; mueve las APIs al grupo api (sin sesión).');
                 }
             }

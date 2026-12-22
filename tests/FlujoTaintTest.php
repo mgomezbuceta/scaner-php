@@ -487,7 +487,7 @@ class Servicio {
     public function limpiar() { $this->valor = 'fijo'; }
     public function usar() { sink($this->valor); }
 }
-PHP) === Nivel::SEGURO,
+PHP) === Nivel::CONTAMINADO, // el orden de declaración no garantiza que limpiar() se ejecute antes
         'propiedadOrden' => nivelArgumentoEnSink(<<<'PHP'
 <?php
 class Servicio {

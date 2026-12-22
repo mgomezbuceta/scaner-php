@@ -17,6 +17,20 @@ final class Visitante extends NodeVisitorAbstract
     /** Tipos escalares que no permiten inyección. */
     private const TIPOS_SEGUROS = ['int', 'float', 'bool', 'true', 'false'];
 
+    /** Bucles anidados que se refinan hasta converger; más adentro se asume contaminación. */
+    private const MAX_BUCLES_ANIDADOS = 8;
+
+    /** Funciones nativas que escriben en un parámetro por referencia: función => [origen, destino]. */
+    private const SALIDAS_POR_REFERENCIA = [
+        'parse_str' => [0, 1],
+        'mb_parse_str' => [0, 1],
+        'preg_match' => [1, 2],
+        'preg_match_all' => [1, 2],
+    ];
+
+    /** @var list<array<string,Nivel>> nivel máximo de las propiedades de cada clase abierta */
+    private array $propiedadesClase = [];
+
     /**
      * @var list<array{
      *   inicial:array{variables:array<string,Nivel>,claves:array<string,Nivel>,propiedades:array<string,Nivel>},
@@ -54,8 +68,12 @@ final class Visitante extends NodeVisitorAbstract
     private array $controles = [];
 
     /** @param list<ReglaCodigo> $reglas */
-    public function __construct(private readonly Contexto $contexto, private readonly array $reglas)
-    {
+    public function __construct(
+        private readonly Contexto $contexto,
+        private readonly array $reglas,
+        private readonly int $buclesExteriores = 0,
+        private readonly bool $enRepaso = false,
+    ) {
     }
 
     public function enterNode(Node $nodo)
@@ -199,6 +217,7 @@ final class Visitante extends NodeVisitorAbstract
             }
             $this->contexto->entrarClase($nombre, $padre);
             $this->preindexarPropiedadesTaint($nodo);
+            $this->propiedadesClase[] = $this->propiedadesDeClaseActual();
         }
 
         if ($nodo instanceof Node\FunctionLike) {
@@ -206,6 +225,11 @@ final class Visitante extends NodeVisitorAbstract
         }
         if ($nodo instanceof Stmt\ClassMethod) {
             $this->contexto->entrarMetodo($nodo->name->toString());
+            // Los métodos pueden llamarse en cualquier orden: lo que otro método dejó limpio
+            // al final del fichero no garantiza el valor que tiene la propiedad al entrar en este.
+            foreach ($this->propiedadesClase[array_key_last($this->propiedadesClase)] ?? [] as $clave => $nivel) {
+                $alcances->elevarPropiedad($clave, $nivel);
+            }
         }
 
         foreach ($this->reglas as $regla) {
@@ -244,7 +268,10 @@ final class Visitante extends NodeVisitorAbstract
                     }
                 }
             }
+            $contextos = $this->nivelesPorContexto($nodo->expr);
+            $esObjetoDeEntrada = $this->contexto->clasificador->esObjetoDeEntrada($nodo->expr);
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), false);
+            $this->registrarContextos($nodo->var, $contextos, $esObjetoDeEntrada);
             $this->registrarClaves($nodo->var, $nodo->expr);
             $this->registrarIdentidadObjeto($nodo->var, $nodo->expr);
         } elseif ($nodo instanceof Expr\AssignOp\Concat || $nodo instanceof Expr\AssignOp\Coalesce) {
@@ -252,16 +279,16 @@ final class Visitante extends NodeVisitorAbstract
             if ($nodo instanceof Expr\AssignOp\Concat && $nivel !== Nivel::SEGURO) {
                 $nivel = Nivel::max($nivel, Nivel::DINAMICO);
             }
+            $contextos = $nodo instanceof Expr\AssignOp\Concat && $nodo->var instanceof Expr\Variable && is_string($nodo->var->name)
+                ? $this->nivelesTrasConcatenar($nodo->var->name, $nodo->expr)
+                : [];
             $this->registrarAsignacion($nodo->var, $nivel, true);
+            $this->registrarContextos($nodo->var, $contextos, false);
         } elseif ($nodo instanceof Expr\AssignOp) {
             // Los operadores compuestos conservan el valor previo además del operando nuevo.
             $this->registrarAsignacion($nodo->var, $this->contexto->nivel($nodo->expr), true);
         } elseif ($nodo instanceof Stmt\Foreach_) {
-            $nivel = $this->contexto->nivel($nodo->expr);
-            $this->registrarAsignacion($nodo->valueVar, $nivel, false);
-            if ($nodo->keyVar !== null) {
-                $this->registrarAsignacion($nodo->keyVar, $nivel, false);
-            }
+            $this->registrarVariablesForeach($nodo);
         }
         return null;
     }
@@ -271,7 +298,9 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodo instanceof Stmt\Break_ || $nodo instanceof Stmt\Continue_) {
             $this->registrarSalidaControl($nodo);
         }
-        if ($nodo instanceof Expr\MethodCall) {
+        if ($nodo instanceof Expr\CallLike && Clasificador::creaCallable($nodo)) {
+            // f(...) no ejecuta nada: no hay efectos que aplicar.
+        } elseif ($nodo instanceof Expr\MethodCall) {
             if ($nodo->name instanceof Node\Identifier) {
                 $this->aplicarEfectosMetodoSobreParametros($nodo);
             } else {
@@ -335,7 +364,7 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodo instanceof Expr\Match_ && $this->ramasMatch !== []) {
             $indiceMatch = array_key_last($this->ramasMatch);
             $marcoMatch = $this->ramasMatch[$indiceMatch];
-            if ($marcoMatch['nodo'] === $nodo && $marcoMatch['ramas'] !== []) {
+            if ($marcoMatch['nodo'] === $nodo) {
                 $this->contexto->alcances->fusionar($marcoMatch['ramas']);
                 array_pop($this->ramasMatch);
             }
@@ -377,7 +406,9 @@ final class Visitante extends NodeVisitorAbstract
                     : [$marcoBucle['inicial'], $this->contexto->alcances->capturar()];
                 $estados = array_merge($estados, $marcoBucle['salidas'], $marcoBucle['continuaciones']);
                 $this->contexto->alcances->fusionar($estados);
-                $this->refinarBucle($nodo);
+                $anidamiento = $this->buclesExteriores + count($this->bucles);
+                $this->refinarBucle($nodo, $anidamiento);
+                $this->repasarBucle($nodo, $anidamiento);
 
                 array_pop($this->bucles);
                 if (($this->controles[array_key_last($this->controles)]['tipo'] ?? null) === 'bucle') {
@@ -481,6 +512,7 @@ final class Visitante extends NodeVisitorAbstract
             foreach ($porReferencia as $nombre) {
                 if (isset($estadoLocal['variables'][$nombre])) {
                     $this->contexto->alcances->elevar($nombre, $estadoLocal['variables'][$nombre]);
+                    $this->contexto->alcances->elevarDimensiones($nombre, $estadoLocal['variables'][$nombre]);
                 }
                 if (isset($estadoLocal['claves'][$nombre])) {
                     $this->contexto->alcances->elevarClaves($nombre, $estadoLocal['claves'][$nombre]);
@@ -496,11 +528,129 @@ final class Visitante extends NodeVisitorAbstract
         }
         if ($nodo instanceof Stmt\ClassMethod) {
             $this->contexto->salirMetodo();
+            if ($this->propiedadesClase !== []) {
+                $indice = array_key_last($this->propiedadesClase);
+                foreach ($this->propiedadesDeClaseActual() as $clave => $nivel) {
+                    $this->propiedadesClase[$indice][$clave] = Nivel::max($this->propiedadesClase[$indice][$clave] ?? Nivel::SEGURO, $nivel);
+                }
+            }
         }
         if ($nodo instanceof Stmt\ClassLike) {
+            array_pop($this->propiedadesClase);
             $this->contexto->salirClase();
         }
         return null;
+    }
+
+    /** @return array<string,Nivel> */
+    private function propiedadesDeClaseActual(): array
+    {
+        $prefijo = $this->contexto->clavePropiedad('');
+        return $prefijo === null ? [] : $this->contexto->alcances->propiedadesConPrefijo($prefijo);
+    }
+
+    private function registrarVariablesForeach(Stmt\Foreach_ $nodo): void
+    {
+        $nivel = $this->contexto->nivel($nodo->expr);
+        $contextos = $this->nivelesPorContexto($nodo->expr);
+        $esObjetoDeEntrada = $this->contexto->clasificador->esObjetoDeEntrada($nodo->expr);
+        $this->registrarAsignacion($nodo->valueVar, $nivel, false);
+        $this->registrarContextos($nodo->valueVar, $contextos, $esObjetoDeEntrada);
+        if ($nodo->keyVar !== null) {
+            $this->registrarAsignacion($nodo->keyVar, $nivel, false);
+        }
+    }
+
+    /**
+     * Nivel de una expresión en cada contexto de escape: h($x) sigue contaminado para SQL,
+     * pero no para HTML.
+     *
+     * @return array<string,Nivel>
+     */
+    private function nivelesPorContexto(Expr $expr): array
+    {
+        $niveles = [];
+        foreach ($this->contexto->clasificador->saneadoresPorContexto() as $contexto => $saneadores) {
+            $niveles[$contexto] = $this->contexto->nivel($expr, $saneadores);
+        }
+        return $niveles;
+    }
+
+    /** @return array<string,Nivel> */
+    private function nivelesTrasConcatenar(string $variable, Expr $expr): array
+    {
+        $alcances = $this->contexto->alcances;
+        $niveles = $this->nivelesPorContexto($expr);
+        foreach ($niveles as $contexto => $nivel) {
+            $previo = $alcances->nivelContexto($variable, $contexto) ?? $alcances->nivelDe($variable) ?? Nivel::SEGURO;
+            $niveles[$contexto] = Nivel::max($previo, $nivel === Nivel::SEGURO ? $nivel : Nivel::max($nivel, Nivel::DINAMICO));
+        }
+        return $niveles;
+    }
+
+    /** @param array<string,Nivel> $contextos */
+    private function registrarContextos(Node $destino, array $contextos, bool $esObjetoDeEntrada): void
+    {
+        if (!$destino instanceof Expr\Variable || !is_string($destino->name)) {
+            return;
+        }
+        $alcances = $this->contexto->alcances;
+        $general = $alcances->nivelDe($destino->name) ?? Nivel::DESCONOCIDO;
+        foreach ($contextos as $contexto => $nivel) {
+            if ($nivel->value < $general->value) {
+                $alcances->asignarContexto($destino->name, $contexto, $nivel);
+            }
+        }
+        if ($esObjetoDeEntrada) {
+            $alcances->asignarContexto($destino->name, 'objeto', Nivel::CONTAMINADO);
+        }
+    }
+
+    /** Efectos de funciones nativas sobre sus argumentos o sobre el ámbito local. */
+    private function aplicarEfectosFuncionNativa(Expr\FuncCall $llamada, string $funcion): void
+    {
+        $args = Clasificador::argumentos($llamada);
+        $alcances = $this->contexto->alcances;
+        if ($funcion === 'extract') {
+            if ($this->contexto->nivel($args[0] ?? null) !== Nivel::CONTAMINADO) {
+                return;
+            }
+            $opcion = $args[1]->value ?? null;
+            $respetaExistentes = $opcion instanceof Expr\ConstFetch
+                && strtoupper($opcion->name->getLast()) === 'EXTR_SKIP';
+            if (!$respetaExistentes) {
+                foreach (array_keys($alcances->actual()) as $variable) {
+                    $alcances->elevar((string) $variable, Nivel::CONTAMINADO);
+                    $alcances->elevarDimensiones((string) $variable, Nivel::CONTAMINADO);
+                }
+            }
+            $alcances->asignar('*', Nivel::CONTAMINADO);
+            return;
+        }
+        [$origen, $destino] = self::SALIDAS_POR_REFERENCIA[$funcion] ?? [null, null];
+        if ($origen === null || !isset($args[$origen], $args[$destino])
+            || $this->contexto->nivel($args[$origen]) !== Nivel::CONTAMINADO
+            || (str_starts_with($funcion, 'preg_') && !$this->capturaTextoArbitrario($args[0]->value))) {
+            return;
+        }
+        $this->registrarAsignacion($args[$destino]->value, Nivel::CONTAMINADO, false);
+        if ($funcion !== 'preg_match' && $args[$destino]->value instanceof Expr\Variable && is_string($args[$destino]->value->name)) {
+            $alcances->asignarClaves($args[$destino]->value->name, Nivel::CONTAMINADO);
+        }
+    }
+
+    /**
+     * Un patrón literal sin comodines, como /^(\d+)$/, valida lo que captura. Con patrones
+     * dinámicos no hay evidencia suficiente y se conserva el nivel desconocido.
+     */
+    private function capturaTextoArbitrario(Expr $patron): bool
+    {
+        if (!$patron instanceof Node\Scalar\String_) {
+            return false;
+        }
+        $sinEscapes = preg_replace('/\\\\[^SDW]/', '', $patron->value) ?? $patron->value;
+        return preg_match('/\\\\[SDW]|\[\^/', $sinEscapes) === 1
+            || str_contains(preg_replace('/\[[^\]]*\]/', '', $sinEscapes) ?? '', '.');
     }
 
     /**
@@ -605,7 +755,11 @@ final class Visitante extends NodeVisitorAbstract
 
     private function aplicarEfectosFuncionSobreParametros(Expr\FuncCall $llamada): void
     {
-        if (!$llamada->name instanceof Node\Name || $this->contexto->indiceMetodos === null) {
+        if (!$llamada->name instanceof Node\Name) {
+            return;
+        }
+        $this->aplicarEfectosFuncionNativa($llamada, strtolower($llamada->name->getLast()));
+        if ($this->contexto->indiceMetodos === null) {
             return;
         }
         $nombre = $llamada->name->getAttribute('resolvedName');
@@ -699,7 +853,7 @@ final class Visitante extends NodeVisitorAbstract
             $indiceParametro = $indice->parametroReferenciaRetornoMetodo($clase, $llamada->name->toString());
         }
 
-        if ($indiceParametro === null || !isset($llamada->args[$indiceParametro])) {
+        if ($indiceParametro === null || !($llamada->args[$indiceParametro] ?? null) instanceof Node\Arg) {
             return null;
         }
         $argumento = $llamada->args[$indiceParametro]->value;
@@ -790,7 +944,7 @@ final class Visitante extends NodeVisitorAbstract
      * La primera pasada ya la realizó el recorrido principal. Las siguientes propagan
      * dependencias entre iteraciones (por ejemplo, $a = $b; $b = $_GET['q']).
      */
-    private function refinarBucle(Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_ $bucle): void
+    private function refinarBucle(Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_ $bucle, int $anidamiento): void
     {
         if ($bucle instanceof Stmt\While_) {
             $nodos = array_merge([$bucle->cond], $bucle->stmts);
@@ -806,12 +960,18 @@ final class Visitante extends NodeVisitorAbstract
         if ($nodos === []) {
             return;
         }
+        // Cada nivel de anidamiento multiplica las pasadas: sin límite, un fichero con muchos
+        // bucles anidados bloquearía el análisis.
+        if ($anidamiento > self::MAX_BUCLES_ANIDADOS) {
+            $this->contexto->alcances->contaminarTodo();
+            return;
+        }
 
         for ($iteracion = 0; $iteracion < 32; $iteracion++) {
             $antes = $this->contexto->alcances->capturar();
             $recorredor = new NodeTraverser();
             // Sin reglas: solo recalculamos el flujo de taint, sin duplicar hallazgos.
-            $recorredor->addVisitor(new self($this->contexto, []));
+            $recorredor->addVisitor(new self($this->contexto, [], $anidamiento));
             $recorredor->traverse($nodos);
 
             $salida = $this->contexto->alcances->capturar();
@@ -825,6 +985,38 @@ final class Visitante extends NodeVisitorAbstract
 
         // Si no converge dentro del límite, preferimos falsos positivos a falsos negativos.
         $this->contexto->alcances->contaminarTodo();
+    }
+
+    /**
+     * Vuelve a aplicar las reglas al cuerpo con el estado ya convergido. Sin este repaso no se
+     * detecta un sink que solo recibe datos contaminados a partir de la segunda iteración.
+     */
+    private function repasarBucle(Stmt\While_|Stmt\Do_|Stmt\For_|Stmt\Foreach_ $bucle, int $anidamiento): void
+    {
+        if ($this->reglas === [] || $this->enRepaso || $anidamiento > self::MAX_BUCLES_ANIDADOS) {
+            return;
+        }
+        $alcances = $this->contexto->alcances;
+        $convergido = $alcances->capturar();
+        if ($bucle instanceof Stmt\Foreach_) {
+            $this->registrarVariablesForeach($bucle);
+        }
+        $nodos = $bucle->stmts;
+        if ($bucle instanceof Stmt\While_) {
+            array_unshift($nodos, $bucle->cond);
+        } elseif ($bucle instanceof Stmt\For_) {
+            $nodos = array_merge($bucle->cond, $nodos, $bucle->loop);
+        }
+
+        $anterior = $this->contexto->establecerRepaso(true);
+        try {
+            $recorredor = new NodeTraverser();
+            $recorredor->addVisitor(new self($this->contexto, $this->reglas, $anidamiento, true));
+            $recorredor->traverse($nodos);
+        } finally {
+            $this->contexto->establecerRepaso($anterior);
+        }
+        $alcances->restaurar($convergido);
     }
 
     /**
@@ -932,11 +1124,16 @@ final class Visitante extends NodeVisitorAbstract
         $clavesHeredadas = [];
         $objetosHeredados = [];
         $referenciasHeredadas = [];
+        $contextosHeredados = $funcion instanceof Expr\ArrowFunction || $funcion instanceof Expr\Closure
+            ? $alcances->capturar()['contextos']
+            : [];
         if ($funcion instanceof Expr\ArrowFunction) {
             $heredadas = $alcances->actual();
             $clavesHeredadas = $alcances->clavesActuales();
             $objetosHeredados = $alcances->capturar()['objetos'];
         } elseif ($funcion instanceof Expr\Closure) {
+            $capturadas = array_filter(array_map(fn ($uso) => is_string($uso->var->name) ? $uso->var->name : null, $funcion->uses));
+            $contextosHeredados = array_intersect_key($contextosHeredados, array_flip($capturadas));
             $capturadasPorReferencia = [];
             foreach ($funcion->uses as $uso) {
                 if (!is_string($uso->var->name)) {
@@ -962,7 +1159,7 @@ final class Visitante extends NodeVisitorAbstract
                 }
             }
         }
-        $alcances->abrir($heredadas, $clavesHeredadas, $objetosHeredados, $referenciasHeredadas);
+        $alcances->abrir($heredadas, $clavesHeredadas, $objetosHeredados, $referenciasHeredadas, $contextosHeredados);
 
         // Los parámetros escalares de las acciones públicas de un controlador llegan desde la URL.
         $esAccion = $funcion instanceof Stmt\ClassMethod
@@ -977,6 +1174,8 @@ final class Visitante extends NodeVisitorAbstract
                 continue;
             }
             $tipo = $this->tipoSimple($param->type);
+            // Un parámetro con el mismo nombre que una variable exterior es otra variable.
+            $alcances->olvidarContextos($param->var->name);
             if ($esAccion && $tipo !== 'objeto' && !in_array($tipo, self::TIPOS_SEGUROS, true)) {
                 $alcances->asignar($param->var->name, Nivel::CONTAMINADO);
             } elseif (in_array($tipo, self::TIPOS_SEGUROS, true)) {
@@ -1098,7 +1297,13 @@ final class Visitante extends NodeVisitorAbstract
     {
         $alcances = $this->contexto->alcances;
         if ($destino instanceof Expr\Variable && is_string($destino->name)) {
-            $acumular ? $alcances->elevar($destino->name, $nivel) : $alcances->asignar($destino->name, $nivel);
+            if ($acumular) {
+                $alcances->elevar($destino->name, $nivel);
+                $alcances->elevarDimensiones($destino->name, $nivel);
+            } else {
+                $alcances->olvidarDimensiones($destino->name);
+                $alcances->asignar($destino->name, $nivel);
+            }
             return;
         }
         // $this->propiedad = valor -> conserva el estado entre métodos de la misma clase.
@@ -1129,6 +1334,9 @@ final class Visitante extends NodeVisitorAbstract
                     $acumular
                         ? $alcances->elevarPropiedad($claveArray, $nivel)
                         : $alcances->asignarPropiedad($claveArray, $nivel);
+                    $alcances->propagarDimension($claveArray, $nivel, $acumular);
+                } else {
+                    $alcances->elevarDimensiones($base->name, $nivel);
                 }
                 $alcances->elevar($base->name, $nivel);
             } elseif ($base instanceof Expr\PropertyFetch

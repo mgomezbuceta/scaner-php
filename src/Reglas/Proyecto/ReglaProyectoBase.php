@@ -14,13 +14,21 @@ abstract class ReglaProyectoBase implements ReglaProyecto
 {
     /** @var list<Hallazgo> */
     protected array $hallazgos = [];
+    /** @var list<string> incidencias que hacen parcial la revisión */
+    public array $avisos = [];
     protected Proyecto $proyecto;
 
     public function analizar(Proyecto $proyecto): array
     {
         $this->proyecto = $proyecto;
         $this->hallazgos = [];
-        $this->revisar();
+        $this->avisos = [];
+        try {
+            $this->revisar();
+        } catch (\Throwable $e) {
+            // Un directorio ilegible o un código inesperado no debe perder el resto del análisis.
+            $this->avisos[] = "La regla {$this->id()} no terminó (" . get_class($e) . "): sus resultados son parciales.";
+        }
         return $this->hallazgos;
     }
 

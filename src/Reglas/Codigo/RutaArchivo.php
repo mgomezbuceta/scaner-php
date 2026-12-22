@@ -17,6 +17,7 @@ final class RutaArchivo extends ReglaBase
     private array $rutasLocalesSeguras = [];
     /** Variables reasignadas con alguna ruta no demostrablemente segura. */
     private array $rutasLocalesInseguras = [];
+    private ?string $ficheroActual = null;
 
     /** función => [índice, nombre] de los argumentos que son rutas */
     private const FUNCIONES = [
@@ -65,7 +66,8 @@ final class RutaArchivo extends ReglaBase
 
     public function inspeccionar(Node $nodo, Contexto $ctx): void
     {
-        if ($nodo instanceof Node\FunctionLike) {
+        if ($nodo instanceof Node\FunctionLike || $this->ficheroActual !== $ctx->fichero) {
+            $this->ficheroActual = $ctx->fichero;
             $this->rutasLocalesSeguras = [];
             $this->rutasLocalesInseguras = [];
         }
@@ -79,6 +81,12 @@ final class RutaArchivo extends ReglaBase
                 unset($this->rutasLocalesSeguras[$variable]);
                 $this->rutasLocalesInseguras[$variable] = true;
             }
+        } elseif ($nodo instanceof Expr\Assign || $nodo instanceof Expr\AssignRef || $nodo instanceof Expr\AssignOp) {
+            // $ruta .= $x, [$ruta] = $x o $ruta = &$x invalidan la acotación anterior.
+            $this->invalidarRutas($nodo->var);
+        } elseif ($nodo instanceof Node\Stmt\Foreach_) {
+            $this->invalidarRutas($nodo->valueVar);
+            $this->invalidarRutas($nodo->keyVar);
         }
 
         $funcion = $this->funcion($nodo);
@@ -108,9 +116,22 @@ final class RutaArchivo extends ReglaBase
         }
     }
 
+    private function invalidarRutas(?Node $destino): void
+    {
+        if ($destino instanceof Expr\Variable && is_string($destino->name)) {
+            unset($this->rutasLocalesSeguras[$destino->name]);
+            $this->rutasLocalesInseguras[$destino->name] = true;
+        } elseif ($destino instanceof Expr\List_ || $destino instanceof Expr\Array_) {
+            foreach ($destino->items as $item) {
+                $this->invalidarRutas($item?->value);
+            }
+        }
+    }
+
     private function evaluar(Contexto $ctx, Node $nodo, ?Expr $ruta, string $donde): void
     {
-        if ($ruta === null || $this->esRutaAcotada($ruta) || ValidadorRuta::valida($ruta, $ctx)
+        // Una URL HTTP(S) no es una ruta local: de ella se ocupa la regla SSRF.
+        if ($ruta === null || $this->esUrlHttp($ruta) || $this->esRutaAcotada($ruta) || ValidadorRuta::valida($ruta, $ctx)
             || ($ruta instanceof Expr\Variable && is_string($ruta->name) && isset($this->rutasLocalesSeguras[$ruta->name]))
             || $ctx->nivel($ruta, ['getclientoriginalextension', 'extension']) !== Nivel::CONTAMINADO) {
             return;
