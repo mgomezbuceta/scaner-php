@@ -12,9 +12,6 @@ final class ExposicionPublica extends ReglaProyectoBase
 {
     private const LIMITE_FICHEROS = 50000;
 
-    /** @var list<string> */
-    public array $avisos = [];
-
     /** patrón => [severidad, descripción] */
     private const PATRONES = [
         '/(^|\/)\.env(\..*)?$/' => [Severidad::CRITICA, 'Fichero de entorno con credenciales'],
@@ -40,7 +37,6 @@ final class ExposicionPublica extends ReglaProyectoBase
 
     protected function revisar(): void
     {
-        $this->avisos = [];
         $publico = match (true) {
             $this->proyecto->esLaravel() => 'public',
             $this->proyecto->esCake() => 'webroot',

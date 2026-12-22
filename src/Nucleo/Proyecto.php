@@ -260,16 +260,19 @@ final class Proyecto
             return false;
         }
         $relativa = ltrim($relativa, '/');
+        // En .gitignore decide el último patrón que coincide, y '!' vuelve a incluir la ruta.
+        $ignorado = false;
         foreach (preg_split('/\R/', $gitignore) ?: [] as $linea) {
             $patron = trim($linea);
-            if ($patron === '' || str_starts_with($patron, '#') || str_starts_with($patron, '!')) {
+            if ($patron === '' || str_starts_with($patron, '#')) {
                 continue;
             }
-            $patron = ltrim($patron, '/');
+            $negado = str_starts_with($patron, '!');
+            $patron = ltrim($negado ? substr($patron, 1) : $patron, '/');
             if (fnmatch($patron, $relativa) || fnmatch($patron, basename($relativa)) || fnmatch(rtrim($patron, '/') . '/*', $relativa)) {
-                return true;
+                $ignorado = !$negado;
             }
         }
-        return false;
+        return $ignorado;
     }
 }

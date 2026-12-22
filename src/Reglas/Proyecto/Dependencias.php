@@ -14,9 +14,6 @@ final class Dependencias extends ReglaProyectoBase
     private const LOTE = 40;
     private const MAX_RESPUESTA = 5242880;
 
-    /** @var list<string> */
-    public array $avisos = [];
-
     public function __construct(private readonly bool $conRed = true)
     {
     }
@@ -125,31 +122,28 @@ final class Dependencias extends ReglaProyectoBase
                 return null;
             }
             $buffer = '';
-            try {
-                if (!curl_setopt_array($curl, [
-                    CURLOPT_RETURNTRANSFER => false,
-                    CURLOPT_CONNECTTIMEOUT => 10,
-                    CURLOPT_TIMEOUT => 30,
-                    // No se siguen redirecciones para no reenviar metadatos a otro host.
-                    CURLOPT_FOLLOWLOCATION => false,
-                    CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-                    CURLOPT_WRITEFUNCTION => static function ($recurso, string $trozo) use (&$buffer): int {
-                        if (strlen($buffer) + strlen($trozo) > self::MAX_RESPUESTA) {
-                            return 0;
-                        }
-                        $buffer .= $trozo;
-                        return strlen($trozo);
-                    },
-                    CURLOPT_USERAGENT => 'scaner-php (+https://github.com/mgomezbuceta/scaner-php)',
-                ])) {
-                    return null;
-                }
-                $resultado = curl_exec($curl);
-                $codigo = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-                $cuerpo = ($resultado !== false && $codigo === 200) ? $buffer : null;
-            } finally {
-                curl_close($curl);
+            // El recurso se libera solo: curl_close() está obsoleta desde PHP 8.5.
+            if (!curl_setopt_array($curl, [
+                CURLOPT_RETURNTRANSFER => false,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 30,
+                // No se siguen redirecciones para no reenviar metadatos a otro host.
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_WRITEFUNCTION => static function ($recurso, string $trozo) use (&$buffer): int {
+                    if (strlen($buffer) + strlen($trozo) > self::MAX_RESPUESTA) {
+                        return 0;
+                    }
+                    $buffer .= $trozo;
+                    return strlen($trozo);
+                },
+                CURLOPT_USERAGENT => 'scaner-php (+https://github.com/mgomezbuceta/scaner-php)',
+            ])) {
+                return null;
             }
+            $resultado = curl_exec($curl);
+            $codigo = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+            $cuerpo = ($resultado !== false && $codigo === 200) ? $buffer : null;
         } else {
             $contexto = stream_context_create(['http' => [
                 'timeout' => 30,

@@ -513,9 +513,22 @@ final class SeguridadIdentidad extends ReglaProyectoBase
     {
         if (!function_exists('proc_open')) return false;
         $proceso = @proc_open(
-            ['git', '-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa],
+            // La configuración del repositorio analizado no es de confianza: core.fsmonitor permite
+            // ejecutar un programa arbitrario con un simple ls-files.
+            [
+                'git', '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'),
+                '-C', $this->proyecto->ruta, 'ls-files', '--error-unmatch', '--', $relativa,
+            ],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes
+            $pipes,
+            null,
+            [
+                // Sin red ni descargas diferidas, y sin escribir en el índice del proyecto.
+                'GIT_ALLOW_PROTOCOL' => 'none',
+                'GIT_NO_LAZY_FETCH' => '1',
+                'GIT_OPTIONAL_LOCKS' => '0',
+                'GIT_TERMINAL_PROMPT' => '0',
+            ] + array_diff_key(getenv(), array_flip(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT']))
         );
         if (!is_resource($proceso)) return false;
         fclose($pipes[0]);

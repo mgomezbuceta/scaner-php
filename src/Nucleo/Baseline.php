@@ -71,10 +71,16 @@ final class Baseline
         if (is_link($directorio)) {
             throw new \RuntimeException('El directorio de baseline no puede ser un enlace simbólico.');
         }
+        // Con --baseline=ruta/propia.json el directorio puede ser el del proyecto: cambiar sus
+        // permisos lo dejaría inaccesible para el servidor web. El fichero sí es siempre 0600.
+        $esPropio = !file_exists($directorio) || $directorio === dirname(self::rutaPorDefecto($rutaProyecto));
         if (!is_dir($directorio) && !@mkdir($directorio, 0700, true) && !is_dir($directorio)) {
             throw new \RuntimeException('No se pudo crear el directorio privado de baseline.');
         }
-        if (!@chmod($directorio, 0700) || !Permisos::privados($directorio)) {
+        if (!$esPropio && !is_writable($directorio)) {
+            throw new \RuntimeException('El directorio indicado para la baseline no permite escritura.');
+        }
+        if ($esPropio && (!@chmod($directorio, 0700) || !Permisos::privados($directorio))) {
             throw new \RuntimeException('No se pudieron asegurar los permisos del directorio de baseline.');
         }
 

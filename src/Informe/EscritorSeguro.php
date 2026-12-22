@@ -10,6 +10,10 @@ final class EscritorSeguro
 {
     public static function escribir(string $destino, string $contenido): void
     {
+        if (file_exists($destino) && !is_file($destino)) {
+            // rename() sustituiría un dispositivo o una tubería (p. ej. /dev/null como root).
+            throw new \RuntimeException('El destino del informe existe y no es un fichero regular.');
+        }
         $directorio = dirname($destino);
         if (!is_dir($directorio) || !is_writable($directorio)) {
             throw new \RuntimeException('El directorio de destino del informe no existe o no permite escritura.');

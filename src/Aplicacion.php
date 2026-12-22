@@ -69,6 +69,14 @@ final class Aplicacion
         $reglasEspecificas = ['CONTROL_ACCESO_CAKE', 'CONTROL_ACCESO_LARAVEL'];
         $incluirEspecificas = isset($opciones['incluir-reglas-especificas'])
             || (bool) array_intersect($filtroReglas, $reglasEspecificas);
+        $conocidas = array_map(fn ($r) => $r->id(), [...Registro::reglasCodigo(), ...Registro::reglasProyecto(false)]);
+        $desconocidas = array_diff([...$filtroReglas, ...$omitidas], $conocidas);
+        if ($desconocidas !== []) {
+            // Con un ID mal escrito no se ejecutaría ninguna regla y el resultado parecería limpio.
+            throw new \InvalidArgumentException('Reglas desconocidas: ' . implode(', ', $desconocidas) . '. Consulta la lista con: scaner reglas');
+        }
+        $minima = Severidad::desdeTexto((string) ($opciones['minima'] ?? 'baja'));
+        $umbral = Severidad::desdeTexto((string) ($opciones['umbral'] ?? 'alta'));
         $activa = fn (string $id) => ($filtroReglas === [] || in_array($id, $filtroReglas, true))
             && !in_array($id, $omitidas, true)
             && ($incluirEspecificas || !in_array($id, $reglasEspecificas, true));
@@ -98,8 +106,7 @@ final class Aplicacion
                 continue;
             }
             array_push($hallazgos, ...$regla->analizar($proyecto));
-            if ($regla instanceof Reglas\Proyecto\Dependencias
-                || $regla instanceof Reglas\Proyecto\ExposicionPublica) {
+            if ($regla instanceof Reglas\Proyecto\ReglaProyectoBase) {
                 array_push($avisos, ...$regla->avisos);
             }
         }
@@ -132,7 +139,7 @@ final class Aplicacion
         );
         $registrosSeguimiento = $seguimiento->sincronizar($hallazgos, $alcance, $auditoriaCompleta, isset($opciones['incluir-tests']));
 
-        // 3. Baseline
+        // 4. Baseline
         $baseline = new Baseline(is_string($opciones['baseline'] ?? null) ? $opciones['baseline'] : Baseline::rutaPorDefecto($proyecto->ruta));
         if (isset($opciones['generar-baseline'])) {
             $baseline->guardar($hallazgos, $proyecto->ruta);
@@ -146,15 +153,14 @@ final class Aplicacion
             $ocultosBaseline = $antes - count($hallazgos);
         }
 
-        // 4. Severidad mínima a mostrar
-        $minima = Severidad::desdeTexto((string) ($opciones['minima'] ?? 'baja'));
+        // 5. Severidad mínima a mostrar
         $antes = count($hallazgos);
         $hallazgos = array_values(array_filter($hallazgos, fn (Hallazgo $h) => $h->severidad->value >= $minima->value));
         $ocultosSeveridad = $antes - count($hallazgos);
 
         $resultado = new Resultado($proyecto, $hallazgos, $analizador->analizados, $ocultosBaseline, $ocultosSeveridad, $avisos, microtime(true) - $inicio, $registrosSeguimiento, $auditoriaCompleta);
 
-        // 5. Informe
+        // 6. Informe
         $formato = (string) ($opciones['formato'] ?? 'consola');
         $destino = is_string($opciones['salida'] ?? null) ? $opciones['salida'] : null;
         $informe = match ($formato) {
@@ -169,7 +175,6 @@ final class Aplicacion
             fwrite(STDOUT, $informe);
         }
 
-        $umbral = Severidad::desdeTexto((string) ($opciones['umbral'] ?? 'alta'));
         foreach ($hallazgos as $h) {
             if ($h->severidad->value >= $umbral->value) {
                 return self::SALIDA_HALLAZGOS;
