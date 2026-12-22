@@ -14,6 +14,7 @@ final class EjecucionComandos extends ReglaBase
 {
     private const FUNCIONES = ['exec', 'shell_exec', 'system', 'passthru', 'popen', 'proc_open', 'pcntl_exec', 'expect_popen'];
     private const SANEADORES = ['escapeshellarg'];
+    private const SHELLS = ['sh', 'bash', 'dash', 'ash', 'zsh', 'ksh', 'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh'];
 
     public function id(): string { return 'COMANDO_INYECCION'; }
     public function titulo(): string { return 'Posible inyección de comandos del sistema'; }
@@ -44,6 +45,10 @@ final class EjecucionComandos extends ReglaBase
                 $ctx->reportar($this, Severidad::CRITICA, $nodo,
                     "Se ejecuta un binario cuyo nombre procede de la petición del usuario mediante {$donde}.",
                     'Fija el ejecutable en código y valida por separado cada argumento; usar argv evita la shell, pero no impide elegir un binario arbitrario.');
+            } elseif ($this->shellConOrdenContaminada($comando, $ctx)) {
+                $ctx->reportar($this, Severidad::CRITICA, $nodo,
+                    "{$donde} invoca un intérprete de comandos (sh -c o equivalente) cuya orden contiene datos de la petición del usuario.",
+                    'Ejecuta directamente el programa con sus argumentos en el array. Pasar la orden a sh -c vuelve a introducir la shell que argv evita.');
             }
             return;
         }
@@ -51,7 +56,8 @@ final class EjecucionComandos extends ReglaBase
         // escapeshellcmd() neutraliza metacaracteres de shell, pero no convierte
         // el valor en un argumento único: espacios y opciones siguen permitiendo
         // inyección de argumentos. No equivale a escapeshellarg().
-        if ($comando instanceof Expr\FuncCall && $this->funcion($comando) === 'escapeshellcmd') {
+        if ($comando instanceof Expr\FuncCall && $this->funcion($comando) === 'escapeshellcmd'
+            && $ctx->nivel($comando) !== Nivel::SEGURO) {
             $ctx->reportar($this, Severidad::MEDIA, $nodo,
                 "Se construye {$donde} con escapeshellcmd() aplicado a datos externos; puede persistir una inyección de argumentos.",
                 'No interpolar datos del usuario en una cadena de shell. Usa argv (proc_open/Process con array) y valida cada argumento; si necesitas una cadena, escapa cada argumento individualmente con escapeshellarg().');
@@ -89,8 +95,8 @@ final class EjecucionComandos extends ReglaBase
     private function ejecutableControladoPorDatoEscapado(Expr $comando, Contexto $ctx): bool
     {
         $tokenLiteral = '';
-        foreach ($this->partesConcatenadas($comando) as $parte) {
-            if ($parte instanceof Node\Scalar\String_) {
+        foreach ($this->partesCadena($comando) as $parte) {
+            if ($parte instanceof Node\Scalar\String_ || $parte instanceof Node\InterpolatedStringPart) {
                 $texto = $tokenLiteral === '' ? ltrim($parte->value) : $parte->value;
                 if (preg_match('/[\s]/', $texto, $coincidencia, PREG_OFFSET_CAPTURE)) {
                     $prefijo = $tokenLiteral . substr($texto, 0, $coincidencia[0][1]);
@@ -109,20 +115,34 @@ final class EjecucionComandos extends ReglaBase
                     return true;
                 }
             }
+            // Cualquier otra expresión ($binario, PHP_BINARY...) ya forma parte del ejecutable;
+            // si está contaminada, la detecta la evaluación general del comando.
+            return false;
         }
 
         return false;
     }
 
-    /** @return list<Expr> */
-    private function partesConcatenadas(Expr $expresion): array
+    /** ['sh', '-c', $orden]: el array no protege si el programa es una shell. */
+    private function shellConOrdenContaminada(Expr\Array_ $comando, Contexto $ctx): bool
     {
-        if ($expresion instanceof Expr\BinaryOp\Concat) {
-            return array_merge(
-                $this->partesConcatenadas($expresion->left),
-                $this->partesConcatenadas($expresion->right)
-            );
+        $ejecutable = $comando->items[0]->value ?? null;
+        if (!$ejecutable instanceof Node\Scalar\String_
+            || !in_array(strtolower(basename(str_replace('\\', '/', $ejecutable->value))), self::SHELLS, true)) {
+            return false;
         }
-        return [$expresion];
+        $orden = false;
+        foreach (array_slice($comando->items, 1) as $item) {
+            if ($item === null) {
+                continue;
+            }
+            if ($orden) {
+                // Tras la orden, los elementos son $0, $1...: datos, no código.
+                return $ctx->nivel($item->value, self::SANEADORES) === Nivel::CONTAMINADO;
+            }
+            $orden = $item->value instanceof Node\Scalar\String_
+                && preg_match('/^(?:-[a-z]*c|-command|\/[ck])$/i', $item->value->value) === 1;
+        }
+        return false;
     }
 }

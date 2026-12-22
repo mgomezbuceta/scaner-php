@@ -26,7 +26,7 @@ final class InyeccionSql extends ReglaBase
     ];
 
     /** Métodos de conexión/PDO que reciben SQL como primer argumento. */
-    private const METODOS_CONEXION = ['executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery'];
+    private const METODOS_CONEXION = ['executequery', 'executestatement', 'query', 'exec', 'prepare', 'unprepared', 'statement', 'affectingstatement', 'selectone', 'rawquery', 'multi_query', 'real_query', 'querysingle'];
 
     /** Métodos de CakePHP ORM donde un string/clave de array se interpreta como SQL. */
     private const METODOS_CAKE = ['where', 'andwhere', 'orwhere', 'having', 'andhaving', 'order', 'orderby', 'orderasc', 'orderdesc', 'group', 'groupby', 'select', 'newexpr', 'wherenotnull', 'wherenull', 'join', 'leftjoin', 'innerjoin'];
@@ -35,7 +35,9 @@ final class InyeccionSql extends ReglaBase
     private const METODOS_IDENTIFICADOR = ['orderby', 'groupby', 'select', 'addselect', 'pluck', 'latest', 'oldest', 'sortby', 'table', 'from', 'join', 'leftjoin', 'rightjoin'];
 
     /** Funciones nativas de bases de datos. */
-    private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0];
+    private const FUNCIONES = ['mysqli_query' => 1, 'mysqli_real_query' => 1, 'mysqli_multi_query' => 1, 'pg_query' => 1, 'sqlite_query' => 1, 'mysql_query' => 0,
+        'mysqli_prepare' => 1, 'mysqli_execute_query' => 1, 'pg_query_params' => 1, 'pg_prepare' => 2, 'pg_send_query' => 1,
+        'sqlsrv_query' => 1, 'sqlsrv_prepare' => 1, 'odbc_exec' => 1, 'odbc_prepare' => 1, 'oci_parse' => 1];
 
     public function id(): string
     {
@@ -75,6 +77,9 @@ final class InyeccionSql extends ReglaBase
             $indiceSql = match ($funcion) {
                 // pg_query() admite tanto pg_query($sql) como pg_query($connection, $sql).
                 'pg_query' => count($nodo->args) === 1 ? 0 : 1,
+                // La conexión es opcional también en estas dos.
+                'pg_query_params' => count($nodo->args) === 2 ? 0 : 1,
+                'pg_prepare' => count($nodo->args) === 2 ? 1 : 2,
                 // En la extensión SQLite antigua, la consulta es siempre el primer argumento.
                 'sqlite_query' => 0,
                 default => self::FUNCIONES[$funcion],

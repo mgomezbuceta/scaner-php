@@ -51,12 +51,12 @@ final class Ssrf extends ReglaBase
             $candidato = $funcion === 'copy'
                 ? $this->argPorNombre($nodo, 'from', 0)
                 : $this->argPorNombre($nodo, 'filename', 0);
-            if ($candidato !== null && $this->prefijoUrlRemota($candidato)) {
+            if ($candidato !== null && $this->esUrlHttp($candidato)) {
                 $url = $candidato;
                 $wrapperHttp = true;
             } elseif ($candidato !== null
                 && $ctx->nivel($candidato) === Nivel::CONTAMINADO
-                && $this->prefijoFijo($candidato) === null) {
+                && $ctx->nivel($this->primeraParte($candidato)) === Nivel::CONTAMINADO) {
                 // Sin prefijo local conocido, el dato podría ser una URL HTTP(S) completa.
                 $url = $candidato;
                 $wrapperHttp = true;
@@ -114,7 +114,7 @@ final class Ssrf extends ReglaBase
             }
         }
 
-        if ($url !== null && $ctx->nivel($url) === Nivel::CONTAMINADO) {
+        if ($url !== null && $ctx->nivel($url) === Nivel::CONTAMINADO && !$this->esUrlConHostFijo($url)) {
             $ctx->reportar($this, $urlSinEsquemaConfirmado ? Severidad::MEDIA : Severidad::ALTA, $nodo,
                 $urlSinEsquemaConfirmado
                     ? 'Un wrapper de streams de PHP recibe un destino controlado por el usuario. Si el valor contiene una URL HTTP(S) y allow_url_fopen está habilitado, puede producir SSRF.'
@@ -124,44 +124,6 @@ final class Ssrf extends ReglaBase
                 'Aplica una lista blanca estricta de destinos; valida IPv4 e IPv6 públicas después de resolver DNS, fija la IP validada al conectar, desactiva o revalida cada redirección y bloquea destinos locales, privados y de metadatos.',
                 $urlSinEsquemaConfirmado ? Certeza::POTENCIAL : Certeza::PROBABLE);
         }
-    }
-
-    /** Reconoce únicamente esquemas HTTP(S) explícitos en el prefijo estático de una URL. */
-    private function prefijoUrlRemota(Expr $expresion): bool
-    {
-        if ($expresion instanceof Node\Scalar\String_) {
-            return preg_match('#^\s*https?://#i', $expresion->value) === 1;
-        }
-        if ($expresion instanceof Expr\BinaryOp\Concat) {
-            if ($this->prefijoUrlRemota($expresion->left)) {
-                return true;
-            }
-            return $expresion->left instanceof Node\Scalar\String_
-                && trim($expresion->left->value) === ''
-                && $this->prefijoUrlRemota($expresion->right);
-        }
-        return false;
-    }
-
-    /**
-     * Devuelve el prefijo literal inicial de una expresión concatenada.
-     * null significa que la entrada puede controlar desde el primer carácter.
-     */
-    private function prefijoFijo(Expr $expresion): ?string
-    {
-        if ($expresion instanceof Node\Scalar\String_) {
-            return $expresion->value;
-        }
-        if ($expresion instanceof Expr\BinaryOp\Concat) {
-            $izquierda = $this->prefijoFijo($expresion->left);
-            if ($izquierda !== null && trim($izquierda) !== '') {
-                return $izquierda;
-            }
-            if ($izquierda !== null) {
-                return $this->prefijoFijo($expresion->right);
-            }
-        }
-        return null;
     }
 
     /** Devuelve la clase real del cliente HTTP, resolviendo cadenas, tipos locales y propiedades tipadas. */

@@ -44,17 +44,23 @@ final class AnalizadorCodigo
         if ($ast === null) {
             return [];
         }
-        $this->analizados++;
         $contexto = new Contexto($this->proyecto, $relativa, $codigo, $this->indiceMetodos);
         // Resolver todo el AST antes del análisis: Visitante calcula expresiones
         // en enterNode(), antes de que NodeTraverser visite sus hijos.
-        $resolutor = new NodeTraverser();
-        $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
-        $ast = $resolutor->traverse($ast);
+        try {
+            $resolutor = new NodeTraverser();
+            $resolutor->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
+            $ast = $resolutor->traverse($ast);
 
-        $recorredor = new NodeTraverser();
-        $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
-        $recorredor->traverse($ast);
+            $recorredor = new NodeTraverser();
+            $recorredor->addVisitor(new Visitante($contexto, $this->reglas));
+            $recorredor->traverse($ast);
+            $this->analizados++;
+        } catch (\Throwable $e) {
+            // Un fichero que el analizador no sabe tratar no debe impedir revisar el resto:
+            // se avisa, la auditoría deja de ser completa y se conserva lo ya encontrado.
+            $this->errores[] = "{$relativa}: error interno (" . get_class($e) . ": {$e->getMessage()})";
+        }
         return $contexto->hallazgos();
     }
 }

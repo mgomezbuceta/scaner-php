@@ -5,6 +5,7 @@ namespace ScanerPhp\Reglas;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use ScanerPhp\Analisis\Clasificador;
 
 /** Utilidades comunes para inspeccionar llamadas en el AST. */
 abstract class ReglaBase implements ReglaCodigo
@@ -34,10 +35,10 @@ abstract class ReglaBase implements ReglaCodigo
 
     protected function arg(Node $llamada, int $indice): ?Expr
     {
-        if (!$llamada instanceof Expr\CallLike || $llamada->isFirstClassCallable()) {
+        if (!$llamada instanceof Expr\CallLike || Clasificador::creaCallable($llamada)) {
             return null;
         }
-        $arg = $llamada->getArgs()[$indice] ?? null;
+        $arg = Clasificador::argumentos($llamada)[$indice] ?? null;
         return $arg?->value;
     }
 
@@ -46,10 +47,10 @@ abstract class ReglaBase implements ReglaCodigo
      */
     protected function argPorNombre(Node $llamada, string $nombre, int $indice): ?Expr
     {
-        if (!$llamada instanceof Expr\CallLike || $llamada->isFirstClassCallable()) {
+        if (!$llamada instanceof Expr\CallLike || Clasificador::creaCallable($llamada)) {
             return null;
         }
-        foreach ($llamada->getArgs() as $arg) {
+        foreach (Clasificador::argumentos($llamada) as $arg) {
             if ($arg->name instanceof Node\Identifier && $arg->name->toLowerString() === strtolower($nombre)) {
                 return $arg->value;
             }
@@ -60,10 +61,51 @@ abstract class ReglaBase implements ReglaCodigo
     /** @return list<Expr> */
     protected function args(Node $llamada): array
     {
-        if (!$llamada instanceof Expr\CallLike || $llamada->isFirstClassCallable()) {
+        if (!$llamada instanceof Expr\CallLike || Clasificador::creaCallable($llamada)) {
             return [];
         }
-        return array_map(fn (Node\Arg $a) => $a->value, $llamada->getArgs());
+        return array_map(fn (Node\Arg $a) => $a->value, Clasificador::argumentos($llamada));
+    }
+
+    /**
+     * Primera parte no vacía de una cadena concatenada o interpolada: la que decide el
+     * esquema, el host o el directorio.
+     */
+    protected function primeraParte(Expr $expresion): Node
+    {
+        $partes = $this->partesCadena($expresion);
+        foreach ($partes as $parte) {
+            if (!($parte instanceof Node\Scalar\String_ || $parte instanceof Node\InterpolatedStringPart)
+                || trim($parte->value) !== '') {
+                return $parte;
+            }
+        }
+        return $partes[0] ?? $expresion;
+    }
+
+    /** @return list<Node> partes de una cadena, en orden de escritura */
+    protected function partesCadena(Node $expresion): array
+    {
+        if ($expresion instanceof Expr\BinaryOp\Concat) {
+            return array_merge($this->partesCadena($expresion->left), $this->partesCadena($expresion->right));
+        }
+        return $expresion instanceof Node\Scalar\InterpolatedString ? array_values($expresion->parts) : [$expresion];
+    }
+
+    /** La URL empieza por un esquema HTTP(S) literal. */
+    protected function esUrlHttp(Expr $expresion): bool
+    {
+        $primera = $this->primeraParte($expresion);
+        return ($primera instanceof Node\Scalar\String_ || $primera instanceof Node\InterpolatedStringPart)
+            && preg_match('#^\s*https?://#i', $primera->value) === 1;
+    }
+
+    /** El host es literal y está cerrado por '/': el dato externo solo puede elegir la ruta. */
+    protected function esUrlConHostFijo(Expr $expresion): bool
+    {
+        $primera = $this->primeraParte($expresion);
+        return ($primera instanceof Node\Scalar\String_ || $primera instanceof Node\InterpolatedStringPart)
+            && preg_match('#^\s*https?://[^/\\\\?\#\s]+/#i', $primera->value) === 1;
     }
 
     /** Devuelve true si la cadena de llamadas contiene una llamada estática a la clase indicada. */

@@ -52,13 +52,32 @@ final class Clasificador
     ];
 
     /** Funciones de la entrada del usuario (helpers globales). */
-    private const FUNCIONES_ENTRADA = ['request', 'old', 'filter_input', 'getallheaders', 'file_get_contents_php_input'];
+    private const FUNCIONES_ENTRADA = ['request', 'old', 'filter_input', 'filter_input_array', 'getallheaders', 'apache_request_headers'];
+
+    /** Claves de $_SERVER que fija el servidor y el cliente no puede elegir libremente. */
+    private const SERVER_FIABLES = [
+        'DOCUMENT_ROOT', 'SCRIPT_FILENAME', 'SERVER_ADDR', 'SERVER_PORT', 'SERVER_SOFTWARE',
+        'REMOTE_ADDR', 'REMOTE_PORT', 'REQUEST_TIME', 'REQUEST_TIME_FLOAT', 'GATEWAY_INTERFACE', 'argc',
+    ];
+
+    /** Datos de $_FILES que genera PHP, no el cliente. */
+    private const FILES_FIABLES = ['tmp_name', 'error', 'size'];
+
+    /** Deshacen un escape previo: h() deja de proteger si después se decodifica. */
+    private const DECODIFICADORES = ['html_entity_decode', 'htmlspecialchars_decode', 'urldecode', 'rawurldecode', 'base64_decode', 'hex2bin', 'stripslashes', 'stripcslashes'];
+
+    /** Escapadores de HTML: no protegen ningún otro contexto (SQL, shell, rutas, URL). */
+    private const ESCAPADORES_HTML_NATIVOS = ['htmlspecialchars', 'htmlentities'];
 
     /** Clases fachada cuyos métodos estáticos devuelven entrada del usuario. */
     private const FACHADAS_ENTRADA = ['request', 'input'];
 
     private ?IndiceMetodos $indiceMetodos;
     private ?string $claseActual = null;
+    private ?string $metodoActual = null;
+    private bool $esLaravel = false;
+    /** @var list<string> */
+    private array $escapadoresHtml = self::ESCAPADORES_HTML_NATIVOS;
 
     public function __construct(private readonly Alcances $alcances, ?IndiceMetodos $indiceMetodos = null)
     {
@@ -68,6 +87,170 @@ final class Clasificador
     public function establecerClaseActual(?string $clase): void
     {
         $this->claseActual = $clase;
+    }
+
+    public function establecerMetodoActual(?string $metodo): void
+    {
+        $this->metodoActual = $metodo;
+    }
+
+    public function configurarFramework(bool $esLaravel, bool $esCake): void
+    {
+        $this->esLaravel = $esLaravel;
+        $this->escapadoresHtml = array_merge(
+            self::ESCAPADORES_HTML_NATIVOS,
+            $esCake ? ['h'] : [],
+            $esLaravel ? ['e'] : []
+        );
+    }
+
+    /** @return list<string> */
+    public function escapadoresHtml(): array
+    {
+        return $this->escapadoresHtml;
+    }
+
+    /**
+     * Contextos cuyo escape se recuerda al guardar el valor en una variable.
+     * @return array<string,list<string>>
+     */
+    public function saneadoresPorContexto(): array
+    {
+        return ['html' => $this->escapadoresHtml, 'shell' => ['escapeshellarg']];
+    }
+
+    private function contextoDe(array $saneadores): ?string
+    {
+        return match (true) {
+            in_array('escapeshellarg', $saneadores, true) => 'shell',
+            in_array('htmlspecialchars', $saneadores, true) => 'html',
+            default => null,
+        };
+    }
+
+    /** f(...) y f(?, $x) crean una closure: no ejecutan la función ni tienen todos los argumentos. */
+    public static function creaCallable(Expr\CallLike $llamada): bool
+    {
+        foreach ($llamada->getRawArgs() as $arg) {
+            if (!$arg instanceof Node\Arg) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return list<Node\Arg> argumentos de una llamada real; vacío si solo crea un callable */
+    public static function argumentos(Expr\CallLike $llamada): array
+    {
+        return self::creaCallable($llamada) ? [] : $llamada->getRawArgs();
+    }
+
+    /** El valor es un objeto construido con datos de la petición: sus propiedades también lo son. */
+    public function esObjetoDeEntrada(Node $nodo): bool
+    {
+        if ($nodo instanceof Expr\Variable && is_string($nodo->name)) {
+            return $this->alcances->nivelContexto($nodo->name, 'objeto') === Nivel::CONTAMINADO;
+        }
+        if ($nodo instanceof Expr\PropertyFetch || $nodo instanceof Expr\NullsafePropertyFetch || $nodo instanceof Expr\ArrayDimFetch) {
+            return $this->esObjetoDeEntrada($nodo->var);
+        }
+        if ($nodo instanceof Expr\BinaryOp\Coalesce) {
+            return $this->esObjetoDeEntrada($nodo->left) || $this->esObjetoDeEntrada($nodo->right);
+        }
+        if ($nodo instanceof Expr\Cast\Object_) {
+            return $this->nivel($nodo->expr) === Nivel::CONTAMINADO;
+        }
+        return $nodo instanceof Expr\FuncCall && $nodo->name instanceof Node\Name
+            && in_array(strtolower($nodo->name->getLast()), ['json_decode', 'simplexml_load_string'], true)
+            && $this->nivel(self::argumentos($nodo)[0] ?? null) === Nivel::CONTAMINADO;
+    }
+
+    /** Superglobal cuya clave concreta no controla el cliente. */
+    public static function superglobalFiable(Expr\ArrayDimFetch $nodo): bool
+    {
+        $dimensiones = [];
+        $base = $nodo;
+        while ($base instanceof Expr\ArrayDimFetch) {
+            array_unshift($dimensiones, $base->dim instanceof Scalar\String_ ? $base->dim->value : null);
+            $base = $base->var;
+        }
+        if (!$base instanceof Expr\Variable) {
+            return false;
+        }
+        return match ($base->name) {
+            '_SERVER' => in_array($dimensiones[0], self::SERVER_FIABLES, true),
+            '_FILES' => in_array($dimensiones[1] ?? null, self::FILES_FIABLES, true),
+            default => false,
+        };
+    }
+
+    /** La función nativa devuelve siempre un valor inocuo (número, booleano, resumen hexadecimal). */
+    public static function llamadaNeutraliza(Expr\FuncCall $llamada): bool
+    {
+        if (!$llamada->name instanceof Node\Name || self::creaCallable($llamada)) {
+            return false;
+        }
+        $funcion = strtolower($llamada->name->getLast());
+        $args = self::argumentos($llamada);
+        return match (true) {
+            $funcion === 'hash' => self::devuelveHexadecimal($llamada, 2),
+            in_array($funcion, ['md5', 'sha1'], true) => self::devuelveHexadecimal($llamada, 1),
+            $funcion === 'filter_var' => self::esFiltroValidacionNumerica(self::argumento($args, 'filter', 1)),
+            $funcion === 'filter_input' => self::esFiltroValidacionNumerica(self::argumento($args, 'filter', 2)),
+            $funcion === 'array_map' => self::callbackNeutraliza(self::argumento($args, 'callback', 0)),
+            default => in_array($funcion, self::SANEADORES_GENERALES, true),
+        };
+    }
+
+    private static function callbackNeutraliza(?Node $callback): bool
+    {
+        if ($callback instanceof Expr\ArrowFunction) {
+            return $callback->expr instanceof Expr\Cast\Int_ || $callback->expr instanceof Expr\Cast\Double
+                || $callback->expr instanceof Expr\Cast\Bool_
+                || ($callback->expr instanceof Expr\FuncCall && self::llamadaNeutraliza($callback->expr));
+        }
+        if ($callback instanceof Expr\FuncCall && self::creaCallable($callback) && $callback->name instanceof Node\Name) {
+            return in_array(strtolower($callback->name->getLast()), self::SANEADORES_GENERALES, true);
+        }
+        return $callback instanceof Scalar\String_
+            && in_array(strtolower(ltrim($callback->value, '\\')), self::SANEADORES_GENERALES, true);
+    }
+
+    /** @param list<Node\Arg> $args */
+    private static function argumento(array $args, string $nombre, int $indice): ?Expr
+    {
+        foreach ($args as $arg) {
+            if ($arg->name?->toLowerString() === $nombre) {
+                return $arg->value;
+            }
+        }
+        return isset($args[$indice]) && $args[$indice]->name === null ? $args[$indice]->value : null;
+    }
+
+    /** file_get_contents('php://input') y equivalentes leen el cuerpo de la petición. */
+    public static function leeCuerpoPeticion(Expr\FuncCall $llamada): bool
+    {
+        if (!$llamada->name instanceof Node\Name
+            || !in_array(strtolower($llamada->name->getLast()), ['file_get_contents', 'fopen', 'file'], true)) {
+            return false;
+        }
+        $ruta = self::argumento(self::argumentos($llamada), 'filename', 0);
+        return $ruta instanceof Scalar\String_ && strtolower(trim($ruta->value)) === 'php://input';
+    }
+
+    /** En PHP, array + array une los arrays y conserva sus claves y valores. */
+    private function esUnionDeArrays(Expr\BinaryOp\Plus $nodo): bool
+    {
+        foreach ([$nodo->left, $nodo->right] as $operando) {
+            if ($operando instanceof Expr\Array_ || $operando instanceof Expr\Cast\Array_
+                || ($operando instanceof Expr\Variable && in_array($operando->name, self::SUPERGLOBALES, true))
+                || ($operando instanceof Expr\MethodCall && $this->esObjetoRequest($operando->var)
+                    && self::argumentos($operando) === [])
+                || ($operando instanceof Expr\BinaryOp\Plus && $this->esUnionDeArrays($operando))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function nivelResumenMetodo(string $clase, string $metodo, array $argumentos, array $saneadores, bool $metodosThisSeguros): ?Nivel
@@ -129,6 +312,7 @@ final class Clasificador
                 $max = Nivel::max($r($nodo->left), $r($nodo->right));
                 return $max === Nivel::SEGURO ? Nivel::SEGURO : Nivel::max($max, Nivel::DINAMICO);
 
+            case $nodo instanceof Expr\BinaryOp\Plus && $this->esUnionDeArrays($nodo):
             case $nodo instanceof Expr\BinaryOp\Coalesce:
                 return Nivel::max($r($nodo->left), $r($nodo->right));
 
@@ -181,6 +365,7 @@ final class Clasificador
 
             case $nodo instanceof Expr\Cast\String_:
             case $nodo instanceof Expr\Cast\Array_:
+            case $nodo instanceof Expr\Cast\Object_:
                 return $r($nodo->expr);
 
             case $nodo instanceof Expr\Array_:
@@ -194,9 +379,12 @@ final class Clasificador
                 return Nivel::max(...$niveles);
 
             case $nodo instanceof Expr\Variable:
-                return $this->nivelVariable($nodo);
+                return $this->nivelVariable($nodo, $saneadores);
 
             case $nodo instanceof Expr\ArrayDimFetch:
+                if (self::superglobalFiable($nodo)) {
+                    return Nivel::SEGURO;
+                }
                 if (($claveArray = $this->claveArrayReferencia($nodo)) !== null) {
                     $nivelArray = $this->alcances->nivelPropiedad($claveArray);
                     if ($nivelArray !== null) {
@@ -217,6 +405,14 @@ final class Clasificador
                     }
                     return Nivel::DESCONOCIDO;
                 }
+                // Laravel: $request->campo equivale a $request->input('campo').
+                if ($this->esLaravel && $this->esObjetoRequest($nodo->var)
+                    && !in_array($nodo->name->toLowerString(), ['attributes', 'session'], true)) {
+                    return Nivel::CONTAMINADO;
+                }
+                if ($this->esObjetoDeEntrada($nodo->var)) {
+                    return Nivel::CONTAMINADO;
+                }
                 if ($nodo->var instanceof Expr\Variable && is_string($nodo->var->name)) {
                     $identidad = $this->alcances->identidadObjeto($nodo->var->name);
                     if ($identidad !== null) {
@@ -228,9 +424,15 @@ final class Clasificador
 
             case $nodo instanceof Expr\MethodCall:
             case $nodo instanceof Expr\NullsafeMethodCall:
+                if (self::creaCallable($nodo)) {
+                    return Nivel::SEGURO;
+                }
                 return $this->nivelLlamadaMetodo($nodo, $saneadores, $metodosThisSeguros);
 
             case $nodo instanceof Expr\StaticCall:
+                if (self::creaCallable($nodo)) {
+                    return Nivel::SEGURO;
+                }
                 $clase = $nodo->class instanceof Node\Name ? strtolower($nodo->class->getLast()) : '';
                 $claseResuelta = $nodo->class instanceof Node\Name
                     ? $nodo->class->getAttribute('resolvedName')
@@ -254,6 +456,9 @@ final class Clasificador
                 return Nivel::DESCONOCIDO;
 
             case $nodo instanceof Expr\FuncCall:
+                if (self::creaCallable($nodo)) {
+                    return Nivel::SEGURO;
+                }
                 return $this->nivelLlamadaFuncion($nodo, $saneadores, $metodosThisSeguros);
 
             case $nodo instanceof Expr\Assign:
@@ -304,8 +509,14 @@ final class Clasificador
         if ($nodo instanceof Expr\Ternary) {
             return Nivel::max($this->nivelClaves($nodo->if ?? $nodo->cond), $this->nivelClaves($nodo->else));
         }
-        if ($nodo instanceof Expr\BinaryOp\Coalesce) {
+        if ($nodo instanceof Expr\BinaryOp\Coalesce
+            || ($nodo instanceof Expr\BinaryOp\Plus && $this->esUnionDeArrays($nodo))) {
             return Nivel::max($this->nivelClaves($nodo->left), $this->nivelClaves($nodo->right));
+        }
+        // array_map() sobre un único array conserva sus claves aunque el callback sanee los valores.
+        if ($nodo instanceof Expr\FuncCall && $nodo->name instanceof Node\Name
+            && strtolower($nodo->name->getLast()) === 'array_map' && count(self::argumentos($nodo)) === 2) {
+            return $this->nivelClaves(self::argumentos($nodo)[1]);
         }
         if ($nodo instanceof Expr\FuncCall && $nodo->name instanceof Node\Name
             && in_array(strtolower($nodo->name->getLast()), ['array_merge', 'array_replace', 'array_filter', 'compact'], true)) {
@@ -327,7 +538,8 @@ final class Clasificador
         return $this->nivel($nodo) === Nivel::CONTAMINADO;
     }
 
-    private function nivelVariable(Expr\Variable $variable): Nivel
+    /** @param list<string> $saneadores */
+    private function nivelVariable(Expr\Variable $variable, array $saneadores = []): Nivel
     {
         if (!is_string($variable->name)) {
             return Nivel::DESCONOCIDO;
@@ -338,7 +550,12 @@ final class Clasificador
         if ($variable->name === 'this') {
             return Nivel::DESCONOCIDO;
         }
-        return $this->alcances->nivelDe($variable->name) ?? Nivel::DESCONOCIDO;
+        $contexto = $this->contextoDe($saneadores);
+        if ($contexto !== null && ($nivel = $this->alcances->nivelContexto($variable->name, $contexto)) !== null) {
+            return $nivel;
+        }
+        // '*' representa las variables que puede haber creado extract() con datos de la petición.
+        return $this->alcances->nivelDe($variable->name) ?? $this->alcances->nivelDe('*') ?? Nivel::DESCONOCIDO;
     }
 
     /** @param list<string> $saneadores */
@@ -419,7 +636,7 @@ final class Clasificador
         // Debe evaluarse antes del resumen interprocedimental: hash() es una función nativa
         // y su tercer argumento determina si devuelve bytes binarios o texto hexadecimal.
         if ($funcion === 'hash') {
-            if ($this->hashDevuelveHexadecimal($llamada)) {
+            if (self::llamadaNeutraliza($llamada)) {
                 return Nivel::SEGURO;
             }
             $niveles = [];
@@ -465,27 +682,27 @@ final class Clasificador
             }
         }
 
+        if (self::llamadaNeutraliza($llamada)) {
+            return Nivel::SEGURO;
+        }
+        if (self::leeCuerpoPeticion($llamada)) {
+            return Nivel::CONTAMINADO;
+        }
         if (in_array($funcion, self::FUNCIONES_ENTRADA, true)) {
             // request() sin argumentos devuelve el objeto; con argumento devuelve el valor.
             return ($funcion === 'request' && $llamada->args === []) ? Nivel::DESCONOCIDO : Nivel::CONTAMINADO;
         }
-        if ($funcion === 'filter_var' && isset($llamada->args[1]) && $this->esFiltroValidacionNumerica($llamada->args[1])) {
-            return Nivel::SEGURO;
-        }
-        // hash() solo devuelve un digest hexadecimal seguro cuando binary=false (valor por defecto).
-        // Con binary=true el resultado contiene bytes arbitrarios y conserva la contaminación.
-        if ($funcion === 'hash' && $this->hashDevuelveHexadecimal($llamada)) {
-            return Nivel::SEGURO;
-        }
-        // Sin ENT_QUOTES no se puede asumir seguridad en atributos HTML entre comillas simples.
-        if (in_array($funcion, ['htmlspecialchars', 'htmlentities'], true) && $this->usaEntQuotes($llamada)) {
-            return Nivel::SEGURO;
-        }
-        if (in_array($funcion, self::SANEADORES_GENERALES, true) || in_array($funcion, $saneadores, true)) {
+        // El escape HTML solo cuenta cuando la regla lo pide (salida HTML). Sin ENT_QUOTES no se
+        // puede asumir seguridad en atributos entre comillas simples.
+        if (in_array($funcion, $saneadores, true)
+            && (!in_array($funcion, self::ESCAPADORES_HTML_NATIVOS, true) || $this->usaEntQuotes($llamada))) {
             return Nivel::SEGURO;
         }
         if ($llamada->args === []) {
             return Nivel::DESCONOCIDO;
+        }
+        if (in_array($funcion, self::DECODIFICADORES, true)) {
+            $saneadores = [];
         }
         // Propagación: la mayoría de funciones de cadena (trim, sprintf, implode...) conservan el contenido.
         $niveles = [];
@@ -505,7 +722,8 @@ final class Clasificador
             && in_array(strtolower($arg->value->value), $permitidos, true);
     }
 
-    private function hashDevuelveHexadecimal(Expr\FuncCall $llamada): bool
+    /** El digest es texto hexadecimal salvo que se pida binary=true. */
+    private static function devuelveHexadecimal(Expr\FuncCall $llamada, int $indiceBinary): bool
     {
         foreach ($llamada->args as $indice => $arg) {
             if (!$arg instanceof Node\Arg) {
@@ -513,7 +731,7 @@ final class Clasificador
             }
             $esBinary = $arg->name instanceof Node\Identifier
                 ? $arg->name->toLowerString() === 'binary'
-                : $indice === 2;
+                : $indice === $indiceBinary;
             if (!$esBinary) {
                 continue;
             }
@@ -552,9 +770,8 @@ final class Clasificador
         return false;
     }
 
-    private function esFiltroValidacionNumerica(Node $arg): bool
+    private static function esFiltroValidacionNumerica(?Node $valor): bool
     {
-        $valor = $arg instanceof Node\Arg ? $arg->value : $arg;
         return $valor instanceof Expr\ConstFetch
             && in_array($valor->name->toString(), ['FILTER_VALIDATE_INT', 'FILTER_VALIDATE_FLOAT', 'FILTER_VALIDATE_BOOLEAN', 'FILTER_VALIDATE_BOOL'], true);
     }
@@ -584,7 +801,14 @@ final class Clasificador
     {
         // $request, $req
         if ($nodo instanceof Expr\Variable && is_string($nodo->name)) {
-            return in_array(strtolower($nodo->name), ['request', 'req', 'serverrequest'], true);
+            if (in_array(strtolower($nodo->name), ['request', 'req', 'serverrequest'], true)) {
+                return true;
+            }
+            // También por tipo: function store(StoreUserRequest $datos)
+            $tipo = $this->claseActual !== null && $this->metodoActual !== null
+                ? $this->indiceMetodos?->tipoVariable($this->claseActual, $this->metodoActual, $nodo->name)
+                : null;
+            return $tipo !== null && self::esTipoRequest($tipo);
         }
         // $this->request
         if ($nodo instanceof Expr\PropertyFetch && $this->esThis($nodo->var) && $nodo->name instanceof Node\Identifier) {
@@ -599,6 +823,19 @@ final class Clasificador
             return $nodo->name->toLowerString() === 'getrequest';
         }
         return false;
+    }
+
+    public static function esTipoRequest(string $tipo): bool
+    {
+        $tipo = strtolower(ltrim($tipo, '\\'));
+        // Las peticiones salientes de clientes HTTP no son entrada del usuario.
+        return preg_match('/request(?:interface)?$/', $tipo) === 1
+            && !str_starts_with($tipo, 'guzzlehttp\\') && !str_contains($tipo, '\\http\\client\\');
+    }
+
+    public static function esMetodoEntrada(string $metodo): bool
+    {
+        return in_array($metodo, self::METODOS_ENTRADA, true);
     }
 
     public function esThis(Node $nodo): bool

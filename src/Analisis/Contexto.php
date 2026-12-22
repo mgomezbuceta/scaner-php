@@ -17,6 +17,9 @@ final class Contexto
 {
     /** @var list<Hallazgo> */
     private array $hallazgos = [];
+    /** @var array<string,int> regla y nodo => posición de su hallazgo más grave */
+    private array $indiceHallazgos = [];
+    private bool $repaso = false;
     /** @var list<string> */
     private array $lineas;
     /** @var list<array{nombre:string,padre:?string}> */
@@ -36,6 +39,7 @@ final class Contexto
         $this->lineas = preg_split('/\R/', $codigo) ?: [];
         $this->alcances = new Alcances();
         $this->clasificador = new Clasificador($this->alcances, $indiceMetodos);
+        $this->clasificador->configurarFramework($proyecto->esLaravel(), $proyecto->esCake());
     }
 
     public function esPlantilla(): bool
@@ -71,11 +75,13 @@ final class Contexto
     public function entrarMetodo(string $metodo): void
     {
         $this->metodos[] = strtolower($metodo);
+        $this->clasificador->establecerMetodoActual($this->metodoActual());
     }
 
     public function salirMetodo(): void
     {
         array_pop($this->metodos);
+        $this->clasificador->establecerMetodoActual($this->metodoActual());
     }
 
     public function metodoActual(): ?string
@@ -107,6 +113,9 @@ final class Contexto
     public function contextoSalida(int $posicion): string
     {
         $antes = $posicion >= 0 ? substr($this->codigo, 0, $posicion) : '';
+        // Los bloques PHP ya cerrados no son marcado: sus '<', '>' y comillas falsean el contexto.
+        $antes = preg_replace('/<\?(?:php\b|=).*?\?>/s', '', $antes) ?? $antes;
+        $antes = preg_replace('/<\?(?:php\b\s*|=)/', '', $antes) ?? $antes; // apertura del bloque actual
         $script = strripos($antes, '<script');
         $finScript = strripos($antes, '</script');
         if ($script !== false && ($finScript === false || $script > $finScript)) {
@@ -156,6 +165,17 @@ final class Contexto
         return strlen($texto) > 180 ? substr($texto, 0, 177) . '...' : $texto;
     }
 
+    /**
+     * Durante el repaso de un bucle se vuelven a visitar nodos ya evaluados: solo
+     * interesa lo que es nuevo o más grave que en la primera pasada.
+     */
+    public function establecerRepaso(bool $activo): bool
+    {
+        $anterior = $this->repaso;
+        $this->repaso = $activo;
+        return $anterior;
+    }
+
     public function reportar(
         ReglaCodigo $regla,
         Severidad $severidad,
@@ -174,7 +194,14 @@ final class Contexto
             : ($nodoIdentidad === null ? '' : $impresora->prettyPrint([$nodoIdentidad]));
         $huella = $nodoIdentidad === null ? '' : get_class($nodoIdentidad) . '|' . $codigoIdentidad;
         $huella = preg_replace('/\s+/', ' ', trim($huella)) ?? trim($huella);
-        $this->hallazgos[] = new Hallazgo(
+        $clave = $regla->id() . '|' . $linea . '|' . ($nodoIdentidad === null
+            ? ''
+            : $nodoIdentidad->getStartFilePos() . '-' . $nodoIdentidad->getEndFilePos());
+        $posicion = $this->indiceHallazgos[$clave] ?? null;
+        if ($this->repaso && $posicion !== null && $this->hallazgos[$posicion]->severidad->value >= $severidad->value) {
+            return;
+        }
+        $hallazgo = new Hallazgo(
             $regla->id(),
             $regla->titulo(),
             $severidad,
@@ -189,6 +216,14 @@ final class Contexto
             '',
             $huella,
         );
+        if ($this->repaso && $posicion !== null) {
+            $this->hallazgos[$posicion] = $hallazgo;
+            return;
+        }
+        $this->hallazgos[] = $hallazgo;
+        if ($posicion === null || $this->hallazgos[$posicion]->severidad->value < $severidad->value) {
+            $this->indiceHallazgos[$clave] = array_key_last($this->hallazgos);
+        }
     }
 
     /** @return list<Hallazgo> */

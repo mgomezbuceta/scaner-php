@@ -80,8 +80,17 @@ final class IndiceMetodos
     /** @var array<string,true> contratos con bindings contradictorios */
     private array $bindingsAmbiguos = [];
 
+    /** @var array<string,true> variables del método en curso tipadas como petición */
+    private array $variablesRequest = [];
+
+    /** @var array<string,array{parametros:list<int>,fuente:bool}|null> */
+    private array $unicosPorMetodo = [];
+
+    private readonly bool $esLaravel;
+
     public function __construct(Proyecto $proyecto, iterable $ficheros)
     {
+        $this->esLaravel = $proyecto->esLaravel();
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $finder = new NodeFinder();
 
@@ -94,7 +103,7 @@ final class IndiceMetodos
             try {
                 $ast = $parser->parse($codigo);
             } catch (\PhpParser\Error) {
-                continue;
+                continue; // AnalizadorCodigo informa del error al analizar el fichero
             }
             if ($ast === null) {
                 continue;
@@ -508,9 +517,19 @@ final class IndiceMetodos
             return null;
         }
 
+        $metodo = strtolower($metodo);
+        if (!array_key_exists($metodo, $this->unicosPorMetodo)) {
+            $this->unicosPorMetodo[$metodo] = $this->buscarUnicoPorMetodo($metodo);
+        }
+        return $this->unicosPorMetodo[$metodo];
+    }
+
+    /** @return array{parametros:list<int>,fuente:bool}|null */
+    private function buscarUnicoPorMetodo(string $metodo): ?array
+    {
         $encontrado = null;
         foreach (array_keys($this->clasesConcretas) as $clase) {
-            $resumen = $this->obtenerInterno($clase, strtolower($metodo), []);
+            $resumen = $this->obtenerInterno($clase, $metodo, []);
             if ($resumen === null) {
                 continue;
             }
@@ -727,6 +746,14 @@ final class IndiceMetodos
                 $parametros[$parametro->var->name] = $indice;
             }
         }
+        $this->variablesRequest = [];
+        foreach ($metodo->params as $parametro) {
+            $tipo = $parametro->type instanceof Node\NullableType ? $parametro->type->type : $parametro->type;
+            if ($tipo instanceof Node\Name && $parametro->var instanceof Expr\Variable && is_string($parametro->var->name)
+                && Clasificador::esTipoRequest($this->nombreResuelto($tipo))) {
+                $this->variablesRequest[$parametro->var->name] = true;
+            }
+        }
 
         $dependenciasVariables = [];
         $fuentesVariables = [];
@@ -856,7 +883,7 @@ final class IndiceMetodos
     private function dependenciasDe(Node $nodo, array $parametros, array $dependenciasVariables, NodeFinder $finder): array
     {
         $resultado = [];
-        foreach ($finder->findInstanceOf($nodo, Expr\Variable::class) as $variable) {
+        foreach ($this->nodosConDatos($nodo, Expr\Variable::class) as $variable) {
             if (!is_string($variable->name)) {
                 continue;
             }
@@ -872,22 +899,89 @@ final class IndiceMetodos
         return $resultado;
     }
 
+    private function esReceptorRequest(Node $nodo): bool
+    {
+        return match (true) {
+            $nodo instanceof Expr\Variable && is_string($nodo->name) => isset($this->variablesRequest[$nodo->name])
+                || in_array(strtolower($nodo->name), ['request', 'req', 'serverrequest'], true),
+            $nodo instanceof Expr\PropertyFetch => $nodo->name instanceof Node\Identifier
+                && $nodo->name->toLowerString() === 'request'
+                && $nodo->var instanceof Expr\Variable && $nodo->var->name === 'this',
+            $nodo instanceof Expr\FuncCall => $nodo->name instanceof Node\Name
+                && strtolower($nodo->name->getLast()) === 'request' && $nodo->args === [],
+            $nodo instanceof Expr\MethodCall => $nodo->name instanceof Node\Identifier
+                && $nodo->name->toLowerString() === 'getrequest',
+            default => false,
+        };
+    }
+
+    /**
+     * Nodos de una clase cuyo valor puede llegar al resultado. Descarta los subárboles que
+     * producen un valor inocuo: (int)$x, intval($x), $x === 'a', la condición de un ternario...
+     *
+     * @template T of Node
+     * @param class-string<T> $clase
+     * @return list<T>
+     */
+    private function nodosConDatos(Node $nodo, string $clase): array
+    {
+        if ($nodo instanceof Expr\Cast\Int_ || $nodo instanceof Expr\Cast\Double || $nodo instanceof Expr\Cast\Bool_
+            || $nodo instanceof Expr\Isset_ || $nodo instanceof Expr\Empty_ || $nodo instanceof Expr\BooleanNot
+            || $nodo instanceof Expr\Instanceof_
+            || $nodo instanceof Expr\BinaryOp\Equal || $nodo instanceof Expr\BinaryOp\Identical
+            || $nodo instanceof Expr\BinaryOp\NotEqual || $nodo instanceof Expr\BinaryOp\NotIdentical
+            || $nodo instanceof Expr\BinaryOp\Smaller || $nodo instanceof Expr\BinaryOp\SmallerOrEqual
+            || $nodo instanceof Expr\BinaryOp\Greater || $nodo instanceof Expr\BinaryOp\GreaterOrEqual
+            || $nodo instanceof Expr\BinaryOp\BooleanAnd || $nodo instanceof Expr\BinaryOp\BooleanOr
+            || ($nodo instanceof Expr\FuncCall && Clasificador::llamadaNeutraliza($nodo))
+            || ($nodo instanceof Expr\ArrayDimFetch && Clasificador::superglobalFiable($nodo))) {
+            return [];
+        }
+        $encontrados = $nodo instanceof $clase ? [$nodo] : [];
+        foreach ($nodo->getSubNodeNames() as $nombre) {
+            if ($nombre === 'cond' && $nodo instanceof Expr\Ternary && $nodo->if !== null) {
+                continue;
+            }
+            foreach (is_array($nodo->$nombre) ? $nodo->$nombre : [$nodo->$nombre] as $hijo) {
+                if ($hijo instanceof Node) {
+                    array_push($encontrados, ...$this->nodosConDatos($hijo, $clase));
+                }
+            }
+        }
+        return $encontrados;
+    }
+
     /** @param array<string,bool> $fuentesVariables */
     private function contieneFuente(Node $nodo, NodeFinder $finder, array $fuentesVariables): bool
     {
-        foreach ($finder->findInstanceOf($nodo, Expr\Variable::class) as $variable) {
+        foreach ($this->nodosConDatos($nodo, Expr\Variable::class) as $variable) {
             if (is_string($variable->name)
                 && (in_array($variable->name, Clasificador::SUPERGLOBALES, true) || ($fuentesVariables[$variable->name] ?? false))) {
                 return true;
             }
         }
-        foreach ($finder->findInstanceOf($nodo, Expr\MethodCall::class) as $llamada) {
-            if ($llamada->name instanceof Node\Identifier
-                && in_array($llamada->name->toLowerString(), ['input', 'getquery', 'getdata', 'getparam', 'all', 'getcontent'], true)) {
+        foreach ($this->nodosConDatos($nodo, Expr\MethodCall::class) as $llamada) {
+            if (!$llamada->name instanceof Node\Identifier) {
+                continue;
+            }
+            $metodo = $llamada->name->toLowerString();
+            // all(), get() o query() también existen en el ORM: solo son entrada si el receptor es la petición.
+            if (in_array($metodo, ['input', 'getquery', 'getdata', 'getparam'], true)
+                || ($this->esReceptorRequest($llamada->var) && Clasificador::esMetodoEntrada($metodo))) {
                 return true;
             }
         }
-        foreach ($finder->findInstanceOf($nodo, Expr\FuncCall::class) as $llamada) {
+        if ($this->esLaravel) {
+            foreach ($this->nodosConDatos($nodo, Expr\PropertyFetch::class) as $propiedad) {
+                if ($this->esReceptorRequest($propiedad->var)) {
+                    return true;
+                }
+            }
+        }
+        foreach ($this->nodosConDatos($nodo, Expr\FuncCall::class) as $llamada) {
+            if (Clasificador::leeCuerpoPeticion($llamada)) {
+                return true;
+            }
             if ($llamada->name instanceof Node\Name
                 && in_array(strtolower($llamada->name->getLast()), ['request', 'old', 'filter_input'], true)) {
                 return true;
